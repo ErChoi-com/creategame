@@ -358,8 +358,12 @@ class DirectorState:
     # the next big ask, not just the one they already burned. 0.0 (on schedule) is neutral.
 
 
-def new_director_state() -> DirectorState:
-    return DirectorState(standing=new_standing_model())
+def new_director_state(attrs: DirectorAttributes | None = None) -> DirectorState:
+    """`attrs` is Session.become_director()'s optional playtesting/balance-tooling hook — not a
+    design-doc-spec feature — letting a caller reproduce a hand-built starting DirectorAttributes.
+    Every existing call site (including every direct call in the test suite) passes nothing and
+    gets exactly today's bare-defaults behavior."""
+    return DirectorState(standing=new_standing_model(), attrs=attrs if attrs is not None else DirectorAttributes())
 
 
 def projects_in_play(state: DirectorState) -> int:

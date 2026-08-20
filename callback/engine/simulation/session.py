@@ -141,6 +141,7 @@ from callback.engine.director import casting as director_casting
 from callback.engine.director import shoot_style as director_shoot_style
 from callback.engine.director import development as director_development
 from callback.engine.director.development import DEV_ACTIONS, attach_star_favour_cost, momentum_band as director_momentum_band
+from callback.engine.director.attributes import DirectorAttributes
 from callback.engine.studio.slate import sample_tier_budget_millions, TIER_BUDGETS
 
 QUARTERS_PER_YEAR = 4  # §7.4 v16 — directing spends its one real action per quarter, not per year;
@@ -1628,10 +1629,14 @@ class Session:
     def is_directing(self) -> bool:
         return self.state.director is not None
 
-    def become_director(self) -> str:
+    def become_director(self, director_attrs: dict[str, float] | None = None) -> str:
+        """`director_attrs` is an optional playtesting/balance-tooling override — a dict of
+        `DirectorAttributes` field names (vision/command/craft/taste/efficiency) — layered onto
+        `DirectorAttributes()`'s own defaults. `None` (the default) is exactly today's behavior."""
         if self.state.director is not None:
             return "You're already directing."
-        self.state = replace(self.state, director=new_director_state())
+        attrs = _with_attr_overrides(DirectorAttributes(), director_attrs)
+        self.state = replace(self.state, director=new_director_state(attrs=attrs))
         return "You step behind the camera for the first time."
 
     def director_status(self) -> dict:
