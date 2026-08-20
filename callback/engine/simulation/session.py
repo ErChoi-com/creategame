@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import random
 from types import SimpleNamespace
-from dataclasses import replace
+from dataclasses import fields, replace
 
 from callback.engine.actor.offers import (
     in_lane,
@@ -236,6 +236,21 @@ DIRECTOR_ATTACH_CHANCE = 0.35  # how often a listing already has a tracked Rolod
 # recurring factor in offer quality, not a rare curiosity.
 
 
+def _with_attr_overrides(base, overrides: dict[str, float] | None):
+    """Not a design-doc-spec feature — a playtesting/balance-tooling hook so a hand-built test
+    character's exact starting stats (Attributes or DirectorAttributes) can be reproduced across
+    runs. Layers `overrides` onto `base` (an already-constructed frozen dataclass instance) and
+    reuses the dataclass's own `.clamped()` so overridden values go through the exact same
+    [0.0, 100.0] bound as any other construction path — never a second, unbounded stat path."""
+    if not overrides:
+        return base.clamped()
+    valid = {f.name for f in fields(base)}
+    unknown = sorted(set(overrides) - valid)
+    if unknown:
+        raise ValueError(f"unknown attribute override key(s): {unknown}")
+    return replace(base, **overrides).clamped()
+
+
 class Session:
     """One player's run, start to obituary. Owns all engine state; exposes none of it directly."""
 
@@ -305,12 +320,17 @@ class Session:
             ("run", "The Run"), ("franchise", "The Franchise"), ("voice", "The Voice"),
         ]
 
-    def start(self, background_key: str, ambition_key: str) -> str:
+    def start(self, background_key: str, ambition_key: str, actor_attrs: dict[str, float] | None = None) -> str:
+        """`actor_attrs` is an optional playtesting/balance-tooling override — a dict of
+        `Attributes` field names (craft/instinct/presence/voice/physicality/look/resilience) to
+        override — layered onto the chosen background's own starting `Attributes`. `None` (the
+        default) is exactly today's background-driven behavior."""
         name, _, attrs, money = BACKGROUND_TABLE.get(background_key, BACKGROUND_TABLE["conservatory"])
         start_age = REGIONAL_STAGE_START_AGE if background_key == "regional_stage" else 22
 
         state = new_full_state(self.rng, start_age=start_age)
-        state = replace(state, actor=replace(state.actor, attrs=attrs.clamped()))
+        attrs = _with_attr_overrides(attrs, actor_attrs)
+        state = replace(state, actor=replace(state.actor, attrs=attrs))
         if money is not None:
             state = replace(state, life=replace(state.life, money=money))
         self.state = state
