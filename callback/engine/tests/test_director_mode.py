@@ -259,6 +259,20 @@ class TestSessionDirectorIntegration(unittest.TestCase):
             self.assertIsInstance(key, str)
             self.assertIsInstance(label, str)
 
+    def test_become_director_applies_and_clamps_director_attrs_override(self):
+        session = Session(seed=14)
+        session.start("conservatory", "work")
+        session.become_director(director_attrs={"vision": 150.0, "craft": 5.0})
+        self.assertEqual(session.state.director.attrs.vision, 100.0)  # clamped
+        self.assertEqual(session.state.director.attrs.craft, 5.0)
+        self.assertEqual(session.state.director.attrs.command, 50.0)  # DirectorAttributes() default
+
+    def test_become_director_rejects_unknown_director_attr_key(self):
+        session = Session(seed=15)
+        session.start("conservatory", "work")
+        with self.assertRaises(ValueError):
+            session.become_director(director_attrs={"not_a_real_attr": 1.0})
+
 
 class TestDirectorAwardsCampaign(unittest.TestCase):
     """awards/ §DIRECTOR — a director's own award campaign, judged on director inputs (Vision/

@@ -8,6 +8,7 @@ import unittest
 from dataclasses import replace
 
 from callback.engine.actor.offers import Role
+from callback.engine.simulation._backgrounds import BACKGROUND_TABLE
 from callback.engine.simulation._franchises import FranchiseEntry
 from callback.engine.simulation.career import ProjectResult
 from callback.engine.simulation.session import Session
@@ -56,6 +57,26 @@ class TestCharacterCreation(unittest.TestCase):
         session = Session(seed=3)
         session.start("regional_stage", "work")
         self.assertEqual(session.age(), 33)
+
+    def test_start_without_actor_attrs_keeps_background_driven_stats(self):
+        session = Session(seed=30)
+        session.start("conservatory", "work")
+        self.assertEqual(session.state.actor.attrs, BACKGROUND_TABLE["conservatory"][2].clamped())
+
+    def test_start_applies_and_clamps_actor_attrs_override(self):
+        session = Session(seed=31)
+        session.start("conservatory", "work", actor_attrs={"craft": 150.0, "presence": 10.0})
+        self.assertEqual(session.state.actor.attrs.craft, 100.0)  # clamped
+        self.assertEqual(session.state.actor.attrs.presence, 10.0)
+        self.assertEqual(
+            session.state.actor.attrs.instinct,
+            BACKGROUND_TABLE["conservatory"][2].clamped().instinct,
+        )
+
+    def test_start_rejects_unknown_actor_attr_key(self):
+        session = Session(seed=32)
+        with self.assertRaises(ValueError):
+            session.start("conservatory", "work", actor_attrs={"not_a_real_attr": 1.0})
 
 
 class TestOfferBoardTypes(unittest.TestCase):
@@ -194,6 +215,112 @@ class TestFullProjectFlow(unittest.TestCase):
         for key, label in Session.release_options():
             self.assertIsInstance(key, str)
             self.assertIsInstance(label, str)
+
+
+def _play_role(session: Session, index: int) -> None:
+    """Minimal accept -> deal -> prep -> shoot -> release cycle for one board index, matching
+    _play_one_year's own per-role steps — factored out here so a multi-role test can run it more
+    than once in the same year."""
+    session.accept(index)
+    session.choose_deal(want_approvals=False)
+    session.choose_prep("table_work")
+    for _ in range(3):
+        session.play_scene({d: "with" for d, _ in session.dial_options()})
+    session.choose_release("wide")
+
+
+class TestMultipleRolesPerYear(unittest.TestCase):
+    """v29 — playtesting/balance-tooling addition: actor_quarters_remaining_this_year() already
+    modeled a role's own real time cost (quarters_for_role()); these confirm a second, smaller
+    role can actually spend the quarters a first, cheap role left over, that a second LEAD role
+    is refused regardless of quarters, and that a year with no leftover quarters refuses a second
+    role outright. Board entries are hand-built (not drawn from offer_board()) so the billing/
+    budget combination under test is deterministic rather than left to RNG luck."""
+
+    def _inject_board(self, session: Session, roles: list[Role]) -> None:
+        session._board = list(roles)
+        session._board_would_offer = [True] * len(roles)
+
+    def test_second_bit_role_fits_when_quarters_remain(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        cheap_lead = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        cheap_bit = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="bit",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [cheap_lead, cheap_bit])
+        _play_role(session, 0)
+        self.assertEqual(session._roles_accepted_this_year, 1)
+        _play_role(session, 1)
+        self.assertEqual(session._roles_accepted_this_year, 2)
+        self.assertEqual(session.state.actor.credits, 2)
+
+    def test_second_lead_role_is_refused_regardless_of_quarters(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        cheap_lead_a = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        cheap_lead_b = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [cheap_lead_a, cheap_lead_b])
+        _play_role(session, 0)
+        with self.assertRaises(ValueError):
+            session.accept(1)
+        self.assertEqual(session._roles_accepted_this_year, 1)
+
+    def test_second_role_refused_once_quarters_are_spent(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        tentpole = Role(
+            project_id="a", genre="action", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=300.0,
+            gatekeeper="studio_tentpole",
+        )
+        cheap_bit = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="bit",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [tentpole, cheap_bit])
+        _play_role(session, 0)
+        self.assertEqual(session.actor_quarters_remaining_this_year(), 0)
+        with self.assertRaises(ValueError):
+            session.accept(1)
+
+    def test_default_single_role_year_is_unchanged(self):
+        """No second accept() call at all — the ordinary, single-role case every existing caller
+        already uses — still behaves exactly as before: the rest of the board resolves (now at
+        end_year() instead of inside accept(), see its own note) and credits land at 1."""
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        lead = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        other = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=3.0,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [lead, other])
+        _play_role(session, 0)
+        declined_before = len(session.state.declined)
+        session.end_year()
+        self.assertEqual(session.state.actor.credits, 1)
+        self.assertEqual(len(session.state.declined), declined_before + 1)
 
 
 class TestRatingFlow(unittest.TestCase):

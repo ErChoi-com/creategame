@@ -236,6 +236,12 @@ DIRECTOR_ATTACH_CHANCE = 0.35  # how often a listing already has a tracked Rolod
 # rather than an unfamiliar one — high enough that a real relationship history is a genuine,
 # recurring factor in offer quality, not a rare curiosity.
 
+# v29 — same billing hierarchy already used by simulation/_full_data_report.py, _quality_report.py,
+# and _smart_report.py; matched here rather than reinvented so end_year()'s "best billing this
+# year" read (see its own note) uses the one convention this package already has for ranking
+# billing tiers, not a second one.
+BILLING_RANK = {"lead": 3, "supporting": 2, "bit": 1, "extra": 0}
+
 
 def _with_attr_overrides(base, overrides: dict[str, float] | None):
     """Not a design-doc-spec feature — a playtesting/balance-tooling hook so a hand-built test
@@ -295,8 +301,15 @@ class Session:
         # This year's calendar-advance inputs, accumulated by whatever you did this year (acting
         # and/or directing — see end_year()) and applied exactly once when the year actually ends.
         self._acting_worked_this_year: bool = False
-        self._pending_billing: str | None = None
         self._pending_bonus_income: float = 0.0
+        # v29 — playtesting/balance-tooling addition, not a design-doc-spec feature: a second (or
+        # third...) acting role in the same year, gated on actor_quarters_remaining_this_year()
+        # and bit/supporting billing only (see accept()'s own docstring note). Reset once a year,
+        # in end_year().
+        self._roles_accepted_this_year: int = 0
+        self._role_is_extra_this_year: bool = False
+        self._accepted_indices_this_year: list[int] = []
+        self._billings_this_year: list[str] = []
         # A signed multi-picture deal or a launched spin-off guarantees one listing on the next
         # board — tracked by index so accept() knows to fulfill it rather than treat it as a
         # normal roll. Only one guaranteed slot per board (see _generate_listings).
@@ -365,6 +378,17 @@ class Session:
         self._applications_this_year = 0
         self._guaranteed_index = None
         self._guaranteed_source = None
+        # v29 — offer_board() is documented as "call this once per year," so it's the other valid
+        # reset point for the same per-year role-acceptance tracking end_year() resets (accept()'s
+        # own note) — a caller that calls it again without an intervening end_year() (some tests
+        # do, to simulate several quick projects without modeling the calendar) still gets a fresh
+        # acceptance context rather than an accumulating quarters count that was never really spent
+        # across real, separate years.
+        self._actor_quarters_this_year = 0
+        self._roles_accepted_this_year = 0
+        self._role_is_extra_this_year = False
+        self._accepted_indices_this_year = []
+        self._billings_this_year = []
         listings = []
         guaranteed = self._guaranteed_listing()
         if guaranteed is not None:
@@ -568,13 +592,28 @@ class Session:
             raise ValueError("no such listing on this year's offer_board()")
         if not self._board_would_offer[index]:
             raise ValueError("this offer never came through — check offer_board()[index]['available'] first")
-        self._role = self._board[index]
+        role = self._board[index]
+        # v29 — playtesting/balance-tooling note, not a design-doc-spec change: a second role this
+        # same year is allowed once actor_quarters_remaining_this_year() genuinely has room for it
+        # (quarters_for_role() already models a role's own real time cost — a $2-4M indie costs
+        # ~1 of the year's 4 quarters, so 2-3 small roles can legitimately fit), but only bit/
+        # supporting billing — a cheap lead role repeatedly restacked in one year would be the one
+        # real exploit shape this opens, since lead carries the highest billing_weight in every
+        # Standing formula. The year's FIRST role can still be any billing, exactly as before.
+        self._role_is_extra_this_year = self._roles_accepted_this_year > 0
+        if self._role_is_extra_this_year:
+            if role.billing not in ("bit", "supporting"):
+                raise ValueError("a second (or later) role this year must be bit or supporting billing")
+            if quarters_for_role(role) > self.actor_quarters_remaining_this_year():
+                raise ValueError("not enough of this year's calendar left for this role")
+        self._role = role
         # actor.offers.quarters_for_role — a role's own real scale (animation, budget, episode
         # count) decides how much of the year it actually costs, not a flat "the whole year" every
-        # time. Whatever's left over is real: actor_quarters_remaining_this_year() already gates
-        # Rolodex check-ins, agent-tier pushes, and disappearing — a quick animation gig now
-        # genuinely leaves room to also work those, in the same year as a real acting credit.
-        self._actor_quarters_this_year = quarters_for_role(self._role)
+        # time. Accumulates across every role accepted this year rather than overwriting, so a
+        # second, smaller role's cost stacks honestly against whatever the first one already spent.
+        self._actor_quarters_this_year += quarters_for_role(self._role)
+        self._roles_accepted_this_year += 1
+        self._accepted_indices_this_year.append(index)
         # Generated once, here — the film's palette (and so its §5.19 RatingScore) is fixed the
         # moment casting happens, untouched by prep/the shoot/script notes, so a rating preview is
         # knowable and stable for the whole project rather than a surprise sprung at release time.
@@ -589,11 +628,10 @@ class Session:
                 self._pending_renewed_series = None
             self._guaranteed_index = None
             self._guaranteed_source = None
-        # everything else on the board quietly resolves through the background industry (§10.0),
-        # same as a single declined offer always has — you only ever work one project a year.
-        for i, role in enumerate(self._board):
-            if i != index:
-                self.state = decline_and_resolve(self.state, role, self.rng)
+        # Every listing never accepted this year still quietly resolves through the background
+        # industry (§10.0) — but that sweep now waits until end_year(), since accept() itself can
+        # no longer tell whether it's the last role this year (a second, smaller one might still
+        # be coming).
         self._script_note = None
         self._orientation_npc_id = None
         self._orientation_effect = None
@@ -610,11 +648,19 @@ class Session:
         self._requested_marketing_push = True
 
     def decline_board(self) -> list[dict]:
-        """Passes on every listing on the board, resolves each through the background industry,
-        Does not advance the year itself — you might still work on directing this year (see
-        end_year()); call that once you're done with everything this year's turn covers."""
+        """Passes on every listing on the board not already accepted this year, resolves each
+        through the background industry. Does not advance the year itself — you might still work
+        on directing this year (see end_year()); call that once you're done with everything this
+        year's turn covers.
+
+        v29 — a role already accepted this year (see accept()'s own note on a second, smaller
+        role) is skipped here rather than declined out from under itself; end_year() no longer
+        needs its own separate sweep once this has run, since every remaining index is covered
+        either way."""
         results = []
-        for role in self._board:
+        for i, role in enumerate(self._board):
+            if i in self._accepted_indices_this_year:
+                continue
             self.state = decline_and_resolve(self.state, role, self.rng)
             record = self.state.declined[-1]
             results.append({
@@ -622,6 +668,8 @@ class Session:
                 "roi_band": roi_band(record.result.reception.roi),
                 "critic_band": critic_band(record.result.reception.film_critic_score),
             })
+        self._board = []
+        self._board_would_offer = []
         return results
 
     # ---- franchises (design §9.5's sequel-value curve + §6.4-6.5's Indispensability holdout) --
@@ -1248,9 +1296,15 @@ class Session:
         if self._merch_negotiated:
             deal = MerchandisingDeal(franchise_id=self._role.franchise_id, royalty_share=self._merch_share, signed_year=self.age())
             self.state = replace(self.state, merchandising_deals=(*self.state.merchandising_deals, deal))
+        # v29 — a second/later role this year has no once-a-year quote_value()-based salary of its
+        # own (that's still a single per-year read, unchanged — see end_year()/advance_between_
+        # years' own "one salary-shaped number" design), so its real, role-scaled fee routes
+        # through the same windfall income channel a box-office bonus or merch royalty already
+        # uses, rather than a second parallel salary model.
+        extra_role_income = fee_after_approvals(self._role.budget_for_role, self._approvals) if self._role_is_extra_this_year else 0.0
         self._acting_worked_this_year = True
-        self._pending_billing = self._role.billing
-        self._pending_bonus_income = bonus
+        self._billings_this_year.append(self._role.billing)
+        self._pending_bonus_income += bonus + extra_role_income
         self._last_result = result
         self._scenes = []
 
@@ -1332,9 +1386,10 @@ class Session:
             deal = MerchandisingDeal(franchise_id=self._role.franchise_id, royalty_share=self._merch_share, signed_year=self.age())
             self.state = replace(self.state, merchandising_deals=(*self.state.merchandising_deals, deal))
 
+        extra_role_income = fee_after_approvals(self._role.budget_for_role, self._approvals) if self._role_is_extra_this_year else 0.0
         self._acting_worked_this_year = True
-        self._pending_billing = self._role.billing
-        self._pending_bonus_income = 0.0
+        self._billings_this_year.append(self._role.billing)
+        self._pending_bonus_income += extra_role_income
         self._last_result = result
         self._scenes = []
 
@@ -2228,13 +2283,35 @@ class Session:
             for info in wrapped:
                 resolved_films.append(self._apply_resolved_directed_film(info))
 
+        # v29 — every board listing never accepted this year still quietly resolves through the
+        # background industry (§10.0), same as before — but that sweep now happens here rather
+        # than inside accept(), since accept() can no longer tell whether it's the last role this
+        # year (a second, smaller one might still be coming). A no-op if decline_board() already
+        # ran this year (it clears self._board itself once it's swept everything remaining).
+        for i, role in enumerate(self._board):
+            if i not in self._accepted_indices_this_year:
+                self.state = decline_and_resolve(self.state, role, self.rng)
+        self._board = []
+        self._board_would_offer = []
+
+        # Best billing tier of everything actually worked this year, not just whichever role
+        # happened to resolve last — a lead role's Heat-decay resistance shouldn't get downgraded
+        # because a smaller bit part also got made the same year.
+        billing_this_year = (
+            max(self._billings_this_year, key=lambda b: BILLING_RANK.get(b, 0))
+            if self._billings_this_year else None
+        )
+
         self.state = advance_between_years(
             self.state, self.rng, worked_this_year=self._acting_worked_this_year,
-            billing=self._pending_billing, bonus_income=self._pending_bonus_income,
+            billing=billing_this_year, bonus_income=self._pending_bonus_income,
         )
         self._acting_worked_this_year = False
-        self._pending_billing = None
         self._pending_bonus_income = 0.0
+        self._roles_accepted_this_year = 0
+        self._role_is_extra_this_year = False
+        self._accepted_indices_this_year = []
+        self._billings_this_year = []
         self._director_quarters_this_year = 0
         self._actor_quarters_this_year = 0
         return resolved_films

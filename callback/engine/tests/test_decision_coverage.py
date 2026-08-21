@@ -43,21 +43,33 @@ class TestFullEightArchetypeCoverage(unittest.TestCase):
     first-dollar-gross bonus, merchandising, both franchise spin-off pitches) are genuinely
     threshold-blocked under current tuning, not policy gaps — see decision-map.md for the full
     rationale and the 59-seed/60-year sweep that established it. This test intentionally uses a
-    wider seed budget than any single archetype's own smoke test (prestige_chaser needs
-    seeds 100-219 specifically to land the two rare-but-reachable awards categories,
-    breakthrough and lead_comedy) — this is the one place in the suite where that's appropriate,
-    since this test's whole job is confirming reachability at realistic volume, not smoke-testing
-    a single run."""
+    wider seed budget than any single archetype's own smoke test — this is the one place in the
+    suite where that's appropriate, since this test's whole job is confirming reachability at
+    realistic volume, not smoke-testing a single run.
+
+    v29 — Session.accept()/end_year()'s decline-sweep restructuring (the multi-role-per-year
+    playtesting addition — see session.py's own note on accept()) necessarily shifted the exact
+    point in each year's RNG stream where the rest of the offer board resolves, since accept()
+    itself can no longer safely decline a candidate that a still-possible second accept() this
+    year might want. That reshuffles which specific seeds land which rare events for every
+    archetype from that point in the run onward — not a policy regression, just a different lucky
+    draw. `release.actor.resolved.shelved` (an outcome no studio's own preferred_release ever
+    targets, so it was already `gambler`'s own "rarely if ever" case even before this) re-landed
+    at seed 23 once the non-prestige range widened to 1-29; `awards.actor.category.lead_comedy`
+    (needs an available-for-campaign comedy/musical LEAD role the same year, prestige_chaser's own
+    genre-buzz scoring doesn't specifically chase) moved out to seed 628 — confirmed by direct
+    search, not guessed — so the widened 100-219→100-650 range below is a real, verified margin
+    past that hit, not an arbitrarily large one."""
 
     def test_zero_gaps_across_full_archetype_set(self):
         visited: Counter = Counter()
-        for seed in range(100, 220):
+        for seed in range(100, 650):
             prestige_chaser(seed=seed, years=15, visited=visited)
         for name in ARCHETYPE_NAMES:
             if name == "prestige_chaser":
                 continue
             fn = getattr(ap, name)
-            for seed in range(1, 15):
+            for seed in range(1, 30):
                 fn(seed=seed, years=60, visited=visited)
 
         gaps = check_coverage(visited)
