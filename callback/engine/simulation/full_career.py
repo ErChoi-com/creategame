@@ -431,11 +431,13 @@ def decline_and_resolve(state: FullState, role: Role, rng: random.Random) -> Ful
     if existing is not None and existing.you_are_current_lead:
         protectiveness = studio_protectiveness(existing)
         if rng.random() < decline_continuation_probability(protectiveness):
-            exited = apply_exit(existing, current_year(state), rng)
+            exited = apply_exit(existing, current_year(state), rng, is_animation=role.is_animation)
             franchises = {**franchises, role.franchise_id: exited}
             merchandising_deals = tuple(d for d in merchandising_deals if d.franchise_id != role.franchise_id)
             standing = standing.copy()
-            standing.add("notoriety", exit_notoriety_delta(exited.exit_type, existing.installments_starred, rng))
+            standing.add("notoriety", exit_notoriety_delta(
+                exited.exit_type, existing.installments_starred, rng, is_animation=role.is_animation,
+            ))
 
     return replace(
         state, rolodex=rolodex, genre_heat=genre_heat, declined=declined,

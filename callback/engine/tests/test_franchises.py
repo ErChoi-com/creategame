@@ -23,6 +23,7 @@ from callback.engine.simulation._franchises import (
     SPINOFF_INDISPENSABILITY_THRESHOLD,
     create_spinoff_entry,
     director_continuity_bonus,
+    exit_notoriety_delta,
     franchise_audience_bonus,
     maybe_attach_franchise,
     reboot_probability,
@@ -351,6 +352,15 @@ class TestExitOutcome(unittest.TestCase):
         self.assertTrue(any(d < 0 for d in deltas))
         self.assertTrue(any(d > 0 for d in deltas))
 
+    def test_an_animated_recast_draws_a_real_but_much_smaller_penalty(self):
+        """v31 — audiences are more tolerant of a new voice than a new face."""
+        rng_live = random.Random(9)
+        rng_animated = random.Random(9)
+        live_action = [recast_audience_penalty(50.0, rng_live) for _ in range(200)]
+        animated = [recast_audience_penalty(50.0, rng_animated, is_animation=True) for _ in range(200)]
+        self.assertGreater(sum(animated) / len(animated), 0.0)  # still real, not zeroed
+        self.assertLess(sum(animated) / len(animated), sum(live_action) / len(live_action))
+
 
 class TestFranchiseExit(unittest.TestCase):
     def test_apply_exit_flips_the_lead_flag_and_snapshots_audience_score(self):
@@ -361,6 +371,26 @@ class TestFranchiseExit(unittest.TestCase):
         self.assertIn(exited.exit_type, ("recast", "written_out"))
         self.assertEqual(exited.exit_year, 10)
         self.assertEqual(exited.audience_score_at_exit, 70.0)
+
+    def test_apply_exit_softens_the_audience_hit_for_an_animated_franchise(self):
+        """v31 — same seed, same starting point, only is_animation differs: an animated exit
+        should never land a WORSE (more negative) audience delta than the live-action version of
+        the exact same roll."""
+        f = FranchiseEntry(franchise_id="fr_rc9", genre="family", studio_id="mid_major",
+                            installments_starred=4, prior_audience_score=70.0, character_id=90.0)
+        live_action = apply_exit(f, current_year=5, rng=random.Random(11))
+        animated = apply_exit(f, current_year=5, rng=random.Random(11), is_animation=True)
+        self.assertEqual(live_action.exit_type, animated.exit_type)  # same seed, same roll
+        if live_action.exit_type == "recast":
+            live_delta = live_action.prior_audience_score - live_action.audience_score_at_exit
+            animated_delta = animated.prior_audience_score - animated.audience_score_at_exit
+            self.assertGreater(animated_delta, live_delta)  # less negative — a smaller hit
+
+    def test_exit_notoriety_delta_is_softened_for_an_animated_recast(self):
+        live_action = exit_notoriety_delta("recast", installments_starred=6, rng=random.Random(2))
+        animated = exit_notoriety_delta("recast", installments_starred=6, rng=random.Random(2), is_animation=True)
+        self.assertGreater(animated, 0.0)  # still a real, nonzero story
+        self.assertLess(animated, live_action)
 
     def test_exited_franchise_is_never_offered_back_as_a_role(self):
         exited = apply_exit(

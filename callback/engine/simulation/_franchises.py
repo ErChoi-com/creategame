@@ -280,6 +280,14 @@ RECAST_AUDIENCE_PENALTY_FLOOR = 1.0  # even the most brand-proof franchise feels
 RECAST_AUDIENCE_PENALTY_CEILING = 14.0
 RECAST_AUDIENCE_PENALTY_NOISE_SD = 2.5
 
+# v31 — audiences are famously more tolerant of a new voice than a new face: a recast animated
+# franchise draws real backlash nowhere near what a live-action recast does (a new Elsa's voice
+# barely registers next to a new James Bond's face). Same shape as ANIMATION_AGE_MISMATCH_MULT in
+# actor/offers.py — a flat multiplier on the finished number, not a second curve.
+ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT = 0.4
+ANIMATED_EXIT_NOTORIETY_DISCOUNT = 0.35  # same softening on "how big a public story is this" —
+# a new voice actor is a trivia footnote next to a new lead's face on every poster
+
 # Written out: no jarring replacement to react to, so the range sits near zero rather than being
 # pulled one direction by a shield term — some send-offs land as a bold, well-received swerve, most
 # land flat, a few land badly. Wider than the recast range, not narrower: there's no protectiveness-
@@ -288,27 +296,33 @@ WRITEOUT_AUDIENCE_DELTA_LOW = -4.0
 WRITEOUT_AUDIENCE_DELTA_HIGH = 3.0
 
 
-def recast_audience_penalty(protectiveness: float, rng: random.Random) -> float:
-    return clamp(
+def recast_audience_penalty(protectiveness: float, rng: random.Random, is_animation: bool = False) -> float:
+    penalty = clamp(
         RECAST_AUDIENCE_PENALTY_BASE + rng.gauss(0.0, RECAST_AUDIENCE_PENALTY_NOISE_SD)
         - RECAST_PROTECTIVENESS_SHIELD_COEF * protectiveness,
         RECAST_AUDIENCE_PENALTY_FLOOR, RECAST_AUDIENCE_PENALTY_CEILING,
     )
+    return penalty * ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT if is_animation else penalty
 
 
 def writeout_audience_delta(rng: random.Random) -> float:
     return rng.uniform(WRITEOUT_AUDIENCE_DELTA_LOW, WRITEOUT_AUDIENCE_DELTA_HIGH)
 
 
-def apply_exit(franchise: "FranchiseEntry", current_year: int, rng: random.Random) -> FranchiseEntry:
+def apply_exit(franchise: "FranchiseEntry", current_year: int, rng: random.Random, is_animation: bool = False) -> FranchiseEntry:
     """The single place a franchise actually loses its player-lead — called from both trigger
     points (a lost Indispensability holdout, and the studio proceeding on a declined sequel without
     you). Rolls which of the two real outcomes happens (resolve_exit_type) and snapshots the
     audience score at the moment of the split, so franchise_status() has a real before/after to
-    show either way."""
+    show either way.
+
+    is_animation: v31 — softens the recast penalty (ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT), not
+    the written-out delta — a written-out exit already has no protectiveness-style shield term to
+    soften (its own docstring: "no jarring replacement to react to"), so there's no backlash there
+    to discount in the first place."""
     exit_type = resolve_exit_type(franchise, rng)
     if exit_type == "recast":
-        delta = -recast_audience_penalty(studio_protectiveness(franchise), rng)
+        delta = -recast_audience_penalty(studio_protectiveness(franchise), rng, is_animation)
     else:
         delta = writeout_audience_delta(rng)
     return replace(
@@ -390,9 +404,10 @@ def decline_continuation_probability(protectiveness: float) -> float:
     )
 
 
-def exit_notoriety_delta(exit_type: str, installments_starred: int, rng: random.Random) -> float:
+def exit_notoriety_delta(exit_type: str, installments_starred: int, rng: random.Random, is_animation: bool = False) -> float:
     lo, hi = EXIT_NOTORIETY_COEF_RANGE_RECAST if exit_type == "recast" else EXIT_NOTORIETY_COEF_RANGE_WRITTEN_OUT
-    return rng.uniform(lo, hi) * min(installments_starred, 8)
+    delta = rng.uniform(lo, hi) * min(installments_starred, 8)
+    return delta * ANIMATED_EXIT_NOTORIETY_DISCOUNT if is_animation else delta
 
 
 # The same written-out discount applied to a lost holdout's own notoriety hit (leverage.

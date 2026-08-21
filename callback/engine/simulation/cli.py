@@ -69,12 +69,38 @@ def _genre_label(o: dict) -> str:
     return o["genre"].title()
 
 
+def _medium_tag(o: dict) -> str:
+    """v31 — is_animation/project_type/n_episodes were already surfaced by Session for every
+    listing (simulation/session.py's own _listing_extra_fields) but never actually rendered here —
+    the offer board couldn't tell a player "this is an animated series" even though every field it
+    needed was already sitting in the dict. "Animated Series" combines both tags into one reading
+    rather than printing "[ANIMATED]  [SERIES]" as two separate, disconnected brackets."""
+    is_animation = o.get("is_animation", False)
+    is_series = o.get("project_type") == "series"
+    if is_animation and is_series:
+        label = f"ANIMATED SERIES — {o.get('n_episodes', '?')} EPISODES"
+    elif is_series:
+        label = f"SERIES — {o.get('n_episodes', '?')} EPISODES"
+    elif is_animation:
+        label = "ANIMATED"
+    else:
+        return ""
+    if o.get("project_type") == "series" and o.get("series_renewable"):
+        label += ", RENEWABLE"
+    return f"  [{label}]"
+
+
 def _listing_tags(o: dict) -> str:
     tag = _franchise_tag(o)
+    tag += _medium_tag(o)
     if o.get("source_material"):
         pop = o.get("source_material_popularity")
         pop_tag = f", {pop}" if pop else ""
-        tag += f"  [ADAPTED FROM A {o['source_material'].replace('_', ' ').upper()}{pop_tag}]"
+        # v31 — every pre-existing source type (novel/comic/true_story/video_game/stage) starts
+        # with a consonant sound, so "A {TYPE}" never needed an article check before; the new
+        # cross-medium ANIMATED_ORIGINAL type does.
+        article = "AN" if o["source_material"][:1].lower() in "aeiou" else "A"
+        tag += f"  [ADAPTED FROM {article} {o['source_material'].replace('_', ' ').upper()}{pop_tag}]"
     if o.get("guaranteed"):
         tag += "  [GUARANTEED — your deal/spin-off]"
     return tag
@@ -95,7 +121,13 @@ def _print_listings(listings: list[dict]) -> None:
         )
         franchise_scale = o.get("franchise_scale")
         franchise_tag = f"  ·  {franchise_scale}" if franchise_scale and franchise_scale != "not a franchise" else ""
-        print(f"       demand: {o.get('demand_band', '?')}  ·  buzz: {o.get('buzz_band', '?')}  ·  {director_line}{franchise_tag}")
+        # v31 — quarters_required was already computed and hidden in the dict (actor.offers.
+        # quarters_for_role, visible to Session since the multi-role-per-year addition) but never
+        # printed — a player choosing between a quick animation gig and a slow tentpole shoot
+        # couldn't see that tradeoff before accepting, only discover it after.
+        quarters = o.get("quarters_required")
+        quarters_tag = f"  ·  costs {quarters}/4 quarters this year" if quarters is not None else ""
+        print(f"       demand: {o.get('demand_band', '?')}  ·  buzz: {o.get('buzz_band', '?')}  ·  {director_line}{franchise_tag}{quarters_tag}")
 
 
 OFFER_BOARD_HARD_CAP = 200  # a safety valve, not a design cap — see generate_more_listings()

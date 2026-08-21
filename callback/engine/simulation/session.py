@@ -838,7 +838,7 @@ class Session:
             # this branch just knows the part isn't yours anymore, not which shape that takes. Any
             # royalty stream tied to it ends here either way — a merchandising deal was negotiated
             # off your own likeness/portrayal, not the character in the abstract.
-            exited = apply_exit(f, self.age(), self.rng)
+            exited = apply_exit(f, self.age(), self.rng, is_animation=self._role.is_animation)
             franchises[f.franchise_id] = exited
             merchandising_deals = tuple(d for d in merchandising_deals if d.franchise_id != f.franchise_id)
             standing = self.state.actor.standing.copy()
@@ -1034,8 +1034,13 @@ class Session:
 
     def rating_preview(self) -> dict:
         """The film's own RatingScore/band, fixed since accept() and untouched by anything you do
-        between now and release — callable any time mid-project, not just at Post & Release."""
-        score = rating_score(self._palette.intensity, self._role.genre)
+        between now and release — callable any time mid-project, not just at Post & Release.
+
+        v30 — was missing role.is_animation here (career.py's own resolve_quality already passes
+        it), so an animated project's preview silently ignored rating.ANIMATION_RATING_OFFSET
+        (-18) and showed a harsher band than the film would actually resolve to. The preview and
+        the real resolved rating now read the exact same inputs."""
+        score = rating_score(self._palette.intensity, self._role.genre, self._role.is_animation)
         return {"band": rating_band(score), "cut_available": near_boundary(score)}
 
     def rating_cut_available(self) -> bool:

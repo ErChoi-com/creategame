@@ -341,6 +341,27 @@ class TestRatingFlow(unittest.TestCase):
             return
         self.skipTest("no offer came through across 20 seeds — RNG variance, not a bug")
 
+    def test_preview_applies_the_animation_rating_offset_same_as_the_real_resolution(self):
+        """v31 — rating_preview() was computing rating_score() without role.is_animation at all
+        (career.py's own real resolution path always has), so an animated project's preview
+        silently ignored rating.ANIMATION_RATING_OFFSET (-18) and could show a harsher band than
+        the project would actually resolve to. Confirms the preview now reads the exact same
+        rating_score() inputs career.py's real resolution does."""
+        from callback.engine.actor.rating import rating_band, rating_score
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        animated_role = Role(
+            project_id="a", genre="horror", archetype="everyman", billing="lead", char_age=35,
+            type_strictness=0.5, difficulty=10, budget_for_role=5.0, gatekeeper="studio_tentpole",
+            is_animation=True,
+        )
+        session._board = [animated_role]
+        session._board_would_offer = [True]
+        session.accept(0)
+        preview = session.rating_preview()
+        expected = rating_band(rating_score(session._palette.intensity, "horror", True))
+        self.assertEqual(preview["band"], expected)
+
     def test_a_played_project_reports_a_real_rating_band(self):
         session = Session(seed=7)
         session.start("conservatory", "work")

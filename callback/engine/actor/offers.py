@@ -154,44 +154,6 @@ def role_depth_difficulty_bonus(depth: str, archetype: str) -> float:
 
 
 # Every accepted role used to cost the whole year's calendar (simulation.session.QUARTERS_PER_YEAR
-# — 4, mirrored here as ROLE_QUARTERS_MAX rather than imported, since actor/ sits below simulation/
-# in this package's one-way dependency order) regardless of scale — a quick animated voice gig and
-# a real tentpole shoot both simply ate the whole year. Real productions don't: a small film wraps
-# in a fraction of a year; animation is a real voice-work time commitment, not a physical shoot, and
-# is flat-cheap in calendar terms regardless of budget; a big series order runs longer than a short
-# one. Freed-up quarters aren't wasted — simulation.session.Session.actor_quarters_remaining_this_
-# year() already gates Rolodex check-ins, agent-tier pushes, and Disappear; a quick role now
-# genuinely leaves room for those in the same year, for free, off machinery that already existed.
-ROLE_QUARTERS_MAX = 4
-ROLE_QUARTERS_ANIMATION = 1  # flat, regardless of budget — a real, named simplification: this is
-# the actor's OWN time commitment (voice sessions), not the production's real timeline, which for
-# animation is often actually longer behind the scenes than live action's.
-
-# Same log-budget shape as role_difficulty/director.development.difficulty, anchored so the median
-# film (BUDGET_MEDIAN=$12M) costs about 2 quarters, a small indie ($1.5M) costs 1, and a real
-# tentpole ($300M) costs the full 4.
-ROLE_QUARTERS_FILM_BASE = 0.426
-ROLE_QUARTERS_FILM_BUDGET_COEF = 1.441
-
-# A series scales with its own real episode order (actor.series.MIN_EPISODES..MAX_EPISODES),
-# linearly rather than log-scaled — episode count doesn't span the same multi-order-of-magnitude
-# range budget does. A minimum-order season costs 1 quarter; a full 13-episode order costs 4.
-ROLE_QUARTERS_SERIES_MIN = 1.0
-ROLE_QUARTERS_SERIES_MAX = float(ROLE_QUARTERS_MAX)
-
-
-def quarters_for_role(role: "Role") -> int:
-    if role.is_animation:
-        return ROLE_QUARTERS_ANIMATION
-    if role.project_type == "series" and role.n_episodes:
-        frac = clamp((role.n_episodes - MIN_EPISODES) / max(1, MAX_EPISODES - MIN_EPISODES), 0.0, 1.0)
-        raw = ROLE_QUARTERS_SERIES_MIN + frac * (ROLE_QUARTERS_SERIES_MAX - ROLE_QUARTERS_SERIES_MIN)
-        return int(round(clamp(raw, 1.0, ROLE_QUARTERS_MAX)))
-    raw = ROLE_QUARTERS_FILM_BASE + ROLE_QUARTERS_FILM_BUDGET_COEF * math.log10(max(role.film_budget_millions, 0.01) + 1.0)
-    return int(round(clamp(raw, 1.0, ROLE_QUARTERS_MAX)))
-
-
-# Every accepted role used to cost the whole year's calendar (simulation.session.QUARTERS_PER_YEAR
 # quarters), animation and tentpole alike — nothing about a role's own real scale changed how much
 # of your year it actually consumed. Real productions don't work that way: a quick animation
 # recording session and a year-long tentpole shoot cost wildly different amounts of an actor's own
@@ -201,23 +163,47 @@ def quarters_for_role(role: "Role") -> int:
 ROLE_QUARTERS_MAX = 4  # matches simulation.session.QUARTERS_PER_YEAR — kept as a local literal
 # rather than an import, since actor/ sits below simulation/ in this package's one-way dependency
 # order and never imports back up into it.
-ROLE_QUARTERS_ANIMATION = 1  # voice work is genuinely a much smaller time commitment than a
-# physical shoot — this is about the actor's OWN calendar cost, not how long the finished film
-# actually takes a studio to produce (animation pipelines often run long behind the scenes; that's
-# a separate, unmodeled fact this doesn't contradict).
+ROLE_QUARTERS_ANIMATION = 1  # a single animated film/voice gig — genuinely a much smaller time
+# commitment than a physical shoot. This is about the actor's OWN calendar cost, not how long the
+# finished film actually takes a studio to produce (animation pipelines often run long behind the
+# scenes; that's a separate, unmodeled fact this doesn't contradict).
 # Same log-budget shape role_difficulty/director.development.difficulty already use, calibrated so
 # a small indie ($1.5M) costs 1 quarter and a real tentpole ($300M) costs the full year, with the
 # median film (~$12M) landing around 2.
 ROLE_QUARTERS_FILM_BASE = 0.426
 ROLE_QUARTERS_FILM_BUDGET_COEF = 1.441
 
+# A live-action series scales with its own real episode order (actor.series.MIN_EPISODES..
+# MAX_EPISODES), linearly rather than log-scaled — episode count doesn't span the same
+# multi-order-of-magnitude range budget does. A minimum-order season costs 1 quarter; a full
+# 13-episode order costs the whole year.
+ROLE_QUARTERS_SERIES_MIN = 1.0
+ROLE_QUARTERS_SERIES_MAX = float(ROLE_QUARTERS_MAX)
+
+# v30 — an animated series is a real, distinct case, not "animation" (a single flat-cheap gig)
+# swallowing "series" (episode count no longer matters) the moment both happen to be true on the
+# same Role. Role.is_animation is documented as orthogonal to project_type for exactly this
+# reason; quarters_for_role() previously checked is_animation first and returned the same flat
+# ROLE_QUARTERS_ANIMATION regardless of n_episodes, silently pricing an 13-episode animated season
+# the same as one voice-over gig. A recording booth is still genuinely faster per episode than a
+# live-action set (no location days, no crew call times, an actor can lay down several episodes'
+# worth of lines in one real session) — reflected here as a lower ceiling than a live-action
+# season's (3 quarters, not the full 4), not the same linear curve reused wholesale.
+ROLE_QUARTERS_ANIMATED_SERIES_MIN = 1.0
+ROLE_QUARTERS_ANIMATED_SERIES_MAX = 3.0
+
 
 def quarters_for_role(role: "Role") -> int:
-    if role.is_animation:
-        return ROLE_QUARTERS_ANIMATION
     if role.project_type == "series" and role.n_episodes:
         frac = clamp((role.n_episodes - MIN_EPISODES) / max(1, MAX_EPISODES - MIN_EPISODES), 0.0, 1.0)
-        return round(clamp(1.0 + frac * (ROLE_QUARTERS_MAX - 1), 1, ROLE_QUARTERS_MAX))
+        lo, hi = (
+            (ROLE_QUARTERS_ANIMATED_SERIES_MIN, ROLE_QUARTERS_ANIMATED_SERIES_MAX) if role.is_animation
+            else (ROLE_QUARTERS_SERIES_MIN, ROLE_QUARTERS_SERIES_MAX)
+        )
+        raw = lo + frac * (hi - lo)
+        return round(clamp(raw, 1.0, ROLE_QUARTERS_MAX))
+    if role.is_animation:
+        return ROLE_QUARTERS_ANIMATION
     base = ROLE_QUARTERS_FILM_BASE + ROLE_QUARTERS_FILM_BUDGET_COEF * math.log10(max(role.film_budget_millions, 0.01) + 1.0)
     return round(clamp(base, 1, ROLE_QUARTERS_MAX))
 

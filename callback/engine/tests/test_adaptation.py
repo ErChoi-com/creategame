@@ -8,7 +8,9 @@ import random
 import unittest
 
 from callback.engine.actor.offers import Role
-from callback.engine.genre.adaptation import adaptation_audience_bonus, adaptation_critic_risk
+from callback.engine.genre.adaptation import (
+    ANIMATED_ORIGINAL, LIVE_ACTION_ORIGINAL, adaptation_audience_bonus, adaptation_critic_risk,
+)
 from callback.engine.simulation._adaptations import maybe_attach_adaptation
 
 
@@ -41,6 +43,50 @@ class TestAdaptationBonusAndRisk(unittest.TestCase):
     def test_unknown_popularity_falls_back_to_the_original_flat_value(self):
         self.assertEqual(adaptation_audience_bonus("novel", None), adaptation_audience_bonus("novel"))
         self.assertEqual(adaptation_critic_risk("novel", None), adaptation_critic_risk("novel"))
+
+
+class TestCrossMediumAdaptation(unittest.TestCase):
+    """v31 — a live-action remake of a cartoon and an animated expansion of a live-action property
+    are real, asymmetric Hollywood patterns, not a symmetric reskin of the same numbers twice."""
+
+    def test_animated_original_is_bigger_bonus_and_bigger_risk_than_an_ordinary_source(self):
+        self.assertGreater(adaptation_audience_bonus(ANIMATED_ORIGINAL, "known"), adaptation_audience_bonus("novel", "known"))
+        self.assertLess(adaptation_critic_risk(ANIMATED_ORIGINAL, "known"), adaptation_critic_risk("novel", "known"))
+
+    def test_live_action_original_is_smaller_bonus_and_smaller_risk_than_an_ordinary_source(self):
+        self.assertLess(adaptation_audience_bonus(LIVE_ACTION_ORIGINAL, "known"), adaptation_audience_bonus("novel", "known"))
+        self.assertGreater(adaptation_critic_risk(LIVE_ACTION_ORIGINAL, "known"), adaptation_critic_risk("novel", "known"))
+
+    def test_animated_original_beats_live_action_original_on_both_axes(self):
+        """The whole point of the asymmetry: a live-action remake of a cartoon swings harder in
+        both directions (bigger nostalgia payoff, bigger fidelity risk) than an animated expansion
+        of a live-action property does."""
+        self.assertGreater(
+            adaptation_audience_bonus(ANIMATED_ORIGINAL, "known"), adaptation_audience_bonus(LIVE_ACTION_ORIGINAL, "known"),
+        )
+        self.assertLess(
+            adaptation_critic_risk(ANIMATED_ORIGINAL, "known"), adaptation_critic_risk(LIVE_ACTION_ORIGINAL, "known"),
+        )
+
+    def test_an_animated_role_only_ever_rolls_live_action_original_never_animated_original(self):
+        rng = random.Random(5)
+        seen_cross_medium = False
+        for _ in range(500):
+            role = maybe_attach_adaptation(_role(is_animation=True), rng)
+            if role.source_material in (ANIMATED_ORIGINAL, LIVE_ACTION_ORIGINAL):
+                self.assertEqual(role.source_material, LIVE_ACTION_ORIGINAL)
+                seen_cross_medium = True
+        self.assertTrue(seen_cross_medium)
+
+    def test_a_live_action_role_only_ever_rolls_animated_original_never_live_action_original(self):
+        rng = random.Random(6)
+        seen_cross_medium = False
+        for _ in range(500):
+            role = maybe_attach_adaptation(_role(is_animation=False), rng)
+            if role.source_material in (ANIMATED_ORIGINAL, LIVE_ACTION_ORIGINAL):
+                self.assertEqual(role.source_material, ANIMATED_ORIGINAL)
+                seen_cross_medium = True
+        self.assertTrue(seen_cross_medium)
 
 
 class TestMaybeAttachAdaptation(unittest.TestCase):
