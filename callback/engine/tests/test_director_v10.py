@@ -283,6 +283,27 @@ class TestRewriteGamble(unittest.TestCase):
             skills.append(state.projects[0].project.screenwriter_skill)
         self.assertGreater(max(skills) - min(skills), 20.0)
 
+    def test_a_recast_on_an_animated_franchise_pitch_takes_a_smaller_hit(self):
+        """v32 — start_development's own recast_audience_penalty() call now reads is_animation,
+        same softening the actor-track holdout/decline paths already got."""
+        from callback.engine.simulation._director import new_director_state, start_development
+        from callback.engine.simulation._franchises import FranchiseEntry
+        franchise = FranchiseEntry(
+            franchise_id="fr_d1", genre="family", studio_id="mid_major",
+            installments_starred=3, prior_audience_score=70.0, character_id=90.0,
+        )
+        live_action = start_development(
+            new_director_state(), "family", 12.0, random.Random(30),
+            franchise=franchise, cast_decision="recast", is_animation=False,
+        )
+        animated = start_development(
+            new_director_state(), "family", 12.0, random.Random(30),
+            franchise=franchise, cast_decision="recast", is_animation=True,
+        )
+        live_bonus = live_action.projects[0].project.locked_franchise_audience_bonus
+        animated_bonus = animated.projects[0].project.locked_franchise_audience_bonus
+        self.assertGreater(animated_bonus, live_bonus)  # a smaller negative hit from the recast
+
 
 class TestCasting(unittest.TestCase):
     def test_bankable_wrong_fit_carries_a_real_fit_penalty(self):
@@ -962,6 +983,33 @@ class TestSessionIntegration(unittest.TestCase):
         self.assertGreater(result["budget_millions"], 0.0)
         self.assertIn("director_income_millions", result)
         self.assertNotEqual(session.state.life.money.net_worth, before_net_worth)
+
+    def test_starting_an_animated_project_reports_and_resolves_it(self):
+        """v32 — DevProject.is_animation, the director track's own version of actor.offers.Role.
+        is_animation. Before this, a director had no way to make an animated film behave any
+        differently from a live-action one at all. self_financed=True here for the same reason
+        the sibling self-financed test above uses it — it skips the momentum/Difficulty greenlight
+        roll entirely, so this test isn't sensitive to RNG variance on a single "rewrite" action."""
+        from dataclasses import replace as dc_replace
+        session = Session(seed=24)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.state = dc_replace(session.state, life=dc_replace(session.state.life, money=dc_replace(session.state.life.money, net_worth=1_000_000.0)))
+        started = session.start_directing_project("family", "low", self_financed=True, is_animation=True)
+        self.assertTrue(started)
+        status = session.director_status()
+        self.assertTrue(status["projects"][0]["is_animation"])
+        result = finish_session_directing(session, 0, "rewrite")
+        self.assertTrue(result["greenlit"])
+        self.assertTrue(result["is_animation"])
+
+    def test_starting_a_project_normally_is_not_animated(self):
+        session = Session(seed=25)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "low")
+        status = session.director_status()
+        self.assertFalse(status["projects"][0]["is_animation"])
 
     def test_starting_a_project_normally_is_not_self_financed(self):
         session = Session(seed=23)

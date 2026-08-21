@@ -317,6 +317,7 @@ def adaptation_momentum(licensing_cost_fraction: float, source_type: str = "nove
 # audience) rather than inventing a new axis.
 ADAPTATION_SOURCE_TYPES = (
     "public_domain", "foreign_remake", "novel", "stage_play", "true_story", "comic", "video_game", "toy_line",
+    "animated_original", "live_action_original",
 )
 ADAPTATION_SOURCE_COST_CEILING_FRACTION = {
     "public_domain": 0.0,     # Free
@@ -327,6 +328,13 @@ ADAPTATION_SOURCE_COST_CEILING_FRACTION = {
     "comic": 0.07,            # High
     "video_game": 0.07,       # High
     "toy_line": 0.12,         # Very high
+    # v32 — same cross-medium pair genre/adaptation.py's actor-side ANIMATED_ORIGINAL/
+    # LIVE_ACTION_ORIGINAL adds, mirrored here now that DevProject.is_animation exists to give a
+    # director-side pick real meaning. A beloved animated property with a merchandising empire
+    # behind it is genuinely expensive to option (between comic/video_game and toy_line); a
+    # live-action original's rights are real but rarely command that same premium.
+    "animated_original": 0.09,
+    "live_action_original": 0.05,
 }
 ADAPTATION_SOURCE_AUDIENCE_BONUS = {
     "public_domain": 0.6,   # "Everyone knows it" — but so does every rival studio
@@ -337,6 +345,12 @@ ADAPTATION_SOURCE_AUDIENCE_BONUS = {
     "comic": 1.3,           # Large, vocal
     "video_game": 1.3,      # Large, young
     "toy_line": 1.6,        # Enormous
+    # v32 — the biggest built-in pull of any source here, bigger even than toy_line: a live-action
+    # remake of a beloved cartoon is a genuine nostalgia event (the Cats/Disney-live-action-remake
+    # pattern). A live-action original adapted into animation pulls real, moderate interest — real,
+    # but not a phenomenon the way the reverse direction is.
+    "animated_original": 1.7,
+    "live_action_original": 0.85,
 }
 
 
@@ -525,6 +539,19 @@ DIRECTOR_QUARTERS_EFF_POWER = 1.6     # < 1 would front-load the punishment near
 # that should change how bad an actually badly-run shoot is allowed to get.
 DIRECTOR_QUARTERS_ABSOLUTE_CEILING = 8
 
+# v32 — deliberately the OPPOSITE direction from actor.offers.ROLE_QUARTERS_ANIMATION: that
+# constant is about the ACTOR's own personal time commitment (a voice session is quick), which
+# actor/offers.py's own comment already names as a different question from "how long animation
+# actually takes to produce" ("animation pipelines often run long behind the scenes... which for
+# animation is often actually longer behind the scenes than live action's"). Here, the director
+# IS the production — quarters_for_directed_film is a real shoot/production-schedule read, not a
+# personal calendar slice, so it should reflect that real-world asymmetry honestly: a modeling/
+# rigging/frame-by-frame animation pipeline at a given budget genuinely tends to run longer than
+# an equivalent live-action shoot, not shorter (a Pixar-scale feature is a 3-5 year production;
+# a live-action tentpole at a comparable budget rarely is). Still clamped to the same absolute
+# ceiling below — even the longest animated production tops out at 2 years, same as live action.
+DIRECTOR_QUARTERS_ANIMATION_MULT = 1.35
+
 # Only one production can ever be actively shooting at once — a director can develop several
 # projects in parallel (writing, packaging, courting financiers) but can't physically be on two
 # sets at the same time. Without this, nothing stops several tentpoles from each running their own
@@ -570,12 +597,14 @@ def director_momentum_command_multiplier(command: float) -> float:
     return 1.0 - (1.0 - DIRECTOR_MOMENTUM_COMMAND_DRAG_LO) * frac
 
 
-def quarters_for_directed_film(budget_ask: float, efficiency: float, vision: float = 50.0) -> int:
+def quarters_for_directed_film(budget_ask: float, efficiency: float, vision: float = 50.0, is_animation: bool = False) -> int:
     vision_term = DIRECTOR_QUARTERS_VISION_COEF * max(0.0, clamp(vision, 0.0, 100.0) - 50.0) / 50.0
     baseline = (
         DIRECTOR_QUARTERS_BASE + DIRECTOR_QUARTERS_BUDGET_COEF * math.log10(max(budget_ask, 0.01) + 1.0) + vision_term
     )
     multiplier = director_quarters_efficiency_multiplier(efficiency)
+    if is_animation:
+        multiplier *= DIRECTOR_QUARTERS_ANIMATION_MULT
     return int(round(clamp(baseline * multiplier, 1.0, DIRECTOR_QUARTERS_ABSOLUTE_CEILING)))
 
 
@@ -750,6 +779,13 @@ class DevProject:
     # bar, so it never needs this read. A self-financed project skips that check entirely (you ARE
     # the studio saying yes), so this is the one thing standing in for it afterward: how real was
     # the package you actually greenlit, not just whether you could afford to.
+    is_animation: bool = False  # v32 — the director track's own version of actor.offers.Role.
+    # is_animation, set once at start_development() and never re-rolled. Orthogonal to genre and
+    # to is_adaptation, same as the actor-side field. Threaded into quarters_for_directed_film
+    # (below), resolve_reception, and rating_score at resolution — before this field existed, a
+    # director had no way to make an animated film behave any differently from a live-action one
+    # at all: none of those three functions ever received an is_animation read for a directed
+    # project, regardless of genre or anything else about it.
 
 
 def apply_action(project: DevProject, action: str, script_quality_delta: float = 0.0) -> DevProject:

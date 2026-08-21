@@ -430,7 +430,7 @@ def start_development(
     state: DirectorState, genre: str, budget_ask: float, rng: random.Random,
     self_financed: bool = False, studio_relations: dict | None = None,
     franchise: FranchiseEntry | None = None, current_year: int = 0, new_franchise: bool = False,
-    cast_decision: str | None = None,
+    cast_decision: str | None = None, is_animation: bool = False,
 ) -> DirectorState:
     """Appends a new project to the slate. A no-op if can_start_new_project() is already False —
     callers (Session) should check first to give the player a real reason, but this stays safe
@@ -462,7 +462,13 @@ def start_development(
     franchises' own recast_audience_penalty/writeout_audience_delta — the SAME two real outcomes
     a lost actor holdout already resolves through, just director-initiated this time instead of
     triggered by an actor's own leverage failure. None (or any other value) means "keep the
-    returning cast" — no penalty, no roll, the default."""
+    returning cast" — no penalty, no roll, the default.
+
+    is_animation: v32 — director/development.py's own DevProject.is_animation, set once here and
+    never re-rolled — the director track's equivalent of actor.offers.Role.is_animation. A
+    "recast" on an animated franchise also gets the same softened recast_audience_penalty the
+    actor-track holdout/decline paths do (simulation._franchises.py's own note on why: audiences
+    are more tolerant of a new voice than a new face)."""
     if not can_start_new_project(state):
         return state
     screenwriter_skill = clamp(rng.gauss(SCREENWRITER_SKILL_MEAN, SCREENWRITER_SKILL_SD), 0.0, 100.0)
@@ -480,7 +486,7 @@ def start_development(
         continuity = ENGAGEMENT_PASSION_PROJECT if franchise.last_director_npc_id == PLAYER_DIRECTOR_ID else 0.0
         locked_franchise_bonus = sequel_bonus(installment_number, franchise.prior_audience_score) + spacing_modifier(installment_number, years_since_last) + continuity
         if cast_decision == "recast":
-            locked_franchise_bonus -= recast_audience_penalty(studio_protectiveness(franchise), rng)
+            locked_franchise_bonus -= recast_audience_penalty(studio_protectiveness(franchise), rng, is_animation)
         elif cast_decision == "write_out":
             locked_franchise_bonus += writeout_audience_delta(rng)
     elif new_franchise:
@@ -509,7 +515,7 @@ def start_development(
         self_financed=self_financed, box_office_bonus_type=bonus_type, box_office_bonus_share=bonus_share,
         negotiated_fee_share=negotiated_fee_share, financing_studio_id=financing_studio_id,
         franchise_id=franchise_id, installment_number=installment_number,
-        locked_franchise_audience_bonus=locked_franchise_bonus,
+        locked_franchise_audience_bonus=locked_franchise_bonus, is_animation=is_animation,
     )
     quality = clamp(rng.gauss(NEW_PROJECT_SCRIPT_QUALITY_MEAN, NEW_PROJECT_SCRIPT_QUALITY_SD), 0.0, 100.0)
     perceived_quality = perceived_script_quality(quality, state.attrs.taste, rng)
@@ -778,6 +784,7 @@ def _resolve_directed_film(
         opening_marketing_coef=OPENING_MARKETING_COEF,
         post_luck_override=steered_luck,
         director_spectacle_bonus=director_spectacle_bonus(state.attrs.vision),
+        is_animation=project.is_animation,
     )
     if streaming_multiplier is None:
         # §7.10 v26 — matches the acting track's own resolve_release_schedule exactly: the sale
@@ -1175,7 +1182,9 @@ def apply_dev_action_and_advance(
     schedule_overage = director_shoot_style.overage_percent(
         ambition=state.attrs.vision, chaos=base_chaos * 100.0, efficiency=state.attrs.efficiency, rng=rng,
     )
-    quarters_needed = quarters_for_directed_film(project.budget_ask, state.attrs.efficiency, state.attrs.vision)
+    quarters_needed = quarters_for_directed_film(
+        project.budget_ask, state.attrs.efficiency, state.attrs.vision, project.is_animation,
+    )
     expected_quarters = (
         None if project.self_financed else studio_expected_quarters(project.budget_ask, state.trailing_overage)
     )
@@ -1275,7 +1284,7 @@ def _finish_directed_film(
     # "originality and ambition") stands in for Intensity's real driver, with real noise — a named,
     # honest simplification, not a second rating system.
     synthetic_intensity = clamp(rng.gauss(state.attrs.vision - 50.0, 15.0), -50.0, 50.0)
-    film_rating_score = rating_score(synthetic_intensity, genre)
+    film_rating_score = rating_score(synthetic_intensity, genre, project.is_animation)
     film_rating_band = compute_rating_band(film_rating_score)
 
     quarters_taken = project.locked_quarters_needed if project.locked_quarters_needed is not None else 0
@@ -1285,6 +1294,7 @@ def _finish_directed_film(
         "momentum": 1.0, "momentum_band": momentum_band(1.0),
         "genre": genre, "budget": round(effective_budget, 2), "budget_ask": round(project.budget_ask, 2),
         "franchise_id": project.franchise_id, "installment_number": project.installment_number,
+        "is_animation": project.is_animation,
         "schedule_overage_pct": round(schedule_overage * 100.0, 1),
         "quarters_taken": quarters_taken,
         "studio_expected_quarters": (

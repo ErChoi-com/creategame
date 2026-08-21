@@ -691,17 +691,24 @@ def _maybe_pitch_new_project(session: Session, auto: bool, prompt_text: str, def
         return
     genre_key = choose(session.director_genre_options(), "  Pick a genre:", 0, auto)
     tier_key = choose(session.director_budget_tier_options(), "  Pick a budget tier:", 0, auto)
+    animation_choice = prompt(
+        "  Animated, not live-action? Real trade: a longer production schedule at the same budget "
+        "(real studio pipelines run long), but a real rating discount and a different reception "
+        "curve at release. [Y]/[N]", "N", auto,
+    )
+    is_animation = animation_choice.upper() == "Y"
     indie_choice = prompt(
         "  Go fully independent — no studio ever involved, entirely your own money? "
         "Real trade: no development runway, the next thing you do resolves the film outright, "
         "and the whole budget comes out of your own pocket the moment it's made. [Y]/[N]", "N", auto,
     )
     self_financed = indie_choice.upper() == "Y"
-    if session.start_directing_project(genre_key, tier_key, self_financed=self_financed):
+    if session.start_directing_project(genre_key, tier_key, self_financed=self_financed, is_animation=is_animation):
         status = session.director_status()
         new = status["projects"][-1]
         tag = " — self-financed, no studio, ready to shoot on your next move" if self_financed else ""
-        print(f"    In the slate: {new['genre']} · ${new['budget_ask']:.0f}M{tag}.")
+        animated_tag = "  [ANIMATED]" if is_animation else ""
+        print(f"    In the slate: {new['genre']} · ${new['budget_ask']:.0f}M{animated_tag}{tag}.")
         note_key = choose(session.director_script_note_options(), "  Your own notes pass on the script:", 0, auto)
         session.choose_director_script_note_action(new["index"], note_key)
         release_key = choose(session.director_release_options(), "  How do you want this one released, if it lands?", 0, auto)
@@ -731,7 +738,8 @@ def _directing_quarter(session: Session, auto: bool) -> None:
         print(f"\n  --- QUARTER {status['quarters_this_year'] + 1}/{status['quarters_per_year']} — THE SLATE ---")
         for s in status["projects"]:
             tag = " (in the drawer)" if s["frozen"] else ""
-            print(f"    [{s['index']}] {s['genre']} · ${s['budget_ask']:.0f}M · momentum: {s['momentum_band']} · "
+            animated_tag = "  [ANIMATED]" if s.get("is_animation") else ""
+            print(f"    [{s['index']}] {s['genre']} · ${s['budget_ask']:.0f}M{animated_tag} · momentum: {s['momentum_band']} · "
                   f"{s['quarters_in_dev']} quarter(s) in · {len(s['attachments'])} attached{tag}")
         scrap_choice = prompt(
             "  Scrap one of these before choosing? Enter its number, or [Enter] to skip:", "", auto,

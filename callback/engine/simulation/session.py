@@ -1717,6 +1717,7 @@ class Session:
                 {
                     "index": i, "genre": s.genre, "budget_ask": round(s.project.budget_ask, 2),
                     "franchise_id": s.project.franchise_id, "installment_number": s.project.installment_number,
+                    "is_animation": s.project.is_animation,
                     "momentum_band": director_momentum_band(s.project.momentum),
                     # v21 — perceived_script_quality (director/attributes.py) existed but was never
                     # wired to anything; the player previously had zero read, true or perceived, on
@@ -1769,7 +1770,7 @@ class Session:
     def start_directing_project(
         self, genre: str, budget_tier: str, self_financed: bool = False,
         franchise_id: str | None = None, new_franchise: bool = False,
-        cast_decision: str | None = None,
+        cast_decision: str | None = None, is_animation: bool = False,
     ) -> bool:
         """§7.4 v16 — returns False (a no-op) when the slate is already at MAX_PROJECTS; never
         gated behind Standing. Always appends — a new pitch never displaces anything in progress.
@@ -1797,7 +1798,12 @@ class Session:
         meaningful alongside franchise_id (an actual sequel). "recast" or "write_out" reuses the
         SAME two real outcomes a lost actor holdout already resolves through — director-initiated
         this time, not triggered by an actor's own leverage failure. Any other value (the default,
-        None) keeps the returning cast, no penalty, no roll."""
+        None) keeps the returning cast, no penalty, no roll.
+
+        is_animation: v32 — the director track's own version of Session.start()'s actor_attrs-
+        adjacent Role.is_animation. Set once here, never re-rolled — see director/development.py's
+        DevProject.is_animation for what it actually changes (production schedule, rating, and
+        reception all read it at resolution)."""
         if not can_start_new_project(self.state.director):
             return False
         budget = sample_tier_budget_millions(budget_tier if budget_tier in TIER_BUDGETS else "low", self.rng)
@@ -1808,7 +1814,7 @@ class Session:
                 self.state.director, genre, budget, self.rng,
                 self_financed=self_financed, studio_relations=self.state.studio_relations,
                 franchise=franchise, current_year=self.age(), new_franchise=new_franchise,
-                cast_decision=cast_decision,
+                cast_decision=cast_decision, is_animation=is_animation,
             ),
         )
         self._director_attach_target_npc_id = None
@@ -1859,6 +1865,8 @@ class Session:
             "comic": "Comic / graphic novel — high cost, a large vocal fanbase",
             "video_game": "Video game — high cost, a large young fanbase",
             "toy_line": "Toy line / brand — very high cost, an enormous built-in audience",
+            "animated_original": "Animated original — high cost, the single biggest nostalgia pull there is",
+            "live_action_original": "Live-action original — moderate cost, real but modest interest",
         }
         return [(t, labels[t]) for t in director_development.ADAPTATION_SOURCE_TYPES]
 
@@ -2179,6 +2187,7 @@ class Session:
             "shoot_style": info.get("shoot_style", ""),
             "rating_band": info.get("rating_band", ""),
             "genre": info["genre"],
+            "is_animation": info.get("is_animation", False),
         }
         if info["release_strategy"] in ("limited", "festival"):
             self._last_directed_release = DirectedReleaseSnapshot(
