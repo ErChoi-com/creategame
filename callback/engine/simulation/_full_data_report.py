@@ -43,12 +43,12 @@ def run(seed: int, tendency: str, years: int = 60, max_stats: bool = False) -> d
     session.start("conservatory", "work")
     session.become_director()
     if max_stats:
-        # Every real power stat maxed on both tracks — Attributes (craft/instinct/presence/voice/
+        # Every real power stat maxed on both tracks — Attributes (craft/instinct/presence/
         # physicality/look/resilience) and DirectorAttributes (vision/command/craft/taste/
         # efficiency). Nothing about the policy itself changes — same scene-position logic, same
         # offer/dev-action choices — only the character's own ceiling moves.
         session.state = dc_replace(session.state, actor=dc_replace(session.state.actor, attrs=Attributes(
-            craft=100.0, instinct=100.0, presence=100.0, voice=100.0, physicality=100.0, look=100.0, resilience=100.0,
+            craft=100.0, instinct=100.0, presence=100.0, physicality=100.0, look=100.0, resilience=100.0,
         )))
         session.state = dc_replace(session.state, director=dc_replace(session.state.director, attrs=DirectorAttributes(
             vision=100.0, command=100.0, craft=100.0, taste=100.0, efficiency=100.0,

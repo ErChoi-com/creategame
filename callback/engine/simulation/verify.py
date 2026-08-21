@@ -38,7 +38,6 @@ def _sample_actor(rng: random.Random) -> ActorState:
         craft=clamp(rng.gauss(58, 20), 0, 100),
         instinct=clamp(rng.gauss(58, 20), 0, 100),
         presence=clamp(rng.gauss(58, 20), 0, 100),
-        voice=clamp(rng.gauss(58, 20), 0, 100),
         physicality=clamp(rng.gauss(58, 20), 0, 100),
         look=clamp(rng.gauss(58, 20), 0, 100),
         resilience=clamp(rng.gauss(58, 20), 0, 100),
