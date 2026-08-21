@@ -336,7 +336,7 @@ class Session:
 
     def start(self, background_key: str, ambition_key: str, actor_attrs: dict[str, float] | None = None) -> str:
         """`actor_attrs` is an optional playtesting/balance-tooling override — a dict of
-        `Attributes` field names (craft/instinct/presence/voice/physicality/look/resilience) to
+        `Attributes` field names (craft/instinct/presence/physicality/look/resilience) to
         override — layered onto the chosen background's own starting `Attributes`. `None` (the
         default) is exactly today's background-driven behavior."""
         name, _, attrs, money = BACKGROUND_TABLE.get(background_key, BACKGROUND_TABLE["conservatory"])

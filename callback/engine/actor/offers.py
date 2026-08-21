@@ -231,7 +231,7 @@ class Role:
     difficulty: float
     budget_for_role: float  # $M — the fee ceiling this role can pay
     gatekeeper: str  # key into standing.GATEKEEPER_WEIGHTS
-    requirements: dict[str, float] = field(default_factory=dict)  # subset of voice/physicality/look
+    requirements: dict[str, float] = field(default_factory=dict)  # subset of physicality/look
     union: bool = True
     studio: str = "mid_major"  # key into studios.STUDIOS — who's actually financing this film
     franchise_id: str | None = None  # set by simulation._franchises.maybe_attach_franchise
