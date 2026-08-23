@@ -72,17 +72,19 @@ class ScriptNoteEffect:
         )
 
 
+_SCRIPT_NOTE_EFFECTS = {
+    CLARITY: ScriptNoteEffect(audience_delta=CLARITY_AUDIENCE_DELTA, critic_delta=CLARITY_CRITIC_DELTA),
+    AMBIGUITY: ScriptNoteEffect(
+        critic_delta=AMBIGUITY_CRITIC_DELTA, audience_delta=AMBIGUITY_AUDIENCE_DELTA,
+        cult_chance_bonus=AMBIGUITY_CULT_CHANCE_BONUS,
+    ),
+    YOUR_PART: ScriptNoteEffect(fit_delta=YOUR_PART_FIT_DELTA, script_quality_delta=YOUR_PART_SCRIPT_QUALITY_DELTA),
+    WHOLE_FILM: ScriptNoteEffect(script_quality_delta=WHOLE_FILM_SCRIPT_QUALITY_DELTA),
+}
+
+
 def apply_script_note(choice: str) -> ScriptNoteEffect:
-    if choice == CLARITY:
-        return ScriptNoteEffect(audience_delta=CLARITY_AUDIENCE_DELTA, critic_delta=CLARITY_CRITIC_DELTA)
-    if choice == AMBIGUITY:
-        return ScriptNoteEffect(critic_delta=AMBIGUITY_CRITIC_DELTA, audience_delta=AMBIGUITY_AUDIENCE_DELTA,
-                                 cult_chance_bonus=AMBIGUITY_CULT_CHANCE_BONUS)
-    if choice == YOUR_PART:
-        return ScriptNoteEffect(fit_delta=YOUR_PART_FIT_DELTA, script_quality_delta=YOUR_PART_SCRIPT_QUALITY_DELTA)
-    if choice == WHOLE_FILM:
-        return ScriptNoteEffect(script_quality_delta=WHOLE_FILM_SCRIPT_QUALITY_DELTA)
-    return ScriptNoteEffect()
+    return _SCRIPT_NOTE_EFFECTS.get(choice, ScriptNoteEffect())
 
 
 def sample_director_note(skill: float, command: float, rng) -> tuple[str, ScriptNoteEffect]:

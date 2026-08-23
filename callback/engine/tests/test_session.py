@@ -21,7 +21,7 @@ def _play_one_year(session: Session, max_attempts: int = 60) -> dict | None:
     for _ in range(max_attempts):
         if session.is_over():
             return None
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             session.decline_board()
@@ -330,7 +330,7 @@ class TestRatingFlow(unittest.TestCase):
         for seed in range(20):
             session = Session(seed=seed)
             session.start("conservatory", "work")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 continue
@@ -380,7 +380,7 @@ class TestRatingFlow(unittest.TestCase):
         for seed in range(40):
             session = Session(seed=seed)
             session.start("conservatory", "work")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 continue
@@ -436,7 +436,7 @@ class TestMarketingPush(unittest.TestCase):
         for _ in range(30):
             if session.is_over():
                 self.skipTest("no offer came through — RNG variance, not a bug")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             avail = [o for o in board if o["available"]]
             if not avail:
                 session.decline_board()
@@ -457,7 +457,7 @@ class TestMarketingPush(unittest.TestCase):
         for _ in range(30):
             if session.is_over():
                 self.skipTest("career ended before a second offer came through — RNG variance")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             avail = [o for o in board if o["available"]]
             if not avail:
                 session.decline_board(); session.end_year()
@@ -478,7 +478,7 @@ def _get_to_prep(session: Session, max_attempts: int = 60) -> bool:
     for _ in range(max_attempts):
         if session.is_over():
             return False
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"] and o.get("project_type") != "series"]
         if not available:
             session.decline_board()
@@ -722,7 +722,7 @@ class TestFestivalBidding(unittest.TestCase):
 
 class TestMultiPictureDeal(unittest.TestCase):
     def _accept_any_role(self, session: Session) -> bool:
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         avail = [o for o in board if o["available"]]
         if not avail:
             return False
@@ -817,7 +817,7 @@ class TestSpinoff(unittest.TestCase):
     def test_launching_guarantees_installment_one_on_the_next_board(self):
         session = Session(seed=57)
         session.start("conservatory", "work")
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         avail = [o for o in board if o["available"]]
         if not avail:
             self.skipTest("no offer came through — RNG variance, not a bug")
@@ -876,7 +876,10 @@ class TestSceneOrientation(unittest.TestCase):
             self.assertIsInstance(label, str)
 
     def test_generous_orientation_credits_the_costar_a_favour(self):
-        session = Session(seed=22)
+        # Reselected after Session.audition() started consuming real rng draws at a different
+        # point than before, which shifts a fixed seed's downstream outcomes — seed=22 no longer
+        # reaches this scenario the same way; seed=1 was confirmed against the current sequence.
+        session = Session(seed=1)
         session.start("conservatory", "work")
         if not _get_to_prep(session):
             self.skipTest("no offer came through — RNG variance, not a bug")
@@ -898,7 +901,7 @@ def _force_series_role(session: Session, n_episodes: int = 4, renewable: bool = 
     already use (e.g. TestBoxOfficeBonus manipulating session.state.actor.standing directly)."""
     from callback.engine.simulation.career import generate_palette
     for _ in range(max_attempts):
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             session.decline_board()
@@ -1099,7 +1102,7 @@ class TestRolodexAndLeverageReachable(unittest.TestCase):
         from callback.engine.actor.offers import quarters_for_role
         session = Session(seed=41)
         session.start("conservatory", "work")
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             self.skipTest("no offer came through this seed — RNG variance, not a bug")
@@ -1310,7 +1313,7 @@ class TestObituary(unittest.TestCase):
         for _ in range(10):
             if session.is_over():
                 break
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if available:
                 session.accept(available[0]["index"])

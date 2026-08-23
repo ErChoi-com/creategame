@@ -83,8 +83,8 @@ class TestFitScore(unittest.TestCase):
         self.assertGreater(younger, older)
 
     def test_fit_score_never_negative(self):
-        attrs = Attributes(voice=0, physicality=0, look=0)
-        role = self._role(char_age=90, requirements={"voice": 80, "physicality": 80})
+        attrs = Attributes(physicality=0, look=0)
+        role = self._role(char_age=90, requirements={"physicality": 80, "look": 80})
         self.assertGreaterEqual(fit_score(attrs, Persona(), role, your_age=20), 0.0)
 
     def test_animation_heavily_reduces_age_mismatch_penalty(self):

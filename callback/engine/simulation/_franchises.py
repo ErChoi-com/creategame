@@ -86,6 +86,33 @@ class FranchiseEntry:
     audience_score_at_exit: float | None = None  # a frozen snapshot of prior_audience_score the
     # moment you left — franchise_status() diffs this against the live prior_audience_score so the
     # player can see, in real numbers, whether it did better or worse without them.
+    owned_by_studio: bool = True  # a real playtesting finding: nothing previously stopped a
+    # director from privately self-financing the next installment of a franchise a studio actually
+    # financed and built — self_financed was a plain, unchecked bool at every call site, so a
+    # director could just walk off with a hit property once they could afford to. True (the
+    # overwhelming common case — every actor-side franchise and every director-side one that's ever
+    # had a real studio attached) preserves every existing test/call site's behavior unchanged.
+    # simulation.session.Session.start_directing_project is the one real gate that reads this: self-
+    # financing a sequel to a studio-owned franchise now costs a real buyout (franchise_buyout_cost,
+    # below — priced off the property's own real earning power, not a flat personnel-recast number)
+    # and flips this to False permanently once paid, same "you bought your way out" one-way shape a
+    # self-financed mid-development buyout (director.development.attempt_self_finance) already uses
+    # for an individual project. False only when a founding installment was ITSELF self-financed
+    # from day one (see update_franchise_after_project's own self_financed read below) — nothing to
+    # buy out of if a studio never held it.
+    trailing_gross: float = 0.0  # v34 — a second playtesting finding on top of the first: pricing
+    # the buyout off leverage.indispensability.recast_cost (0.55 × Indispensability, capped ~$55M
+    # since Indispensability itself never exceeds 100) meant an 18-installment, real box-office hit
+    # priced the SAME as a brand-new franchise with an equally beloved lead — that formula measures
+    # "how hard is this ACTOR to replace," a personnel cost, not "what is this PROPERTY worth," and
+    # has no way to see the franchise's own real earnings at all. This is the fix: a recency-
+    # weighted read of the franchise's own real per-installment gross — same decay shape (and same
+    # "this installment counts for 30% of the new read, not a lifetime average that never reflects a
+    # cooling-off IP") as simulation._director.DirectorState.trailing_roi/trailing_overage already
+    # use. 0.0 (every pre-v34 FranchiseEntry, and any franchise with no resolved installment yet)
+    # is the honest "no real track record" floor, not a neutral non-zero stand-in — matching
+    # trailing_overage's own zero-default, not trailing_roi's 1.0 one (ROI has a meaningful neutral
+    # point at breakeven; gross does not).
 
 
 def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng: random.Random) -> Role:
@@ -137,6 +164,13 @@ def director_continuity_bonus(role: Role, franchises: dict, requested_director_n
     return 0.0
 
 
+# v34 — same recency-weighted shape simulation._director.DirectorState.trailing_roi/
+# trailing_overage already use: this installment's own real gross counts for 30% of the new
+# trailing_gross read, not a lifetime average that would keep pricing a franchise off its best-ever
+# year long after it's cooled off.
+FRANCHISE_TRAILING_GROSS_DECAY = 0.7
+
+
 def update_franchise_after_project(
     franchises: dict,
     role: Role,
@@ -145,11 +179,23 @@ def update_franchise_after_project(
     standing_model: StandingModel,
     current_year: int,
     requested_director_npc_id: str | None,
+    gross: float = 0.0,
 ) -> dict:
+    """gross: this installment's own real box-office gross (millions) — the actor-side caller
+    (simulation.full_career) has this on its own ProjectResult.gross; the director-side caller
+    (simulation.session._apply_resolved_directed_film) has it on its own resolved info["gross_
+    millions"]. Feeds trailing_gross (FranchiseEntry's own real earning-power read, priced by
+    franchise_buyout_cost below) — 0.0 (every pre-v34 call site) leaves a franchise's trailing_
+    gross at its own honest zero-track-record default rather than inventing a number."""
     if not role.franchise_id:
         return franchises
     prior = franchises.get(role.franchise_id) or FranchiseEntry(
         franchise_id=role.franchise_id, genre=role.genre, studio_id=role.studio,
+        # getattr, not role.self_financed: the actor-side Role never carries this field (an actor
+        # accepting a role never self-finances anything) — only simulation._director's own role_like
+        # stand-in does. A founding installment that was self-financed from day one never had a
+        # studio's money in it at all, so there's nothing to buy out later.
+        owned_by_studio=not getattr(role, "self_financed", False),
     )
     new_character_id = character_identification(prior.character_id, spotlight, memorability=audience_score)
     new_installments = prior.installments_starred + 1
@@ -157,11 +203,13 @@ def update_franchise_after_project(
         new_character_id, new_installments, star_power(standing_model),
         DEFAULT_CAST_AVERAGE_STAR_POWER, DEFAULT_CONTRACTUAL_HOLD,
     )
+    new_trailing_gross = FRANCHISE_TRAILING_GROSS_DECAY * prior.trailing_gross + (1.0 - FRANCHISE_TRAILING_GROSS_DECAY) * gross
     updated = replace(
         prior, installments_starred=new_installments, character_id=new_character_id,
         indispensability=new_indispensability, prior_audience_score=audience_score,
         last_installment_year=current_year, last_director_npc_id=requested_director_npc_id,
         peak_indispensability=max(prior.peak_indispensability, new_indispensability),
+        trailing_gross=new_trailing_gross,
     )
     return {**franchises, role.franchise_id: updated}
 
@@ -438,6 +486,59 @@ def studio_protectiveness(franchise: "FranchiseEntry") -> float:
     installment_term = PROTECTIVENESS_INSTALLMENT_COEF * min(franchise.installments_starred, PROTECTIVENESS_INSTALLMENT_CAP)
     audience_term = PROTECTIVENESS_AUDIENCE_COEF * max(0.0, franchise.prior_audience_score - 50.0)
     return clamp(installment_term + audience_term, 0.0, 100.0)
+
+
+# v33 — "the studio protects the property" (studio_protectiveness's own docstring, above) can't
+# just mean a bigger price tag: money alone buying out ANY property, no matter how big a hit,
+# reads as the studio having no real attachment to it at all. A third real lever off the same
+# number, not a second formula: how willing they are to sell at any price. Capped well short of
+# 1.0, matching this design's own repeated shape for "hard, never impossible" (sequel_probability's
+# own SEQUEL_CHANCE_CEILING=0.75, limbo_probabilities' combined 0.9 cap) — even a beloved,
+# decade-long hit can eventually be pried loose, just not reliably and not on the first ask.
+BUYOUT_REFUSAL_COEF = 0.007
+BUYOUT_REFUSAL_CEILING = 0.70
+
+
+def franchise_buyout_refusal_probability(protectiveness: float) -> float:
+    """simulation.session.Session.start_directing_project's own self-financed buyout gate rolls
+    this once per attempt, AFTER confirming the asking director can actually afford franchise_
+    buyout_cost (below) — being turned down costs nothing but the attempt itself (no deduction, no
+    ownership change), so a determined-enough director can keep coming back; nothing here tracks a
+    repeat-ask penalty the way leverage.indispensability.resolve_holdout's own HOLDOUT_REPEAT_
+    PENALTY does for a holdout, since protectiveness itself already falls if the franchise goes
+    quiet in the meantime."""
+    return clamp(BUYOUT_REFUSAL_COEF * clamp(protectiveness, 0.0, 100.0), 0.0, BUYOUT_REFUSAL_CEILING)
+
+
+# v34 — a real playtesting finding on top of v33's own gate: pricing the buyout off leverage.
+# indispensability.recast_cost (0.55 × Indispensability, capped at 100 → a hard $55M ceiling no
+# matter what) priced an 18-installment real box-office hit the same as a brand-new franchise with
+# an equally beloved lead — that formula answers "how hard is this ACTOR to replace" (a personnel
+# cost), not "what is this PROPERTY worth" (a real valuation), and has no way to see the franchise's
+# own actual earnings at all. FRANCHISE_VALUE_GROSS_MULTIPLE prices it the way entertainment M&A
+# actually reasons about a franchise: a real multiple of its own recent per-installment earning
+# power (FranchiseEntry.trailing_gross — "you're buying roughly N more films' worth of what this
+# property is worth right now"), not a flat, capped personnel number. A separate protectiveness
+# premium (studio_protectiveness — the SAME number the refusal roll above already reads, an
+# independent "how attached are they" signal, not a second read of trailing_gross) prices in that a
+# beloved, decade-long hit costs more to pry loose than raw box-office math alone would say — real
+# leverage, on top of real earnings, answering two genuinely different questions the way this design
+# repeatedly keeps its two-factor formulas honest (e.g. delta_prestige's own film_critic_score vs.
+# your_spotlight split).
+FRANCHISE_VALUE_GROSS_MULTIPLE = 2.5
+FRANCHISE_VALUE_PROTECTIVENESS_COEF = 0.5  # up to +50% on top of the raw multiple at full (100) protectiveness
+
+
+def franchise_buyout_cost(trailing_gross: float, protectiveness: float) -> float:
+    """The real buyout price simulation.session.Session.start_directing_project's own self-
+    financed gate charges — see the module-level v34 note just above for why this replaced
+    leverage.indispensability.recast_cost (still used, unchanged, for its own original job: the
+    cost of recasting one actor off a franchise — franchise_status() surfaces both numbers,
+    answering two different questions). trailing_gross=0.0 (no resolved installment yet) prices at
+    0.0 — nothing to buy from a franchise with no real track record."""
+    base = FRANCHISE_VALUE_GROSS_MULTIPLE * max(0.0, trailing_gross)
+    protectiveness_premium = 1.0 + FRANCHISE_VALUE_PROTECTIVENESS_COEF * (clamp(protectiveness, 0.0, 100.0) / 100.0)
+    return base * protectiveness_premium
 
 
 def spinoff_available(franchise: "FranchiseEntry") -> bool:

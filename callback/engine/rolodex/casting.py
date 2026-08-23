@@ -34,6 +34,14 @@ def _candidate_weight(npc: NPC | None, role: Role) -> float:
     return 1.0  # background candidates are weighted via their own sampled draw at pick time
 
 
+def _standing_or_sampled(standing, key: str, mean: float, sd: float, rng: random.Random) -> float:
+    """When the winning candidate's Standing is tracked, read it directly; otherwise sample a
+    plausible value the same way an untracked background candidate would land."""
+    if standing is not None:
+        return standing[key]
+    return clamp(rng.gauss(mean, sd), 0, 100)
+
+
 def resolve_declined_role(
     role: Role,
     rolodex: Rolodex,
@@ -68,17 +76,14 @@ def resolve_declined_role(
     ids, weights = zip(*candidates)
     winner_id = rng.choices(ids, weights=weights)[0]
 
+    winner_standing = None
     if winner_id is not None:
         rolodex = register_contact(rolodex, winner_id, year, shared_project=False)
         rolodex = register_collision(rolodex, winner_id)
-        winner = rolodex.npcs[winner_id]
-        director_prestige = winner.standing["prestige"] if winner.standing else clamp(rng.gauss(45, 20), 0, 100)
-        director_skill = clamp(rng.gauss(55, 16), 5, 100)
-        cast_star_power = winner.standing["heat"] if winner.standing else clamp(rng.gauss(40, 20), 0, 100)
-    else:
-        director_prestige = clamp(rng.gauss(45, 20), 0, 100)
-        director_skill = clamp(rng.gauss(55, 16), 5, 100)
-        cast_star_power = clamp(rng.gauss(40, 20), 0, 100)
+        winner_standing = rolodex.npcs[winner_id].standing
+    director_prestige = _standing_or_sampled(winner_standing, "prestige", 45, 20, rng)
+    director_skill = clamp(rng.gauss(55, 16), 5, 100)
+    cast_star_power = _standing_or_sampled(winner_standing, "heat", 40, 20, rng)
 
     craft_contribution = clamp(rng.gauss(58, 16), 0, 100)
     script_quality = clamp(rng.gauss(58, 15), 0, 100)

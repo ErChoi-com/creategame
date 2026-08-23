@@ -208,6 +208,45 @@ def quarters_for_role(role: "Role") -> int:
     return round(clamp(base, 1, ROLE_QUARTERS_MAX))
 
 
+# design/part-16-the-team.md §16.8's "fee negotiation stance" — set your own ask against
+# Standing, negotiated within a stated floor. negotiated_fee_share() above picks where a fresh
+# listing's fee lands before the player is ever consulted; negotiate_fee_outcome() below is the
+# real, once-only lever pulled afterward, choosing how hard to push against that same number —
+# shared by the actor's own listing fee (Session.negotiate_fee) and the director's studio-backed
+# fee share (Session.negotiate_director_fee), not two separate formulas for the same idea.
+NEGOTIATION_STANCES = ("accept", "counter", "push")
+NEGOTIATION_COUNTER_BUMP = 0.12  # a normal ask — always granted, no risk
+NEGOTIATION_PUSH_BUMP = 0.35  # real money — the ceiling only a fully-leveraged push reaches
+# At zero leverage a "push" gets turned down almost half the time; full leverage cuts that risk
+# by more than half but never all the way to zero — even a star can misjudge the room.
+NEGOTIATION_PUSH_WITHDRAWAL_BASE = 0.45
+NEGOTIATION_PUSH_WITHDRAWAL_LEVERAGE_RELIEF = 0.38
+
+
+def negotiate_fee_outcome(stance: str, leverage: float, rng: random.Random) -> tuple[float, bool]:
+    """Returns (multiplier, withdrawn). "accept" always returns (1.0, False) — the number on the
+    table, unchanged. "counter" and "push" both scale the eventual multiplier by leverage (0-1,
+    the same standing_score/100 negotiated_fee_share() itself reads) plus real noise, same as any
+    other negotiation in this module — only "push" risks the other side simply walking rather
+    than paying it; "counter" is always a safe, modest ask. Raises on an unknown stance."""
+    if stance == "accept":
+        return 1.0, False
+    if stance not in NEGOTIATION_STANCES:
+        raise ValueError(f"unknown negotiation stance: {stance}")
+    if stance == "push":
+        withdrawal_chance = clamp(
+            NEGOTIATION_PUSH_WITHDRAWAL_BASE - leverage * NEGOTIATION_PUSH_WITHDRAWAL_LEVERAGE_RELIEF,
+            0.05, NEGOTIATION_PUSH_WITHDRAWAL_BASE,
+        )
+        if rng.random() < withdrawal_chance:
+            return 1.0, True
+        bump = NEGOTIATION_PUSH_BUMP
+    else:
+        bump = NEGOTIATION_COUNTER_BUMP
+    multiplier = 1.0 + bump * (0.4 + 0.6 * leverage) + rng.gauss(0.0, FEE_NEGOTIATION_NOISE_SD * 0.25)
+    return max(multiplier, 1.0), False
+
+
 def negotiated_fee_share(billing: str, actor_leverage: float, rng: random.Random) -> float:
     """Where in this billing tier's own band (BILLING_FEE_SHARE) the fee actually lands — a real
     negotiation outcome, not a fixed point or a billing-blind roll. actor_leverage (0-1, typically

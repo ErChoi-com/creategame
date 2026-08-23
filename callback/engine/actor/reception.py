@@ -58,6 +58,45 @@ LEGS_ZEITGEIST_COEF = 0.032
 LEGS_ZEITGEIST_THRESHOLD = 70.0
 LEGS_LO, LEGS_HI = 1.15, 8.0
 
+# Breakout — the "Obsession" case: a real-world $750K horror film crossing $400M worldwide is
+# outside anything the formulas above can produce even at every input maxed (opening scales close
+# to linearly with budget, and Legs is hard-capped at LEGS_HI) — the ceiling on a $2-4M project's
+# gross tops out around 20x budget no matter how good the film or how lucky the roll. This is a
+# second, independent, budget-decaying roll on top of the normal one: a rare shot at the kind of
+# runaway word-of-mouth multiplier no combination of ProjectQuality/CastStarPower/GenreDemand can
+# explain, that only ever matters at a small budget and decays to a no-op by tentpole scale — never
+# a way to make a bad big-budget film into a hit, only a way for a cheap one to become a real
+# cultural anomaly. Applies to gross only; ProjectQuality/critic/audience are untouched, so this
+# never explains why a film is good, only how far a good-or-lucky one can run.
+BREAKOUT_PROB_AT_ZERO = 0.004  # ~0.4% chance for a near-zero-budget film
+BREAKOUT_PROB_HALF_LIFE = 5.0  # $M — chance halves roughly every $5M of budget
+BREAKOUT_PROB_FLOOR = 0.00002  # a tentpole's own shot never truly hits zero, just negligible
+BREAKOUT_CEIL_AT_ZERO = 30.0  # up to a further 30x ON TOP of the normal roll, at budget -> 0
+BREAKOUT_CEIL_HALF_LIFE = 6.0  # $M — the ceiling itself collapses toward 1.0 over a similar range
+BREAKOUT_FLOOR_MULT = 1.3  # a triggered breakout is always a real, felt jump — never a rounding error
+
+
+def breakout_probability(budget_millions: float) -> float:
+    return BREAKOUT_PROB_FLOOR + (BREAKOUT_PROB_AT_ZERO - BREAKOUT_PROB_FLOOR) * 2 ** (
+        -budget_millions / BREAKOUT_PROB_HALF_LIFE
+    )
+
+
+def breakout_ceiling(budget_millions: float) -> float:
+    return 1.0 + (BREAKOUT_CEIL_AT_ZERO - 1.0) * 2 ** (-budget_millions / BREAKOUT_CEIL_HALF_LIFE)
+
+
+def breakout_multiplier(budget_millions: float, rng: random.Random) -> tuple[float, bool]:
+    """Returns (multiplier, triggered). Cubing the second roll skews the outcome toward
+    BREAKOUT_FLOOR_MULT — most triggers are a modest, real jump; a true Obsession-scale anomaly
+    (near the ceiling) is rare even conditional on triggering at all."""
+    if rng.random() < breakout_probability(budget_millions):
+        ceiling = breakout_ceiling(budget_millions)
+        if ceiling <= BREAKOUT_FLOOR_MULT:
+            return 1.0, False
+        return BREAKOUT_FLOOR_MULT + (ceiling - BREAKOUT_FLOOR_MULT) * rng.random() ** 3, True
+    return 1.0, False
+
 
 def production_value(budget_millions: float) -> float:
     """§4.10 names ProductionValue(budget) as an input without publishing its formula; this
@@ -79,6 +118,9 @@ class ReceptionResult:
     legs: float
     gross: float
     roi: float
+    went_viral: bool = False  # breakout_multiplier() actually fired — flavor/reporting only,
+    # nothing reads this to decide an outcome; it's just an honest label for why the gross number
+    # looks anomalous relative to everything else about the film.
 
 
 def resolve_reception(
@@ -104,6 +146,8 @@ def resolve_reception(
     director_spectacle_bonus: float = 0.0,
     cost_budget_millions: float | None = None,
     is_hybrid: bool = False,
+    legibility_critic_bonus: float = 0.0,
+    critic_noise_multiplier: float = 1.0,
 ) -> ReceptionResult:
     """marketing_share/rights_share: a producing studio's own money terms (actor/studios.py),
     overriding this module's flat BREAK_EVEN_MARKETING_SHARE/RIGHTS_SHARE defaults when given.
@@ -139,7 +183,15 @@ def resolve_reception(
     genres' numbers). Applies the flat, genre-independent −8 marketing penalty to Opening
     unconditionally and the +6 critic bonus only once project_quality clears 70 — the bonus is
     gated here, not by the caller, because project_quality isn't known until this function
-    computes it. False (every existing caller) leaves this exactly as before."""
+    computes it. False (every existing caller) leaves this exactly as before.
+    legibility_critic_bonus: director.signature.director_legibility_critic_bonus(legibility) —
+    §7.8's own "critics reward a recognizable voice" +0.08·Legibility, unconditional (no staleness
+    curve the way the actor-side staleness_penalty above is gated). 0.0 (every non-director caller)
+    leaves this exactly as before.
+    critic_noise_multiplier: director.signature.LATE_STYLE_CRITIC_NOISE_MULTIPLIER — §7.8's own
+    "late style" flag doubles FilmCriticScore's own variance (a real director, 25+ years at
+    Legibility > 70, reads as either a masterpiece or a self-parody, rarely the middle). 1.0 (every
+    non-late-style caller) leaves the noise term exactly as before."""
     post_luck = post_luck_override if post_luck_override is not None else rng.gauss(POST_LUCK_MEAN, POST_LUCK_SD)
     project_quality = clamp(
         PQ_SCRIPT * script_quality
@@ -158,7 +210,8 @@ def resolve_reception(
         - cliche_penalty
         + palette_critic_effect
         + (hybrid_critic_bonus(project_quality) if is_hybrid else 0.0)
-        + rng.gauss(0.0, CRITIC_NOISE_SD),
+        + legibility_critic_bonus
+        + rng.gauss(0.0, CRITIC_NOISE_SD * critic_noise_multiplier),
         0.0, 100.0,
     )
 
@@ -200,7 +253,8 @@ def resolve_reception(
         + LEGS_ZEITGEIST_COEF * max(0.0, zeitgeist - LEGS_ZEITGEIST_THRESHOLD) ** 1.5,
         LEGS_LO, LEGS_HI,
     )
-    gross = opening * legs
+    breakout_mult, went_viral = breakout_multiplier(cost, rng)
+    gross = opening * legs * breakout_mult
     roi = (r_share * gross) / (cost + marketing) if (cost + marketing) > 0 else 0.0
 
     return ReceptionResult(
@@ -215,4 +269,5 @@ def resolve_reception(
         legs=legs,
         gross=gross,
         roi=roi,
+        went_viral=went_viral,
     )

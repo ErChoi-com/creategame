@@ -89,5 +89,7 @@ permissions. See §6.7.
               └──────────► next season
 ```
 
+*(v35 — a playtesting finding on step 5's own "Festival vs wide vs dumped vs shelved" line: a festival submission that clears acquisition and sells to an outside distributor used to pay out and open the same day, a flat guarantee replacing the real box office on the spot — no different, mechanically, from a streaming buyout. That's not how a festival sale actually works: a distributor buying rights at Sundance or Cannes is committing to a real theatrical release, not writing a check for a finished transaction. The sale now defers the whole outcome one real year (`simulation._festival_sales.FESTIVAL_SALE_DELAY_YEARS`) — the film's quality (CriticScore/AudienceScore/ProjectQuality) is already fixed at sale time and shown to the player as a genuine projection, but every state-level consequence (Standing, credits, Persona drift, the franchise ledger, genre heat, studio trust, any negotiated box-office bonus) waits until the buyer's own real release, one year later, priced under the buyer's own marketing/rights terms rather than the seller's. This mirrors §7.4's own "nothing happens at pitch time, everything happens at wrap" shape for a directed film in production — an unsold submission is unaffected, still a same-day ROI = 0, and self-releasing still resolves immediately at the real LIMITED numbers exactly as before; only an outright sale to someone else's slate now takes real time to reach a screen.)*
+
 ---
 

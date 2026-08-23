@@ -20,6 +20,15 @@ BUZZ_NOISE_SD = 9.0
 CAMPAIGN_COST_LO = 0.4  # $M
 CAMPAIGN_COST_HI = 3.0
 
+
+def _campaign_spend_scaled(campaign_spend: float) -> float:
+    """campaign_spend arrives in real dollars ($M, CAMPAIGN_COST_LO-CAMPAIGN_COST_HI) — every
+    other buzz_score/ensemble_buzz_score term is a 0-100 score. Weighting the raw dollar figure
+    directly (the original bug here) meant even a max-budget campaign added a fraction of a point
+    against BUZZ_NOISE_SD's own 9.0-point gaussian roll — real machinery that couldn't actually
+    move the needle. Normalized onto the same 0-100 scale the weights were always sized for."""
+    return 100.0 * clamp(campaign_spend / CAMPAIGN_COST_HI, 0.0, 1.0)
+
 CATEGORY_ADVANTAGE_LEAD_IN_SUPPORTING = 18.0
 CATEGORY_FRAUD_CAUGHT_CHANCE = 0.35
 CATEGORY_FRAUD_NOTORIETY = 6.0
@@ -97,7 +106,7 @@ def buzz_score(
     return clamp(
         BUZZ_SPOTLIGHT_WEIGHT * your_spotlight
         + BUZZ_CRITIC_WEIGHT * film_critic_score
-        + BUZZ_CAMPAIGN_WEIGHT * campaign_spend
+        + BUZZ_CAMPAIGN_WEIGHT * _campaign_spend_scaled(campaign_spend)
         + BUZZ_PRESTIGE_WEIGHT * prestige
         + BUZZ_NARRATIVE_WEIGHT * narrative_bonus_value
         + BUZZ_CATEGORY_WEIGHT * category_advantage
@@ -129,26 +138,6 @@ def resolve_category(buzz_scores: dict[str, str | float], rng: random.Random) ->
 # category" is animation's own is_animation gate, handled by the caller, not a ceiling tier here).
 AWARD_CEILING_TIERS = ("very_low", "low", "medium", "high", "highest")
 AWARD_CEILING_CAP = {"very_low": 40.0, "low": 55.0, "medium": 72.0, "high": 86.0, "highest": 100.0}
-
-# §9.1's table plus this pass's own reading for the five genres added since that table was
-# written (fantasy/crime/superhero/war/western — actor/palette.py's v19 roster): fantasy and
-# crime read like their nearest §9.1 cousins (sci-fi, thriller) at medium; superhero reads like
-# action turned up, same low ceiling; war matches §9.1's own explicit "period/war: high" entry;
-# western is a genuine prestige lane in its own right (a long real-world Oscar history) but not
-# drama's tier, so medium-high rounds to "high" alongside musical/period.
-GENRE_AWARD_CEILING = {
-    "horror": "very_low", "comedy": "low", "drama": "highest", "action": "low",
-    "thriller": "medium", "scifi": "medium", "romance": "low", "musical": "high",
-    "period": "high", "family": "low", "fantasy": "medium", "crime": "medium",
-    "superhero": "low", "war": "high", "western": "high",
-}
-
-# design/part-09 (creative-revamp-plan.md) §14.3 — role depth is a SECOND gate alongside genre,
-# not a replacement for it: a showcase role in a low-ceiling genre is still a real nomination
-# shot; an underwritten role in a high-ceiling genre still isn't. underwritten hard-caps well
-# below even "very_low"'s own genre floor — a role that thin was never a contender regardless of
-# what film it's in.
-ROLE_DEPTH_AWARD_CEILING_CAP = {"underwritten": 35.0, "standard": 70.0, "rich": 88.0, "showcase": 100.0}
 
 
 # ---- distinct award categories, researched against how real ceremonies actually differ from one
@@ -286,7 +275,7 @@ def ensemble_buzz_score(
         ENSEMBLE_CRITIC_WEIGHT * film_critic_score
         + ENSEMBLE_QUALITY_WEIGHT * project_quality
         + ENSEMBLE_SPOTLIGHT_WEIGHT * your_spotlight
-        + ENSEMBLE_CAMPAIGN_WEIGHT * campaign_spend
+        + ENSEMBLE_CAMPAIGN_WEIGHT * _campaign_spend_scaled(campaign_spend)
         + rng.gauss(0.0, BUZZ_NOISE_SD),
         0.0, 100.0,
     )

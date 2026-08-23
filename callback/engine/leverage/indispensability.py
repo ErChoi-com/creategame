@@ -35,6 +35,20 @@ HOLDOUT_RAISE_CAP = 2.40
 HOLDOUT_FAILURE_NOTORIETY = 15.0
 HOLDOUT_REPEAT_PENALTY = -8.0
 
+# §16.8's own "fee negotiation stance" idea, applied to the holdout: how you actually make the
+# ask, not just whether you make it — resolve_holdout() used to have exactly one shape regardless.
+# "public" is that original shape, unchanged (the default, so every existing caller/regression
+# test that never passes posture keeps its exact old numbers). "quiet" is the new, real tradeoff:
+# a private ask through the agent rather than a threat to the trades — a smaller shot at real
+# money (both p_pay and the eventual raise ceiling take a real cut), but a failed one barely
+# becomes public knowledge — much less notoriety, and the studio is less inclined to make a
+# visible example out of a quiet no.
+HOLDOUT_POSTURES = ("public", "quiet")
+HOLDOUT_QUIET_INDISPENSABILITY_PENALTY = -10.0
+HOLDOUT_QUIET_RAISE_CAP = 1.65
+HOLDOUT_QUIET_NOTORIETY_DISCOUNT = 0.35
+HOLDOUT_QUIET_RECAST_DISCOUNT = -0.15
+
 # simulation._franchises.studio_protectiveness's pull on this same holdout — independent of, and
 # subtracted after, the actor's own indispensability. A studio confident in the property itself
 # doesn't need to keep paying up to keep any one person on it; the stronger the franchise, the less
@@ -90,21 +104,34 @@ class HoldoutResult:
 
 def resolve_holdout(
     indispensability_value: float, prior_holdouts: int, rng: random.Random, studio_protectiveness: float = 0.0,
+    posture: str = "public",
 ) -> HoldoutResult:
+    """posture ("public", the default, or "quiet" — see HOLDOUT_POSTURES above) changes the real
+    inputs to this same formula, not a second formula: "public" reproduces this function's
+    original, unparameterized behavior exactly, so every existing caller that never passes posture
+    is untouched."""
+    if posture not in HOLDOUT_POSTURES:
+        raise ValueError(f"unknown holdout posture: {posture}")
     effective_indispensability = (
         indispensability_value + HOLDOUT_REPEAT_PENALTY * prior_holdouts
         - PROTECTIVENESS_RECAST_COEF * studio_protectiveness
     )
+    if posture == "quiet":
+        effective_indispensability += HOLDOUT_QUIET_INDISPENSABILITY_PENALTY
     p_pay = HOLDOUT_PAY_CAP * sigmoid(HOLDOUT_PAY_SLOPE * (effective_indispensability - HOLDOUT_PAY_CENTRE))
     they_paid = rng.random() < p_pay
 
     if they_paid:
+        raise_cap = HOLDOUT_QUIET_RAISE_CAP if posture == "quiet" else HOLDOUT_RAISE_CAP
         raise_mult = min(
             HOLDOUT_RAISE_BASE + HOLDOUT_RAISE_COEF * (effective_indispensability - HOLDOUT_RAISE_CENTRE),
-            HOLDOUT_RAISE_CAP,
+            raise_cap,
         )
         return HoldoutResult(they_paid=True, recast=False, raise_multiplier=raise_mult, notoriety_delta=0.0)
 
-    recast = rng.random() < HOLDOUT_RECAST_CHANCE
-    return HoldoutResult(they_paid=False, recast=recast, raise_multiplier=1.0,
-                          notoriety_delta=HOLDOUT_FAILURE_NOTORIETY if recast else 0.0)
+    recast_chance = clamp(HOLDOUT_RECAST_CHANCE + (HOLDOUT_QUIET_RECAST_DISCOUNT if posture == "quiet" else 0.0), 0.0, 1.0)
+    recast = rng.random() < recast_chance
+    notoriety = HOLDOUT_FAILURE_NOTORIETY if recast else 0.0
+    if posture == "quiet":
+        notoriety *= HOLDOUT_QUIET_NOTORIETY_DISCOUNT
+    return HoldoutResult(they_paid=False, recast=recast, raise_multiplier=1.0, notoriety_delta=notoriety)

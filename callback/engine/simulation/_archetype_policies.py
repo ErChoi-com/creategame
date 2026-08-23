@@ -86,6 +86,7 @@ def prestige_chaser(seed: int, years: int = 60, visited: Counter | None = None) 
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -267,6 +268,7 @@ def franchise_maximizer(seed: int, years: int = 60, visited: Counter | None = No
 
     for year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         continuing = next((o for o in available if o.get("franchise_id") in held_franchise_ids), None)
         if continuing is None:
@@ -407,6 +409,7 @@ def indie_purist(seed: int, years: int = 60, visited: Counter | None = None) -> 
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -494,6 +497,7 @@ def risk_averse(seed: int, years: int = 60, visited: Counter | None = None) -> d
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -581,6 +585,7 @@ def gambler(seed: int, years: int = 60, visited: Counter | None = None) -> dict:
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"] and o["billing"] != "extra"]
         best = max(available, key=lambda o: o["budget_millions"]) if available else None
 
@@ -961,6 +966,7 @@ def family_first(seed: int, years: int = 60, visited: Counter | None = None) -> 
             agent_tier_tried = True
 
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -1062,6 +1068,7 @@ def burnout_avoider(seed: int, years: int = 60, visited: Counter | None = None) 
             continue
 
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:

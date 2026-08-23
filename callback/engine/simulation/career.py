@@ -159,6 +159,17 @@ class ProjectResult:
     # office bonus only pays above this, scaled to the real profit past it, not raw gross
     transformation: bool = False  # design/part-04 §4.2 — a successful, deliberate type-break;
     # feeds simulation.session.Session.run_awards_campaign's own award-narrative bonus.
+    festival_sale_pending: bool = False  # design/part-03 §3.4 v35 — sold to an outside festival
+    # buyer, but not yet released: roi/gross/opening/legs above are the TRUE, quality-locked
+    # projection (shown to the player now, since quality itself is already fixed), but
+    # heat_delta/prestige_delta/affection_delta are held at 0.0 here — nothing has landed on
+    # Standing/credits/persona/franchise/genre-heat/studio-trust yet. See simulation.
+    # _festival_sales for the deferred resolution this triggers, one year later, against whatever
+    # the actor's real state is by then (a real distribution deal takes time to reach screens).
+    festival_sale_buyer_studio_id: str | None = None
+    shoot: ShootResult | None = None  # only ever populated for a pending festival sale — carries
+    # forward everything simulation._festival_sales.resolve_due_festival_sales needs to run the
+    # exact same resolve_standing_update a same-day resolution would have used, one year later.
 
 
 def default_scene_policy(rng: random.Random) -> tuple[SceneChoice, SceneChoice, SceneChoice]:
@@ -464,7 +475,7 @@ def resolve_release_schedule(
     streaming_bid_selector=None,
     festival_bid_selector=None,
     franchise_protectiveness: float = 0.0,
-) -> ReceptionResult:
+) -> tuple[ReceptionResult, str | None]:
     """How the finished film actually reaches an audience. Only ever called after resolve_quality
     — film_critic_score/audience_score/project_quality are already fixed by then and this stage
     never touches them; only the box-office numbers (gross/roi/marketing/opening/legs) move.
@@ -480,7 +491,13 @@ def resolve_release_schedule(
     quality_adjusted_festival_bids's competing distributor guarantees, plus one extra FestivalBid —
     self_release=True — for keeping the film and releasing it yourselves at the real LIMITED-release
     numbers rather than a flat guarantee). Must return the chosen FestivalBid. Defaults to
-    auto-accepting the best payout_millions when no selector is given, same as streaming."""
+    auto-accepting the best payout_millions when no selector is given, same as streaming.
+
+    Returns (reception, deferred_sale_buyer_studio_id). The second element is None for every
+    strategy except an outright (non-self-release) festival sale — §3.4 v35: a real distributor
+    doesn't pay out and open the film same-day, so an outside buyer is reported back to the caller
+    instead of resolved here; simulate_project uses it to defer this project's Standing/credits/
+    franchise/genre-heat impact a full year, to simulation._festival_sales's own resolution."""
     if release_strategy == STREAMING and streaming_multiplier_override is None:
         # Quality is already resolved — the sale happens after the movie has been made, and it
         # shows: a bad film draws a thinner, worse pool than a good one.
@@ -499,6 +516,7 @@ def resolve_release_schedule(
         )
 
     festival_sale_resolver = None
+    deferred_sale_capture: dict[str, str] = {}
     if release_strategy == FESTIVAL:
         def festival_sale_resolver(sold_reception, m_share, r_share):
             # The financing side's real, always-available alternative to selling at all: keep the
@@ -524,20 +542,23 @@ def resolve_release_schedule(
             )
             if chosen.self_release:
                 return self_release
-            # Sold outright: a flat guarantee replaces the real box office, same convention the
-            # streaming buyout already uses — no theatrical marketing spend on the seller's side.
-            return replace(
-                sold_reception, gross=chosen.payout_millions, marketing=0.0,
-                roi=chosen.payout_millions / sold_reception.budget if sold_reception.budget > 0 else 0.0,
-            )
+            # §3.4 v35 — sold outright: no flat guarantee, no same-day payout. The buyer commits
+            # to a real theatrical release NEXT year (simulation._festival_sales), so this year's
+            # own reception is reported back UNCHANGED — its true, quality-locked wide-shaped
+            # numbers, shown to the player now since quality itself is already fixed — while
+            # deferred_sale_capture tells simulate_project to hold every state-level consequence
+            # (Standing, credits, franchise, genre heat, studio trust) until that real release.
+            deferred_sale_capture["buyer_studio_id"] = chosen.studio_id
+            return sold_reception
 
-    return apply_release_strategy(
+    reception = apply_release_strategy(
         reception, release_strategy, rng, cast_star_power=cast_star_power,
         festival_tier_bonus=studio.festival_tier_bonus,
         marketing_share=marketing_share, rights_share=RIGHTS_SHARE + studio.rights_share_delta,
         streaming_multiplier=streaming_multiplier,
         festival_sale_resolver=festival_sale_resolver,
     )
+    return reception, deferred_sale_capture.get("buyer_studio_id")
 
 
 # design/part-04 §4.2 — "breaking type ... but on success: a large Prestige bonus, a Legibility
@@ -664,15 +685,24 @@ def simulate_project(
         studio_trust=studio_trust, requested_marketing_push=requested_marketing_push,
         requested_rating_stance=requested_rating_stance, actor_importance=importance,
     )
+    festival_sale_buyer_studio_id = None
     if release_strategy is not None:
-        reception = resolve_release_schedule(
+        reception, festival_sale_buyer_studio_id = resolve_release_schedule(
             reception, role, studio, marketing_decision.marketing_share, cast_star_power, release_strategy, rng,
             streaming_multiplier_override=streaming_multiplier_override,
             streaming_bid_selector=streaming_bid_selector,
             festival_bid_selector=festival_bid_selector,
             franchise_protectiveness=franchise_protectiveness,
         )
-    update = resolve_standing_update(state, role, reception, shoot)
+    # §3.4 v35 — a deferred festival sale hasn't actually happened yet from the actor's own
+    # career-stats point of view: resolve_standing_update (Standing/Persona/Attributes/Recognition/
+    # credits/roi_history) is skipped entirely this year, exactly like an in-production directed
+    # film has zero Standing impact until it wraps — see simulation._festival_sales for where this
+    # project's full resolution actually lands, one year later.
+    if festival_sale_buyer_studio_id is not None:
+        update = StandingUpdate(state, 0.0, 0.0, 0.0, False)
+    else:
+        update = resolve_standing_update(state, role, reception, shoot)
 
     result = ProjectResult(
         role=role,
@@ -707,6 +737,9 @@ def simulate_project(
         rating_studio_pressure=rating_outcome.studio_pressure,
         break_even=reception.break_even,
         transformation=update.transformation,
+        festival_sale_pending=festival_sale_buyer_studio_id is not None,
+        festival_sale_buyer_studio_id=festival_sale_buyer_studio_id,
+        shoot=shoot if festival_sale_buyer_studio_id is not None else None,
     )
     return update.state, result
 

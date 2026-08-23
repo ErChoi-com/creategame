@@ -80,6 +80,9 @@ class FullState:
     multi_picture_deal: MultiPictureDeal | None = None  # None until the actor signs one (leverage.multi_picture_deal)
     merchandising_deals: tuple = ()  # leverage.merchandising.MerchandisingDeal — real, ongoing
     # royalty streams the actor has negotiated, resolved once a year in advance_between_years
+    pending_festival_sales: tuple = ()  # design/part-03 §3.4 v35 — simulation._festival_sales.
+    # PendingFestivalSale, one per festival submission sold to an outside buyer but not yet
+    # released; resolved a year later in Session.end_year() via resolve_due_festival_sales().
 
 
 def new_full_state(rng: random.Random, start_age: int = 22) -> FullState:
@@ -131,9 +134,15 @@ def offer_this_year(state: FullState, rng: random.Random) -> Role:
     return role
 
 
-def utility_for(state: FullState, role: Role) -> float:
+def utility_for(state: FullState, role: Role, bypass_standing: bool = False) -> float:
+    """bypass_standing: design/part-06 §6.6's "Screen-test for free" verb, threaded through —
+    zeroes Standing's own contribution, leaving Fit/attributes/relationships untouched, exactly
+    as actor.offers.utility()'s own docstring specifies."""
     quote_value = state.actor.quote_value()
-    return utility(state.actor.attrs, state.actor.persona, state.actor.standing, role, state.actor.age, quote_value)
+    return utility(
+        state.actor.attrs, state.actor.persona, state.actor.standing, role, state.actor.age,
+        quote_value, bypass_standing=bypass_standing,
+    )
 
 
 def director_terms_for(rolodex: Rolodex, npc_id: str) -> tuple[float, float, float]:
@@ -213,9 +222,20 @@ def accept_and_play(
         **rating_kwargs,
     )
 
+    if result.festival_sale_pending:
+        # §3.4 v35 — sold to an outside festival buyer, but nothing actually resolves until the
+        # buyer's real theatrical release lands, a year from now (simulation._festival_sales). No
+        # state moves yet: not Standing (new_actor_state already equals state.actor unchanged —
+        # simulate_project skipped resolve_standing_update for exactly this reason), not the
+        # franchise ledger, not genre heat, not studio trust, not filmography. Session.choose_
+        # release() is responsible for recording the PendingFestivalSale itself, since it's the
+        # only layer holding this project's negotiated box-office-bonus terms.
+        return state, result
+
     franchises = update_franchise_after_project(
         state.franchises, role, result.spotlight, result.audience_score,
         new_actor_state.standing, current_year(state), requested_director_npc_id,
+        gross=result.gross,
     )
 
     rolodex = state.rolodex

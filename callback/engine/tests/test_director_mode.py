@@ -373,7 +373,7 @@ class TestDirectorAwardsCampaign(unittest.TestCase):
 
         session.advance_directing(0, "rewrite")  # directing work this year
 
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if available:  # RNG-dependent; only meaningful when an offer actually came through
             session.accept(available[0]["index"])

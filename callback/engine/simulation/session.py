@@ -35,6 +35,7 @@ from dataclasses import fields, replace
 from callback.engine.actor.offers import (
     in_lane,
     is_breaking_type,
+    negotiate_fee_outcome,
     offer_probability,
     quarters_for_role,
     resolve_casting_path,
@@ -72,6 +73,8 @@ from callback.engine.awards.awards import (
     BREAKTHROUGH_COMPETITOR_CRITIC_SD,
     BREAKTHROUGH_COMPETITOR_SPOTLIGHT_MEAN,
     BREAKTHROUGH_COMPETITOR_SPOTLIGHT_SD,
+    CAMPAIGN_COST_HI,
+    CAMPAIGN_COST_LO,
     DIRECTOR,
     ENSEMBLE,
     FIELD_COMPETITOR_CRITIC_MEAN,
@@ -93,6 +96,7 @@ from callback.engine.leverage.approvals import (
     BOX_OFFICE_BONUS_TYPES,
     can_negotiate_approvals,
     can_negotiate_box_office_bonus,
+    DIRECTOR_FEE_SHARE_STUDIO_RANGE,
     fee_after_approvals,
     negotiated_bonus_share,
 )
@@ -118,6 +122,8 @@ from callback.engine.rolodex import interactions as rolodex_interactions
 from callback.engine.simulation._backgrounds import BACKGROUND_TABLE, REGIONAL_STAGE_START_AGE
 from callback.engine.simulation._franchises import (
     apply_exit,
+    franchise_buyout_cost,
+    franchise_buyout_refusal_probability,
     FRANCHISE_INDISPENSABILITY_HOLDOUT_THRESHOLD,
     create_spinoff_entry,
     reboot_probability,
@@ -130,6 +136,7 @@ from callback.engine.simulation._franchises import (
     update_franchise_after_project,
     WRITEOUT_HOLDOUT_NOTORIETY_DISCOUNT,
 )
+from callback.engine.simulation._festival_sales import PendingFestivalSale, resolve_due_festival_sales
 from callback.engine.leverage.indispensability import recast_cost, resolve_holdout
 from callback.engine.leverage.merchandising import (
     MerchandisingDeal,
@@ -159,9 +166,17 @@ from callback.engine.simulation._director import (
     director_deal_available as director_deal_still_open,
     DIRECTOR_STUDIO_TRUST,
     DirectedReleaseSnapshot,
+    choose_director_thematic_focus,
+    choose_director_tonal_register,
+    choose_director_visual_style,
     expansion_available,
+    franchise_pitch_in_flight,
     HireOffer,
+    is_register_break,
     new_director_state,
+    THEMATIC_FOCI,
+    TONAL_REGISTERS,
+    VISUAL_STYLES,
     push_director_deal_for_backend as negotiate_director_backend_deal,
     request_director_marketing_push,
     request_director_release,
@@ -174,6 +189,7 @@ from callback.engine.simulation._director import (
 from callback.engine.world.genre_cycle import accumulate_heat
 from callback.engine.world.genre_cycle import genre_demand as world_genre_demand
 from callback.engine.world.guild import add_residual_stream
+from callback.engine.world.strikes import CROSS, HOLD, INTERIM, resolve_strike_choice
 from callback.engine.simulation._relationships import TRUST_DEFAULT, trust_band, trust_of, update_relationship, utility_bonus_from_trust
 from callback.engine.simulation._release_labels import RELEASE_LABELS
 from callback.engine.simulation.bands import (
@@ -265,9 +281,27 @@ class Session:
         self.rng = random.Random(seed)
         self.state: FullState | None = None
         self.ambition: str = ""
+        # DirectorState carries no per-film history the way state.filmography does for acting
+        # (only a running credits count) — Session keeps its own, UI-facing-only record of every
+        # resolved directed film so a player can look back at their own directing career, not
+        # just the count. See _apply_resolved_directed_film() and directed_filmography_status().
+        self._directed_filmography: list[dict] = []
         self._role: Role | None = None
         self._board: list[Role] = []
-        self._board_would_offer: list[bool] = []
+        self._board_would_offer: list[bool | None] = []
+        # Parallel to _board_would_offer/_board — the real Utility/Difficulty an "audition"
+        # casting-path listing carries, held onto so audition() can roll it later (at real odds,
+        # never shown as a number) instead of the roll happening silently before the card is even
+        # shown, and so audition() can read them differently depending on the approach the player
+        # takes into the room (see audition()'s own docstring). None for anything that never
+        # needed a roll (a direct offer, or a guaranteed slot).
+        self._board_utility: list[float | None] = []
+        self._board_difficulty: list[float | None] = []
+        # Parallel to _board — whether negotiate_fee() has already been called on this listing.
+        # A guaranteed slot (multi-picture deal/spin-off/renewed series) starts already marked
+        # negotiated: its fee is a locked term of an existing deal, not a fresh ask (see the
+        # "renewed_series" trap's own docstring — no fresh negotiation unless you call a holdout).
+        self._negotiated: list[bool] = []
         # leverage.catalogue's agent-tier boost/fatigue — every application this year (every
         # listing actually rolled through offer_probability, not just generated) counts, win or
         # lose. Reset once a year, in offer_board().
@@ -294,6 +328,20 @@ class Session:
         # real, player-chosen spend against adaptation_option_cost's ceiling; see choose_adaptation_
         # licensing_fraction(). 0.5 (a mid-range option) until the player actually picks.
         self._director_adaptation_source_type: str = "novel"
+        self._director_rewrite_intensity: str = "polish"  # §16.8 — choose_rewrite_intensity()'s
+        # own real, player-chosen ask (director.development.REWRITE_INTENSITIES); "polish" (the
+        # engine's own default) until the player picks otherwise.
+        self._director_self_finance_stance: str = "negotiate"  # §16.8 — choose_self_finance_
+        # stance()'s own real ask (director.development.SELF_FINANCE_STANCES); "negotiate" (the
+        # engine's own default) until the player picks otherwise.
+        self._director_favour_size: float = 3.0  # choose_favour_size()'s own real ask on the next
+        # "call_in_favour" dev action — apply_dev_action_and_advance's own favour_size param
+        # already existed and worked; nothing ever threaded a player choice into it before this.
+        # 3.0 (a middling ask) matches that function's own long-standing default.
+        self._pending_strike: bool = False  # §10.2 — set True in end_year() the moment world.
+        # strikes.advance_grievance() (already run every year, unconditionally) flips a fresh
+        # strike active; cleared once resolve_strike() answers it. state.strikes itself was already
+        # ticking every year with zero player-facing presence until this — see strike_status().
         self._director_quarters_this_year: int = 0
         self._actor_quarters_this_year: int = 0
         self._last_directed_release: DirectedReleaseSnapshot | None = None
@@ -375,6 +423,9 @@ class Session:
         n = size if size is not None else self.rng.randint(OFFER_BOARD_MIN_LISTINGS, OFFER_BOARD_MAX_LISTINGS)
         self._board = []
         self._board_would_offer = []
+        self._board_utility = []
+        self._board_difficulty = []
+        self._negotiated = []
         self._applications_this_year = 0
         self._guaranteed_index = None
         self._guaranteed_source = None
@@ -512,6 +563,9 @@ class Session:
         index = len(self._board)
         self._board.append(role)
         self._board_would_offer.append(True)
+        self._board_utility.append(None)
+        self._board_difficulty.append(None)
+        self._negotiated.append(True)  # a guaranteed slot's fee is a locked term, not a fresh ask
         self._guaranteed_index = index
         self._guaranteed_source = source
         studio = STUDIOS[role.studio]
@@ -522,6 +576,7 @@ class Session:
             "budget_millions": round(role.film_budget_millions, 2),
             "fee_millions": round(role.budget_for_role, 2),
             "available": True,
+            "can_audition": False,
             "union": role.union,
             "studio_name": studio.name,
             "studio_tagline": studio.tagline,
@@ -554,11 +609,27 @@ class Session:
                 - agent_application_boost(agent_tier, self.rng)
                 + application_fatigue_tax(agent_tier, self._applications_this_year, self.rng)
             )
-            would_offer = path == "direct_offer" or self.rng.random() < offer_probability(utility, difficulty)
             self._applications_this_year += 1
             index = len(self._board)
             self._board.append(role)
-            self._board_would_offer.append(would_offer)
+            self._negotiated.append(False)
+            # design/ux/03-the-season-loop.md §1 — "Audition leads to a short resolved beat," a
+            # real player action, not a die already rolled before the card is shown. A direct
+            # offer needs no roll at all (would_offer=True immediately, same as always); an
+            # audition-path listing holds its real Utility/Difficulty (not a pre-baked
+            # probability) but leaves the roll itself for audition() to make later, at the moment
+            # the player actually chooses to try and however they choose to approach it — see
+            # audition()'s own docstring — would_offer stays None (not yet attempted) until then.
+            if path == "direct_offer":
+                self._board_would_offer.append(True)
+                self._board_utility.append(None)
+                self._board_difficulty.append(None)
+                would_offer, can_audition = True, False
+            else:
+                self._board_would_offer.append(None)
+                self._board_utility.append(utility)
+                self._board_difficulty.append(difficulty)
+                would_offer, can_audition = False, True
             studio = STUDIOS[role.studio]
             listings.append({
                 "index": index,
@@ -567,6 +638,7 @@ class Session:
                 "budget_millions": round(role.film_budget_millions, 2),
                 "fee_millions": round(role.budget_for_role, 2),
                 "available": would_offer,
+                "can_audition": can_audition,
                 "union": role.union,
                 "studio_name": studio.name,
                 "studio_tagline": studio.tagline,
@@ -641,6 +713,113 @@ class Session:
         self._box_office_bonus_type = "net_points"
         self._box_office_bonus_share = 0.0
 
+    @staticmethod
+    def audition_approach_options() -> list[tuple[str, str]]:
+        return [
+            ("read", "Read it straight — your usual self, reputation and all"),
+            ("screen_test", "Ask for a screen-test instead — no name attached, just the work"),
+            ("agent", "Have your agent make the call — costs an extra ask against this year's fatigue"),
+        ]
+
+    def audition(self, index: int, approach: str = "read") -> bool:
+        """design/ux/03-the-season-loop.md §1 — the real player action behind a listing whose
+        casting path needed one (actor.offers.resolve_casting_path's "audition" branch, as
+        opposed to a direct offer): a real, once-only attempt, at real odds never shown to the
+        player as a number — the game states the outcome, not the internals.
+
+        approach (audition_approach_options()) — three genuinely different reads on the same
+        Utility/Difficulty math offer_board() already computed, not three flavors of the same
+        roll:
+          "read" (default) — the baseline: full Utility (Standing, Fit, attributes, relationship
+            bonus) against the role's real Difficulty, exactly as it was when the listing first
+            generated.
+          "screen_test" — design/part-06 §6.6's own "Screen-test for free" leverage verb, reused
+            here rather than reinvented (actor.offers.utility()'s own bypass_standing param):
+            Standing's contribution to Utility is zeroed, leaning entirely on Fit/attributes/
+            relationships instead. A real, two-sided trade — an actor still building a reputation
+            can genuinely out-audition their own Standing this way; an established star gets
+            nothing extra from it, since Standing WAS their edge.
+          "agent" — leverage.catalogue's own real agent-tier boost (agent_application_boost),
+            leaned on a second time for this one attempt, at a real cost: counts as an extra
+            application against this year's fatigue budget (application_fatigue_tax's own real
+            mechanic already governs every other listing generated this year), the same felt cost
+            asking twice in a row already carries.
+
+        Returns whether it landed. A landed audition becomes a normal acceptable listing
+        (offer_board()[index]['available'] flips True, acceptable via accept() exactly like any
+        other offer). A missed one is gone for the year, same as a direct offer that was simply
+        never extended. Raises if this index doesn't need an audition at all — check
+        offer_board()[index]['can_audition'] first."""
+        if not (0 <= index < len(self._board)):
+            raise ValueError("no such listing on this year's offer_board()")
+        if self._board_would_offer[index] is not None:
+            raise ValueError("this listing doesn't need an audition — check offer_board()[index]['can_audition'] first")
+        role = self._board[index]
+        difficulty = self._board_difficulty[index]
+        if approach == "screen_test":
+            utility = utility_for(self.state, role, bypass_standing=True) + utility_bonus_from_trust(self.state.studio_relations, role.studio)
+        else:
+            utility = self._board_utility[index]
+        if approach == "agent":
+            self._applications_this_year += 1
+            difficulty = difficulty - agent_application_boost(self.state.leverage.agent_tier, self.rng)
+        landed = self.rng.random() < offer_probability(utility, difficulty)
+        self._board_would_offer[index] = landed
+        return landed
+
+    def resolve_all_auditions(self, listings: list[dict], approach: str = "read") -> list[dict]:
+        """Convenience for a caller that isn't giving the player an interactive per-listing
+        choice (report/policy tooling, test helpers that just want "did anything land this
+        year"): attempts every can_audition listing in the given board snapshot with the same
+        approach, returning updated dicts with available/can_audition brought current, so plain
+        `[o for o in listings if o["available"]]` filtering keeps meaning what it always meant.
+        The CLI doesn't use this — it lets the player decide per listing whether and how to try."""
+        resolved = []
+        for o in listings:
+            if o["can_audition"]:
+                landed = self.audition(o["index"], approach)
+                o = {**o, "available": landed, "can_audition": False}
+            resolved.append(o)
+        return resolved
+
+    @staticmethod
+    def negotiation_stance_options() -> list[tuple[str, str]]:
+        return [
+            ("accept", "Take the number on the table — no risk, no upside."),
+            ("counter", "Ask for a bit more — a normal counter, always granted."),
+            ("push", "Push hard for real money — the biggest upside, but they can walk if your leverage doesn't back it up."),
+        ]
+
+    def negotiate_fee(self, index: int, stance: str = "accept") -> dict:
+        """§4.4/§16.8 — the real, player-facing lever behind negotiated_fee_share()'s own
+        automatic roll: a once-only ask, made on a listing whose fee is already on the table
+        (offer_board()[index]['fee_millions']) but before accept() locks it in. See actor.offers.
+        negotiate_fee_outcome's own docstring for what each stance actually risks — only "push"
+        can lose the offer outright. Not available on a guaranteed slot (a signed deal's fee is
+        already a locked term, not a fresh ask) or on a listing already negotiated once."""
+        if not (0 <= index < len(self._board)):
+            raise ValueError("no such listing on this year's offer_board()")
+        if not self._board_would_offer[index]:
+            raise ValueError("this listing isn't a real offer yet — check offer_board()[index]['available'] first")
+        if self._negotiated[index]:
+            raise ValueError("you've already negotiated this offer")
+        role = self._board[index]
+        leverage = clamp(self.state.actor.standing.weighted_score(STANDING_WEIGHTS) / 100.0, 0.0, 1.0)
+        multiplier, withdrawn = negotiate_fee_outcome(stance, leverage, self.rng)
+        self._negotiated[index] = True
+        studio_name = STUDIOS[role.studio].name
+        if withdrawn:
+            self._board_would_offer[index] = False
+            return {"landed": False, "fee_millions": 0.0, "message": f"{studio_name} pulls the offer rather than pay it."}
+        new_fee = role.budget_for_role * multiplier
+        self._board[index] = replace(role, budget_for_role=new_fee)
+        message = {
+            "accept": "You take the deal as offered.",
+            "counter": f"{studio_name} meets you partway.",
+            "push": f"{studio_name} pays up.",
+        }[stance]
+        return {"landed": True, "fee_millions": round(new_fee, 2), "message": message}
+
     def request_marketing_push(self) -> None:
         """Lobby the studio for a bigger campaign — real input, not a guarantee: the studio honors
         it with the same steeply fame-gated influence curve as a release-strategy request (studios.
@@ -670,6 +849,9 @@ class Session:
             })
         self._board = []
         self._board_would_offer = []
+        self._board_utility = []
+        self._board_difficulty = []
+        self._negotiated = []
         return results
 
     # ---- franchises (design §9.5's sequel-value curve + §6.4-6.5's Indispensability holdout) --
@@ -682,7 +864,20 @@ class Session:
                 "studio_name": STUDIOS[f.studio_id].name,
                 "installments": f.installments_starred,
                 "indispensability": round(f.indispensability, 1),
-                "recast_cost_millions": round(recast_cost(f.indispensability), 2),
+                "recast_cost_millions": round(recast_cost(f.indispensability), 2),  # the cost to
+                # swap the ACTOR off this franchise (leverage.indispensability.recast_cost) — a
+                # personnel cost, distinct from buyout_cost_millions below.
+                "trailing_gross_millions": round(f.trailing_gross, 1),
+                # v34 — what the PROPERTY itself is worth: franchise_buyout_cost, priced off the
+                # franchise's own real recent earnings (trailing_gross) and how protective the
+                # studio is of it (studio_protectiveness), not off Indispensability at all. What
+                # start_directing_project's own self-financed buyout gate actually charges.
+                "buyout_cost_millions": round(franchise_buyout_cost(f.trailing_gross, studio_protectiveness(f)), 1),
+                # A real playtesting finding, not a design-doc original: True until someone
+                # actually pays the buyout above — start_directing_project's own self_financed=True
+                # gate — to buy the whole franchise out of studio hands rather than to swap one
+                # actor off it (recast_cost_millions, a different number, above).
+                "owned_by_studio": f.owned_by_studio,
                 "you_are_current_lead": f.you_are_current_lead,
                 "exit_type": f.exit_type,  # "recast", "written_out", or None while still active
                 "exit_year": f.exit_year,
@@ -695,6 +890,26 @@ class Session:
                 "audience_score_now": round(f.prior_audience_score, 1) if not f.you_are_current_lead else None,
             }
             for f in self.state.franchises.values()
+        ]
+
+    def pending_festival_sale_status(self) -> list[dict]:
+        """§3.4 v35 — every festival submission sold to an outside buyer but not yet released:
+        real, projected numbers (fixed at sale time), plus how many years out the actual theatrical
+        release is. Empty once resolve_due_festival_sales() files it into filmography for real."""
+        return [
+            {
+                "genre": sale.result.role.genre,
+                "billing": sale.result.role.billing,
+                "buyer_studio_name": STUDIOS[sale.buyer_studio_id].name,
+                "sale_year": sale.sale_year,
+                "expected_release_year": sale.sale_year + 1,
+                "critic_band": critic_band(sale.result.film_critic_score),
+                "audience_band": audience_band(sale.result.audience_score),
+                "projected_gross_millions": round(sale.result.gross, 1),
+                "projected_roi": round(sale.result.roi, 2),
+                "franchise_id": sale.result.role.franchise_id,
+            }
+            for sale in self.state.pending_festival_sales
         ]
 
     def directing_franchise_options(self) -> list[dict]:
@@ -815,17 +1030,28 @@ class Session:
         f = self.state.franchises.get(self._role.franchise_id)
         return f is not None and f.indispensability >= FRANCHISE_INDISPENSABILITY_HOLDOUT_THRESHOLD
 
-    def request_holdout(self) -> dict:
+    @staticmethod
+    def holdout_posture_options() -> list[tuple[str, str]]:
+        return [
+            ("public", "Go to the trades — real pressure, but a failed ask gets ugly in public."),
+            ("quiet", "Have your agent ask quietly — smaller odds and a lower ceiling, but a no barely makes noise."),
+        ]
+
+    def request_holdout(self, posture: str = "public") -> dict:
         """Leverage's real Indispensability holdout (§6.5): they either pay a raise, recast the
         part out from under you (the project doesn't happen this year, and you lose the
-        franchise), or call your bluff and proceed at the original terms."""
+        franchise), or call your bluff and proceed at the original terms. posture (see
+        holdout_posture_options()) is the real ask behind that same roll — see leverage.
+        indispensability.resolve_holdout's own docstring for exactly what it trades."""
         f = self.state.franchises[self._role.franchise_id]
-        outcome = resolve_holdout(f.indispensability, f.prior_holdouts, self.rng, studio_protectiveness(f))
+        outcome = resolve_holdout(f.indispensability, f.prior_holdouts, self.rng, studio_protectiveness(f), posture)
 
         franchises = dict(self.state.franchises)
         franchises[f.franchise_id] = replace(f, prior_holdouts=f.prior_holdouts + 1)
 
         proceeds = True
+        applied_notoriety_delta = 0.0
+        exit_type = None
         merchandising_deals = self.state.merchandising_deals
         if outcome.they_paid:
             self._role = replace(self._role, budget_for_role=self._role.budget_for_role * outcome.raise_multiplier)
@@ -845,11 +1071,12 @@ class Session:
             # resolve_holdout's own notoriety_delta reads as "the failed negotiation became public"
             # — real regardless of outcome, but a quiet write-out generates far less of a stir than
             # a visible recast, so it's discounted rather than dropped.
-            notoriety_delta = (
+            exit_type = exited.exit_type
+            applied_notoriety_delta = (
                 outcome.notoriety_delta if exited.exit_type == "recast"
                 else outcome.notoriety_delta * WRITEOUT_HOLDOUT_NOTORIETY_DISCOUNT
             )
-            standing.add("notoriety", notoriety_delta)
+            standing.add("notoriety", applied_notoriety_delta)
             self.state = replace(self.state, actor=replace(self.state.actor, standing=standing))
 
         self.state = replace(self.state, franchises=franchises, merchandising_deals=merchandising_deals)
@@ -861,6 +1088,10 @@ class Session:
             "recast": outcome.recast,
             "raise_multiplier": round(outcome.raise_multiplier, 2),
             "proceeds": proceeds,
+            # applied_notoriety_delta was computed and applied to Standing on every recast (real,
+            # regardless of the message's tone) but had no way to reach the player until now.
+            "notoriety_delta": round(applied_notoriety_delta, 1),
+            "exit_type": exit_type,
         }
 
     # ---- spin-offs — a franchise character indispensable enough earns its own new property ----
@@ -946,7 +1177,10 @@ class Session:
         standing = self.state.actor.standing.copy()
         standing.add("notoriety", BREAK_NOTORIETY_PENALTY)
         self.state = replace(self.state, multi_picture_deal=None, actor=replace(self.state.actor, standing=standing))
-        return f"You walk away from {STUDIOS[deal.studio_id].name}'s deal early — word gets around."
+        # BREAK_NOTORIETY_PENALTY was always applied to Standing here — the message just never
+        # said so, leaving the player to feel the hit with no idea where it came from.
+        return (f"You walk away from {STUDIOS[deal.studio_id].name}'s deal early — word gets "
+                f"around (Notoriety +{BREAK_NOTORIETY_PENALTY:.0f}).")
 
     # ---- the deal -----------------------------------------------------------------------------
 
@@ -1064,7 +1298,8 @@ class Session:
         return [
             {"id": n.npc_id, "relationship": relationship_band(n.relationship_state),
              "favour_balance": self.state.leverage.favours.balance(n.npc_id),
-             "trust": self._director_trust(n.npc_id)}
+             "trust": self._director_trust(n.npc_id),
+             "cost": self.DIRECTOR_REQUEST_FAVOUR_COST}
             for n in self.state.rolodex.tracked() if n.npc_type == "director"
         ]
 
@@ -1294,10 +1529,26 @@ class Session:
             studio_trust=trust, requested_marketing_push=self._requested_marketing_push,
             palette=self._palette, requested_rating_stance=self._requested_rating_stance,
         )
-        bonus = (
-            box_office_bonus_earned(result.gross, result.break_even, self._box_office_bonus_share, self._box_office_bonus_type)
-            if self._box_office_bonus_negotiated else 0.0
-        )
+        if result.festival_sale_pending:
+            # §3.4 v35 — sold to an outside buyer, but the real theatrical release (and every
+            # state-level consequence that rides on it — Standing, credits, franchise, genre heat,
+            # studio trust, box-office bonus) is a year out. accept_and_play already left self.state
+            # untouched for exactly this reason; record the deferred sale here, since Session is
+            # the only layer holding this project's negotiated bonus terms.
+            self.state = replace(self.state, pending_festival_sales=(
+                *self.state.pending_festival_sales,
+                PendingFestivalSale(
+                    result=result, buyer_studio_id=result.festival_sale_buyer_studio_id, sale_year=self.age(),
+                    box_office_bonus_type=self._box_office_bonus_type if self._box_office_bonus_negotiated else None,
+                    box_office_bonus_share=self._box_office_bonus_share,
+                ),
+            ))
+            bonus = 0.0
+        else:
+            bonus = (
+                box_office_bonus_earned(result.gross, result.break_even, self._box_office_bonus_share, self._box_office_bonus_type)
+                if self._box_office_bonus_negotiated else 0.0
+            )
         if self._merch_negotiated:
             deal = MerchandisingDeal(franchise_id=self._role.franchise_id, royalty_share=self._merch_share, signed_year=self.age())
             self.state = replace(self.state, merchandising_deals=(*self.state.merchandising_deals, deal))
@@ -1345,6 +1596,13 @@ class Session:
             "merchandising_negotiated": self._merch_negotiated,
             "merchandising_share_pct": round(self._merch_share * 100, 2) if self._merch_negotiated else None,
             "director_note_choice": result.director_note_choice,
+            # §3.4 v35 — every number above (critic/audience/gross/roi/marketing) is the real,
+            # quality-locked projection: TRUE, but not yet realized. festival_sale_pending tells
+            # the caller none of it has landed on Standing/credits/franchise/genre-heat/studio-
+            # trust/box-office-bonus yet — that happens for real at expected_release_year's own
+            # end_year() call, against whatever the actor's state is by then.
+            "festival_sale_pending": result.festival_sale_pending,
+            "expected_release_year": self.age() + 1 if result.festival_sale_pending else None,
         }
 
     def _choose_release_series(self) -> dict:
@@ -1451,6 +1709,18 @@ class Session:
             r.role.genre, r.role.billing, self.state.actor.credits, is_animation=r.role.is_animation,
         ))
 
+    @staticmethod
+    def campaign_spend_options() -> list[tuple[float, str]]:
+        """awards.CAMPAIGN_COST_LO/HI's own real range — a genuine tradeoff (run_awards_campaign/
+        run_director_awards_campaign both actually deduct this from net worth now) rather than a
+        parameter nobody ever set, stuck forever at a default too small to move BuzzScore at all
+        before awards._campaign_spend_scaled's own fix."""
+        return [
+            (CAMPAIGN_COST_LO, f"Modest push — ${CAMPAIGN_COST_LO:.1f}M"),
+            (round((CAMPAIGN_COST_LO + CAMPAIGN_COST_HI) / 2, 1), f"Standard campaign — ${round((CAMPAIGN_COST_LO + CAMPAIGN_COST_HI) / 2, 1):.1f}M"),
+            (CAMPAIGN_COST_HI, f"Full-court press — ${CAMPAIGN_COST_HI:.1f}M"),
+        ]
+
     def run_awards_campaign(self, category: str, spend_millions: float = 1.0, attempt_category_fraud: bool = False) -> dict:
         """A real BuzzScore campaign, resolved on the spot against a handful of generated
         competitors — not the full multi-year awards-season calendar (out of scope), but a real
@@ -1474,14 +1744,20 @@ class Session:
         A win moves exactly one Standing meter by a small, one-time amount (awards.award_win_bonus)
         — Prestige for Lead/Supporting, Affection for Ensemble, Heat for Breakthrough — "a small
         amount of benefit, nothing too significant," never a second system on top of Standing."""
+        spend_millions = clamp(spend_millions, CAMPAIGN_COST_LO, CAMPAIGN_COST_HI)
+        self.state = replace(self.state, life=replace(
+            self.state.life, money=replace(self.state.life.money, net_worth=self.state.life.money.net_worth - spend_millions),
+        ))
         r = self._last_result
         actor = self.state.actor
         prestige = actor.standing["prestige"]
         category_advantage = 0.0
         caught = False
+        applied_notoriety_delta = 0.0
         if attempt_category_fraud:
             category_advantage, caught, notoriety_delta = category_fraud(self.rng)
             if caught:
+                applied_notoriety_delta = notoriety_delta
                 standing = actor.standing.copy()
                 standing.add("notoriety", notoriety_delta)
                 actor = replace(actor, standing=standing)
@@ -1512,10 +1788,11 @@ class Session:
         ]
         won = your_buzz > max(competitors)
         nominated = won or your_buzz > sorted(competitors)[1]
+        win_bonus_meter, win_bonus_delta = None, 0.0
         if won:
-            meter, delta = award_win_bonus(category)
+            win_bonus_meter, win_bonus_delta = award_win_bonus(category)
             standing = self.state.actor.standing.copy()
-            standing.add(meter, delta)
+            standing.add(win_bonus_meter, win_bonus_delta)
             self.state = replace(self.state, actor=replace(self.state.actor, standing=standing))
         self.state = replace(self.state, actor=replace(
             self.state.actor,
@@ -1525,6 +1802,13 @@ class Session:
         return {
             "category": category, "won": won, "nominated": nominated, "narrative_bonus": bonus,
             "category_fraud_attempted": attempt_category_fraud, "category_fraud_caught": caught,
+            # awards.category_fraud's own Notoriety cost — applied to Standing the instant you're
+            # caught, but the magnitude itself never made it back to either UI until now.
+            "category_fraud_notoriety_delta": round(applied_notoriety_delta, 1),
+            "spend_millions": round(spend_millions, 2),
+            # awards.award_win_bonus — a real, one-time Standing bump on a win, applied every time
+            # but never named/quantified for the player until now.
+            "win_bonus_meter": win_bonus_meter, "win_bonus_delta": round(win_bonus_delta, 1),
         }
 
     # ---- director awards — same six-category system, judged on director inputs instead of an
@@ -1538,6 +1822,10 @@ class Session:
         Breakthrough are all actor-track categories by design (they read Persona/billing/credits,
         none of which a director has); this stays a real, separate, single-category campaign
         rather than force-fitting a director into the actor pool as a sixth flavor of "lead."""
+        spend_millions = clamp(spend_millions, CAMPAIGN_COST_LO, CAMPAIGN_COST_HI)
+        self.state = replace(self.state, life=replace(
+            self.state.life, money=replace(self.state.life.money, net_worth=self.state.life.money.net_worth - spend_millions),
+        ))
         snapshot = self._last_directed_release
         d = self.state.director
         director_input = (
@@ -1554,10 +1842,11 @@ class Session:
         ]
         won = your_buzz > max(competitors)
         nominated = won or your_buzz > sorted(competitors)[1]
+        win_bonus_meter, win_bonus_delta = None, 0.0
         if won:
-            meter, delta = award_win_bonus(DIRECTOR)
+            win_bonus_meter, win_bonus_delta = award_win_bonus(DIRECTOR)
             standing = d.standing.copy()
-            standing.add(meter, delta)
+            standing.add(win_bonus_meter, win_bonus_delta)
             self.state = replace(self.state, director=replace(d, standing=standing))
         # One campaign per film: unlike the acting track (which naturally gets a fresh
         # ProjectResult almost every year), a director can spend several years developing the
@@ -1567,7 +1856,10 @@ class Session:
         # release is required before the next campaign, the same one-shot-per-film rule the
         # awards system is meant to enforce.
         self._last_directed_release = None
-        return {"category": DIRECTOR, "won": won, "nominated": nominated}
+        return {
+            "category": DIRECTOR, "won": won, "nominated": nominated, "spend_millions": round(spend_millions, 2),
+            "win_bonus_meter": win_bonus_meter, "win_bonus_delta": round(win_bonus_delta, 1),
+        }
 
     # ---- the pull menu: Rolodex, Leverage, Trades -----------------------------------------
 
@@ -1577,7 +1869,20 @@ class Session:
 
     def rolodex_summary(self) -> list[dict]:
         return [
-            {"id": n.npc_id, "type": n.npc_type, "relationship": relationship_band(n.relationship_state)}
+            {
+                "id": n.npc_id, "type": n.npc_type, "relationship": relationship_band(n.relationship_state),
+                # rolodex.npc.NPC already carries all three — real relationship history that was
+                # never surfaced past the banded relationship state. standing_band reuses the same
+                # StandingModel machinery configured for the player/director elsewhere (design/
+                # part-03 §3.3's "one Standing model" rule) rather than a second read; grudge and
+                # Agenda itself stay unshown — grudge already speaks through relationship_state's
+                # own "estranged" transition, and Agenda is a deliberate, never-confirmed guess
+                # (see interact()'s "read_agenda" — even a successful read never tells the player
+                # what the guess actually was).
+                "shared_projects": n.shared_projects,
+                "on_loyalty_roster": n.on_loyalty_roster,
+                "standing_band": standing_band(n.standing.weighted_score(STANDING_WEIGHTS)) if n.standing is not None else None,
+            }
             for n in self.state.rolodex.tracked()
         ]
 
@@ -1594,6 +1899,7 @@ class Session:
 
         year = self.age()
         before = npc.relationship_state
+        favour_earned = False
         if action == "check_in":
             updated = rolodex_interactions.check_in(npc, year)
         elif action == "show_up":
@@ -1604,6 +1910,7 @@ class Session:
             if served:
                 leverage = replace(self.state.leverage, favours=self.state.leverage.favours.credit(npc_id, FAVOUR_GAIN_ON_SERVED_AGENDA))
                 self.state = replace(self.state, leverage=leverage)
+                favour_earned = True
         elif action == "vouch":
             updated = rolodex_interactions.vouch_for_them(npc, year)
         else:
@@ -1614,9 +1921,13 @@ class Session:
         self.state = replace(self.state, rolodex=replace(self.state.rolodex, npcs=npcs))
         self._actor_quarters_this_year += 1
 
+        # FAVOUR_GAIN_ON_SERVED_AGENDA was always credited here on a successful read — real
+        # leverage the player earned but was never told they'd banked, without leaking what the
+        # Agenda itself actually was (that stays a deliberate, never-confirmed guess).
+        favour_tag = " A favour banked." if favour_earned else ""
         if updated.relationship_state != before:
-            return f"Now: {relationship_band(updated.relationship_state)}."
-        return "Noted. Nothing's changed yet."
+            return f"Now: {relationship_band(updated.relationship_state)}.{favour_tag}"
+        return f"Noted. Nothing's changed yet.{favour_tag}"
 
     def persona_status(self) -> dict:
         """actor.persona.Persona's own Legibility, made visible for the first time — the whole
@@ -1630,6 +1941,12 @@ class Session:
             "top_genre": persona.top_genre(),
             "top_archetype": persona.top_archetype(),
             "consecutive_same_lane": persona.consecutive_same_lane,
+            # Persona's own full genre_affinity/archetype_affinity vectors (15 genres, 10
+            # archetypes) drive every typecasting effect above but used to get reduced all the way
+            # down to a single "top" of each before reaching here — the runner-up lanes (a real,
+            # secondary identity) had no way to surface at all.
+            "top_genres": sorted(persona.genre_affinity, key=persona.genre_affinity.get, reverse=True)[:3],
+            "top_archetypes": sorted(persona.archetype_affinity, key=persona.archetype_affinity.get, reverse=True)[:3],
         }
 
     def application_status(self) -> dict:
@@ -1648,6 +1965,16 @@ class Session:
     def leverage_status(self) -> dict:
         lev = self.state.leverage
         return {"agent_tier": lev.agent_tier, "scarcity": round(lev.scarcity, 1), "next_tier": next_agent_tier(lev.agent_tier)}
+
+    def money_status(self) -> dict:
+        """life.money.net_worth is spent and earned constantly (self-financing a film, a buyout,
+        a director's fee, a windfall) but was never actually surfaced to a player through either
+        UI — real money moving with nothing showing the balance it's moving against."""
+        money = self.state.life.money
+        return {
+            "net_worth_millions": round(money.net_worth, 2),
+            "lifestyle_floor_millions": round(money.lifestyle_floor, 2),
+        }
 
     def try_advance_agent_tier(self) -> str:
         if self.actor_quarters_remaining_this_year() <= 0:
@@ -1713,9 +2040,25 @@ class Session:
             "quarters_per_year": QUARTERS_PER_YEAR,
             "trailing_roi": round(d.trailing_roi, 2),  # director.development.bankability_multiplier's
             # own input — a recency-weighted read of recent films' real ROI, not a lifetime average
+            "consecutive_release_years": d.consecutive_release_years,  # director.development.
+            # director_release_cadence_penalty's own input — how oversaturated the release
+            # schedule already is walking into the NEXT film, same transparency trailing_roi gets.
+            "next_release_cadence_penalty": round(
+                director_development.director_release_cadence_penalty(d.consecutive_release_years + 1), 1,
+            ),
+            # §7.8 v34 — Signature/Legibility: "same engine as the actor's Persona, different
+            # vectors," and the inverted stakes that make it worth watching (critics reward it,
+            # studios narrow around it, festivals open up for it).
+            "signature_legibility": round(d.signature.legibility(), 1),
+            "signature_legibility_band": d.signature.legibility_band(),
+            "signature_top_visual_style": d.signature.top_visual(),
+            "signature_top_tonal_register": d.signature.top_tonal(),
+            "signature_top_thematic_focus": d.signature.top_thematic(),
+            "late_style": d.late_style,
             "projects": [
                 {
-                    "index": i, "genre": s.genre, "budget_ask": round(s.project.budget_ask, 2),
+                    "index": i, "genre": s.genre, "secondary_genre": s.secondary_genre,
+                    "budget_ask": round(s.project.budget_ask, 2),
                     "franchise_id": s.project.franchise_id, "installment_number": s.project.installment_number,
                     "is_animation": s.project.is_animation,
                     "momentum_band": director_momentum_band(s.project.momentum),
@@ -1753,6 +2096,15 @@ class Session:
                     "box_office_bonus_share_pct": (
                         round(s.project.box_office_bonus_share * 100, 2) if s.project.box_office_bonus_type else None
                     ),
+                    "visual_style": s.pending_visual_style,
+                    "tonal_register": s.pending_tonal_register,
+                    "thematic_focus": s.pending_thematic_focus,
+                    # Whether the CURRENT pending register choices genuinely fight Signature —
+                    # live, before greenlight/resolution, so the player can see the gamble before
+                    # committing to it, not just read it off the finished film afterward.
+                    "is_register_break": is_register_break(
+                        d.signature, s.pending_visual_style, s.pending_tonal_register, s.pending_thematic_focus,
+                    ),
                 }
                 for i, s in enumerate(d.projects)
             ],
@@ -1770,7 +2122,7 @@ class Session:
     def start_directing_project(
         self, genre: str, budget_tier: str, self_financed: bool = False,
         franchise_id: str | None = None, new_franchise: bool = False,
-        cast_decision: str | None = None, is_animation: bool = False,
+        cast_decision: str | None = None, is_animation: bool = False, secondary_genre: str | None = None,
     ) -> bool:
         """§7.4 v16 — returns False (a no-op) when the slate is already at MAX_PROJECTS; never
         gated behind Standing. Always appends — a new pitch never displaces anything in progress.
@@ -1803,18 +2155,67 @@ class Session:
         is_animation: v32 — the director track's own version of Session.start()'s actor_attrs-
         adjacent Role.is_animation. Set once here, never re-rolled — see director/development.py's
         DevProject.is_animation for what it actually changes (production schedule, rating, and
-        reception all read it at resolution)."""
+        reception all read it at resolution).
+
+        secondary_genre: design/part-09 §9.2 — the director-track mirror of an actor listing's own
+        secondary_genre (offer_board()'s "sci-fi horror" hybrid tag). Any value from director_
+        genre_options() other than the primary genre; equal to genre, or not a real genre key, is
+        silently dropped rather than raising, matching this method's own "never gated, never a
+        hard error on a bad pick" convention.
+
+        franchise_id, two more real gates, both playtesting findings (§9's own franchise design
+        never anticipated either): a franchise can have at most one un-resolved pitch in the slate
+        at a time (franchise_pitch_in_flight) — otherwise FranchiseEntry.installments_starred only
+        advances at resolution while installment_number is locked in at pitch time, so more than
+        one in-flight pitch of the same franchise silently collides on the same installment number.
+        And self_financed=True against a franchise a studio actually built (FranchiseEntry.
+        owned_by_studio) now costs a real buyout — simulation._franchises.franchise_buyout_cost,
+        priced off the property's own real trailing earnings and how protective the studio is of
+        it, not a flat personnel-recast number — deducted from net worth and flipping
+        owned_by_studio False (permanently — see that field's own docstring) the moment it's paid.
+        Affording the price isn't the whole story either: simulation._
+        franchises.franchise_buyout_refusal_probability rolls a real, protectiveness-scaled chance
+        the studio just says no regardless — capped well short of certain, so even their biggest
+        hit can eventually be pried loose, just not reliably. Returns False, a no-op exactly like
+        the existing MAX_PROJECTS gate, whenever any of these checks fails: slate full, franchise
+        already in flight, buyout unaffordable, or the studio refuses."""
         if not can_start_new_project(self.state.director):
             return False
+        if franchise_id and franchise_pitch_in_flight(self.state.director, franchise_id):
+            return False
+        if secondary_genre is not None and (secondary_genre == genre or secondary_genre not in GENRES):
+            secondary_genre = None
         budget = sample_tier_budget_millions(budget_tier if budget_tier in TIER_BUDGETS else "low", self.rng)
         franchise = self.state.franchises.get(franchise_id) if franchise_id else None
+        if self_financed and franchise is not None and franchise.owned_by_studio:
+            # v34 — priced off the property's own real trailing earnings (franchise_buyout_cost),
+            # not leverage.indispensability.recast_cost — that formula's own $55M hard ceiling
+            # (0.55 × Indispensability, which never exceeds 100) priced a real box-office hit the
+            # same as a brand-new franchise; see franchise_buyout_cost's own module-level note.
+            buyout = franchise_buyout_cost(franchise.trailing_gross, studio_protectiveness(franchise))
+            if self.state.life.money.net_worth < buyout:
+                return False
+            # v33 — money alone was never the whole story: a studio that's built a real hit doesn't
+            # sell it just because the asking price is met. A real, protectiveness-scaled chance
+            # they simply say no — capped well short of certain (franchise_buyout_refusal_
+            # probability's own BUYOUT_REFUSAL_CEILING), so even their biggest property can
+            # eventually be pried loose, just not reliably and not on the first ask. A refusal costs
+            # nothing but the attempt — no deduction, no ownership change, no state touched at all.
+            if self.rng.random() < franchise_buyout_refusal_probability(studio_protectiveness(franchise)):
+                return False
+            self.state = replace(
+                self.state,
+                life=replace(self.state.life, money=replace(self.state.life.money, net_worth=self.state.life.money.net_worth - buyout)),
+                franchises={**self.state.franchises, franchise_id: replace(franchise, owned_by_studio=False)},
+            )
+            franchise = self.state.franchises[franchise_id]
         self.state = replace(
             self.state,
             director=start_development(
                 self.state.director, genre, budget, self.rng,
                 self_financed=self_financed, studio_relations=self.state.studio_relations,
                 franchise=franchise, current_year=self.age(), new_franchise=new_franchise,
-                cast_decision=cast_decision, is_animation=is_animation,
+                cast_decision=cast_decision, is_animation=is_animation, secondary_genre=secondary_genre,
             ),
         )
         self._director_attach_target_npc_id = None
@@ -1886,6 +2287,50 @@ class Session:
         Resets to the 0.5 default after each use."""
         self._director_licensing_cost_fraction = clamp(fraction, 0.0, 1.0)
 
+    @staticmethod
+    def rewrite_intensity_options() -> list[tuple[str, str]]:
+        return [
+            ("polish", "Polish it — a safe, narrower pass"),
+            ("overhaul", "Overhaul it — a wider gamble, real upside and real risk"),
+        ]
+
+    def choose_rewrite_intensity(self, intensity: str) -> None:
+        """§16.8 — how hard the next "rewrite" dev action taken (any project) actually pushes the
+        draft; see director.development.rewrite_quality_gain's own docstring for what "overhaul"
+        trades against "polish" (the default). Resets to "polish" after each use, same shape as
+        choose_adaptation_licensing_fraction above."""
+        self._director_rewrite_intensity = intensity if intensity in director_development.REWRITE_INTENSITIES else "polish"
+
+    @staticmethod
+    def self_finance_stance_options() -> list[tuple[str, str]]:
+        return [
+            ("negotiate", "See what they say — the normal roll"),
+            ("pay_upfront", "Offer fair value upfront — guaranteed, no chance of walking away free"),
+            ("push_hard", "Push hard for a free release — better odds, but it costs more if they don't budge"),
+        ]
+
+    def choose_self_finance_stance(self, stance: str) -> None:
+        """§16.8 — how the next "self_finance" dev action taken (any project) actually makes the
+        ask; see director.development.attempt_self_finance's own docstring for what each stance
+        trades against "negotiate" (the default). Resets to "negotiate" after each use, same shape
+        as choose_rewrite_intensity above."""
+        self._director_self_finance_stance = stance if stance in director_development.SELF_FINANCE_STANCES else "negotiate"
+
+    @staticmethod
+    def favour_size_options() -> list[tuple[str, str]]:
+        return [
+            ("small", "A small ask — modest, safe"),
+            ("medium", "A real ask — the normal size"),
+            ("large", "Call in everything you can — the biggest push this favour can buy"),
+        ]
+
+    def choose_favour_size(self, size: str) -> None:
+        """§7.4 v10 — director.development.favour_momentum's own favour_size input
+        (FAVOUR_SIZE_SATURATION=5.0), made a real player choice instead of always landing on the
+        same flat middling ask. Resets to "medium" after each use, same shape as choose_rewrite_
+        intensity/choose_self_finance_stance above."""
+        self._director_favour_size = {"small": 1.0, "medium": 3.0, "large": 5.0}.get(size, 3.0)
+
     # ---- casting (§7.5) and the shoot's style (§7.6) — set once per project, like script notes --
 
     @staticmethod
@@ -1896,6 +2341,10 @@ class Session:
             director_casting.DISCOVERY: "The discovery — enormous variance, a real shot at a breakout",
             director_casting.YOUR_ROSTER: "Your roster — reliable, a Chemistry bonus, below quote",
             director_casting.DIFFICULT_GENIUS: "The difficult genius — highest ceiling, real chaos risk",
+            director_casting.SELF_CAST_LEAD: "Play the lead yourself — full Condition/Performance risk, and real vanity risk if it flops on your own hype",
+            director_casting.SELF_CAST_SUPPORTING: "Take a supporting role yourself — a real but smaller Condition/Performance trade",
+            director_casting.SELF_CAST_BIT: "Give yourself a bit part — barely any Condition cost, barely moves the film",
+            director_casting.SELF_CAST_EXTRA: "A background cameo — almost no risk, almost no reward",
         }
         return [(c, labels[c]) for c in director_casting.CASTING_CHOICES]
 
@@ -1932,6 +2381,47 @@ class Session:
             "bonus_share_pct": round(project.box_office_bonus_share * 100, 2),
         }
 
+    def negotiate_director_fee(self, project_index: int, stance: str = "accept") -> dict:
+        """§7.4/§16.8 — the director-side mirror of Session.negotiate_fee(): the studio-backed
+        base fee start_development() already auto-negotiated (negotiated_fee_share), pushed by
+        hand instead of left as the automatic roll. Shares actor.offers.negotiate_fee_outcome's
+        exact stance/risk shape rather than a second formula for the same idea — "push" carries
+        the same real chance the studio simply walks (the project dies, same as any other pitch
+        the studio pulls out on) a maxed-out actor push already can. Gated by the same director_
+        deal_available() a fee-for-backend push already is (no studio fee to negotiate on a
+        self-financed or for-hire project); one shot per project, same as the actor side."""
+        if not self.director_deal_available(project_index):
+            return {"granted": False}
+        slot = self.state.director.projects[project_index]
+        project = slot.project
+        if project.fee_negotiated:
+            return {"granted": False, "message": "You've already been through this negotiation on this project."}
+        leverage = clamp(standing_score(self.state.director.standing) / 100.0, 0.0, 1.0)
+        multiplier, withdrawn = negotiate_fee_outcome(stance, leverage, self.rng)
+        studio_name = STUDIOS[project.financing_studio_id].name
+        if withdrawn:
+            new_project = replace(project, dead=True, fee_negotiated=True)
+            projects = list(self.state.director.projects)
+            projects[project_index] = replace(slot, project=new_project)
+            self.state = replace(self.state, director=replace(self.state.director, projects=tuple(projects)))
+            return {
+                "granted": True, "landed": False,
+                "message": f"{studio_name} pulls out rather than pay it — the project's dead.",
+            }
+        current_share = project.negotiated_fee_share if project.negotiated_fee_share is not None else 0.0
+        lo, hi = DIRECTOR_FEE_SHARE_STUDIO_RANGE
+        new_share = clamp(current_share * multiplier, lo, hi)
+        new_project = replace(project, negotiated_fee_share=new_share, fee_negotiated=True)
+        projects = list(self.state.director.projects)
+        projects[project_index] = replace(slot, project=new_project)
+        self.state = replace(self.state, director=replace(self.state.director, projects=tuple(projects)))
+        message = {
+            "accept": "You take the deal as offered.",
+            "counter": f"{studio_name} meets you partway.",
+            "push": f"{studio_name} pays up.",
+        }[stance]
+        return {"granted": True, "landed": True, "fee_share_pct": round(new_share * 100, 1), "message": message}
+
     @staticmethod
     def director_shoot_style_options() -> list[tuple[str, str]]:
         labels = {
@@ -1945,6 +2435,60 @@ class Session:
 
     def choose_director_shoot_style_action(self, project_index: int, style: str) -> None:
         self.state = replace(self.state, director=choose_director_shoot_style(self.state.director, project_index, style))
+
+    # ---- Signature (§7.8) — Visual/Tonal/Thematic register, set once per project, same pattern
+    # as casting/shoot style. Each defaults (director_status()'s own per-project read) to the
+    # director's own current top affinity — never engaging with these keeps making the same kind
+    # of film; picking something else is the deliberate register-break gamble. --------------------
+
+    @staticmethod
+    def director_visual_style_options() -> list[tuple[str, str]]:
+        labels = {
+            "naturalist": "Naturalist — handheld, unlit, the world as it actually looks",
+            "expressionist": "Expressionist — distorted, subjective, the frame as a feeling",
+            "formalist": "Formalist — symmetrical, composed, the camera never wanders",
+            "kinetic": "Kinetic — always moving, cut for momentum",
+            "static": "Static — locked-off, patient, the scene comes to the camera",
+            "maximalist": "Maximalist — dense, ornate, every frame overflowing",
+            "minimalist": "Minimalist — stripped down, negative space doing the work",
+        }
+        return [(v, labels[v]) for v in VISUAL_STYLES]
+
+    @staticmethod
+    def director_tonal_register_options() -> list[tuple[str, str]]:
+        labels = {
+            "bleak": "Bleak — no comfort offered, none pretended",
+            "ironic": "Ironic — a real distance between what's shown and what's meant",
+            "sincere": "Sincere — plays it straight, earns it or doesn't",
+            "comic": "Comic — the tone is the joke, even in the serious parts",
+            "operatic": "Operatic — big, heightened, feelings turned up past realism",
+            "cool": "Cool — detached, controlled, nothing oversold",
+        }
+        return [(t, labels[t]) for t in TONAL_REGISTERS]
+
+    @staticmethod
+    def director_thematic_focus_options() -> list[tuple[str, str]]:
+        labels = {
+            "family": "Family — blood, inheritance, who you owe",
+            "violence": "Violence — its costs, or its absence of any",
+            "faith": "Faith — belief, doubt, what it costs either way",
+            "class": "Class — money, status, who gets to leave the room",
+            "memory": "Memory — what's remembered, what's rewritten",
+            "obsession": "Obsession — one idea, followed past reason",
+            "institutions": "Institutions — the system, and what it does to a person inside it",
+            "the_west": "The West — frontier, myth, the land itself as a character",
+            "the_city": "The City — density, anonymity, the crowd as a force",
+        }
+        return [(t, labels[t]) for t in THEMATIC_FOCI]
+
+    def choose_director_visual_style_action(self, project_index: int, style: str) -> None:
+        self.state = replace(self.state, director=choose_director_visual_style(self.state.director, project_index, style))
+
+    def choose_director_tonal_register_action(self, project_index: int, register: str) -> None:
+        self.state = replace(self.state, director=choose_director_tonal_register(self.state.director, project_index, register))
+
+    def choose_director_thematic_focus_action(self, project_index: int, focus: str) -> None:
+        self.state = replace(self.state, director=choose_director_thematic_focus(self.state.director, project_index, focus))
 
     # ---- a director's own script notes, release request, and marketing push ------------------
     # Reuses the same underlying formulas as the acting side: script notes (core.script_notes),
@@ -1990,6 +2534,7 @@ class Session:
             "drawer": "Put it in the drawer — walk away for now",
             "call_in_favour": "Call in a favour — a Rolodex financier owes you one",
             "option_adaptation": "Option an adaptation — pivot onto existing IP",
+            "reassure_talent": "Check in with your attached talent — no momentum gained, but it buys down the chance any of them walk",
         }
         return [(a, labels[a]) for a in DEV_ACTIONS]
 
@@ -2010,6 +2555,7 @@ class Session:
 
         attach_kwargs = {}
         leverage = self.state.leverage
+        attach_star_favour_spent = 0
         if action == "attach_star":
             target_id = self._director_attach_target_npc_id
             target = self.state.rolodex.npcs.get(target_id) if target_id else None
@@ -2027,6 +2573,7 @@ class Session:
                 cost = attach_star_favour_cost(base_cost=2, tier=tier)
                 if leverage.favours.can_spend(target_id, cost):
                     leverage = replace(leverage, favours=leverage.favours.spend(target_id, cost))
+                    attach_star_favour_spent = cost
         has_rival = any(n.relationship_state == "rival" for n in self.state.rolodex.npcs.values())
         # v11 fix — the studio a project already named at start_development()/accept_hire_offer()
         # time (project.financing_studio_id) reads the SAME studio_relations trust ledger the
@@ -2046,11 +2593,17 @@ class Session:
             adaptation_source_type=self._director_adaptation_source_type,
             current_year=self.age(),
             franchise_last_release_year={fid: f.last_installment_year for fid, f in self.state.franchises.items()},
+            rewrite_intensity=self._director_rewrite_intensity,
+            self_finance_stance=self._director_self_finance_stance,
+            favour_size=self._director_favour_size,
             **attach_kwargs,
         )
         self._director_attach_target_npc_id = None
         self._director_attach_type = director_development.ATTACHMENT_BANKABLE
         self._director_licensing_cost_fraction = 0.5
+        self._director_rewrite_intensity = "polish"
+        self._director_self_finance_stance = "negotiate"
+        self._director_favour_size = 3.0
         self._director_adaptation_source_type = "novel"
         self._director_quarters_this_year += 1
 
@@ -2084,6 +2637,9 @@ class Session:
                   "blocked_on_money": info.get("blocked_on_money", False),
                   "shortfall": info.get("shortfall"),
                   "adaptation_cost_added_to_budget": round(info.get("adaptation_cost_added", 0.0), 2),
+                  # attach_star_favour_cost's own Loyal/Ally discount — a real favour spent with
+                  # that NPC whenever it fires, never reflected back to the player until now.
+                  "attach_star_favour_spent": attach_star_favour_spent,
                   "limbo_events": [
                       {**e, "cost_paid": round(e["cost_paid"], 2)} for e in info.get("limbo_events", [])
                   ]}
@@ -2148,13 +2704,18 @@ class Session:
         if franchise_id is not None:
             # v27 — directors write back into the SAME shared franchises pool the actor track
             # reads/writes, via a real function (update_franchise_after_project) that expects a
-            # Role — SimpleNamespace duck-types the three attributes it actually reads (franchise_
-            # id/genre/studio) rather than forking a director-specific copy of that logic.
-            role_like = SimpleNamespace(franchise_id=franchise_id, genre=info["genre"], studio=financing_studio_id or "mid_major")
+            # Role — SimpleNamespace duck-types the attributes it actually reads (franchise_id/
+            # genre/studio, plus self_financed so a founding installment that was privately funded
+            # from day one registers as never studio-owned — see FranchiseEntry.owned_by_studio's
+            # own docstring) rather than forking a director-specific copy of that logic.
+            role_like = SimpleNamespace(
+                franchise_id=franchise_id, genre=info["genre"], studio=financing_studio_id or "mid_major",
+                self_financed=info.get("self_financed", False),
+            )
             franchises = update_franchise_after_project(
                 franchises, role_like, spotlight=info["audience_score"], audience_score=info["audience_score"],
                 standing_model=self.state.director.standing, current_year=self.age(),
-                requested_director_npc_id=PLAYER_DIRECTOR_ID,
+                requested_director_npc_id=PLAYER_DIRECTOR_ID, gross=info["gross_millions"],
             )
 
         self.state = replace(self.state, genre_heat=genre_heat, guild=guild, life=life, studio_relations=studio_relations, franchises=franchises)
@@ -2188,6 +2749,21 @@ class Session:
             "rating_band": info.get("rating_band", ""),
             "genre": info["genre"],
             "is_animation": info.get("is_animation", False),
+            # §7.11 — "playing both": whether this film's own lead/supporting/bit/extra was the
+            # player themselves, and whether a high-Prestige flop on that self-cast lead read as
+            # a real act of hubris (vanity_penalty_applied is always False for anything else).
+            "self_cast": info.get("self_cast", False),
+            "vanity_penalty_applied": info.get("vanity_penalty_applied", False),
+            # §7.8 v34 — Signature/Legibility: this project's own chosen register, whether it was
+            # a genuine, successful reinvention (a real Prestige bonus + a Legibility reset), and
+            # the director's own Legibility/late-style reading as of right after this film.
+            "visual_style": info.get("visual_style"),
+            "tonal_register": info.get("tonal_register"),
+            "thematic_focus": info.get("thematic_focus"),
+            "reinvention": info.get("reinvention", False),
+            "signature_legibility": info.get("signature_legibility"),
+            "signature_legibility_band": info.get("signature_legibility_band"),
+            "late_style": info.get("late_style", False),
         }
         if info["release_strategy"] in ("limited", "festival"):
             self._last_directed_release = DirectedReleaseSnapshot(
@@ -2196,6 +2772,7 @@ class Session:
                 audience_score=info["audience_score"], opening_millions=info.get("opening_millions", 0.0),
                 legs=info.get("legs", 1.0), roi=info["roi"],
             )
+        self._directed_filmography.append({**result, "year": self.age()})
         return result
 
     # ---- lifestyle floor (§11.6) — the correct move almost nobody makes in time -----------------
@@ -2253,6 +2830,7 @@ class Session:
         heat_signal = world_genre_demand(self.state.genre_heat, genre)
         offer = roll_hire_offer(
             standing_score(self.state.director.standing), genre, heat_signal, TIER_BUDGETS, self.rng,
+            signature_legibility=self.state.director.signature.legibility(),
         )
         self._pending_hire_offer = offer
         if offer is None:
@@ -2292,10 +2870,20 @@ class Session:
         shaped like advance_directing() used to return inline."""
         resolved_films: list[dict] = []
         if self.state.director is not None:
-            new_director, wrapped = advance_shoots_and_resolve(self.state.director, self.state.genre_heat, self.rng)
+            new_director, wrapped = advance_shoots_and_resolve(
+                self.state.director, self.state.genre_heat, self.rng, current_year=self.age(),
+                actor_attrs=self.state.actor.attrs, actor_standing=self.state.actor.standing,
+            )
             self.state = replace(self.state, director=new_director)
             for info in wrapped:
                 resolved_films.append(self._apply_resolved_directed_film(info))
+
+        # §3.4 v35 — any festival sale to an outside buyer that's now a year old actually opens
+        # this year: the same real, full resolution an immediate sale would have applied (Standing,
+        # credits, franchise, genre heat, studio trust, box-office bonus), just landing against
+        # whatever the actor's state is TODAY rather than back when the deal was struck.
+        self.state, festival_sales_resolved = resolve_due_festival_sales(self.state, self.age())
+        resolved_films.extend(festival_sales_resolved)
 
         # v29 — every board listing never accepted this year still quietly resolves through the
         # background industry (§10.0), same as before — but that sweep now happens here rather
@@ -2307,6 +2895,9 @@ class Session:
                 self.state = decline_and_resolve(self.state, role, self.rng)
         self._board = []
         self._board_would_offer = []
+        self._board_utility = []
+        self._board_difficulty = []
+        self._negotiated = []
 
         # Best billing tier of everything actually worked this year, not just whichever role
         # happened to resolve last — a lead role's Heat-decay resistance shouldn't get downgraded
@@ -2316,10 +2907,13 @@ class Session:
             if self._billings_this_year else None
         )
 
+        was_strike_active = self.state.strikes.active
         self.state = advance_between_years(
             self.state, self.rng, worked_this_year=self._acting_worked_this_year,
             billing=billing_this_year, bonus_income=self._pending_bonus_income,
         )
+        if self.state.strikes.active and not was_strike_active:
+            self._pending_strike = True
         self._acting_worked_this_year = False
         self._pending_bonus_income = 0.0
         self._roles_accepted_this_year = 0
@@ -2329,6 +2923,64 @@ class Session:
         self._director_quarters_this_year = 0
         self._actor_quarters_this_year = 0
         return resolved_films
+
+    # ---- strikes (§10.2) — accumulated industry grievance, checked once per end_year() ---------
+
+    @staticmethod
+    def strike_choice_options() -> list[tuple[str, str]]:
+        return [
+            (HOLD, "Hold the line — stand with the guild"),
+            (INTERIM, "Sign an interim deal — stay neutral, no lasting mark either way"),
+            (CROSS, "Cross the line — keep working"),
+        ]
+
+    def strike_status(self) -> dict | None:
+        """None outside a freshly-triggered strike this year (or once this one's already been
+        answered) — world.strikes.advance_grievance() runs unconditionally every end_year(), so
+        the grievance clock is always real even while this returns None."""
+        if not self._pending_strike:
+            return None
+        return {"quarters_remaining": self.state.strikes.quarters_remaining}
+
+    def resolve_strike(self, choice: str) -> None:
+        """Real, lasting Rolodex consequences (world.strikes.resolve_strike_choice) across every
+        director/producer/casting-director you've built a relationship with — a no-op if there's
+        no pending strike to answer."""
+        if not self._pending_strike:
+            return
+        self.state = replace(self.state, rolodex=resolve_strike_choice(self.state.rolodex, choice, self.rng))
+        self._pending_strike = False
+
+    # ---- filmography — reachable any time, not just at the obituary -------------------------
+
+    def filmography_status(self) -> list[dict]:
+        """Every acted role resolved so far, most recent first — a real answer to "what have I
+        actually done," reachable any time rather than only surfacing at the very end of a run
+        via obituary_summary()'s bare count."""
+        return [
+            {
+                "genre": r.role.genre, "billing": r.role.billing, "studio_id": r.studio_id,
+                "critic_band": critic_band(r.film_critic_score), "audience_band": audience_band(r.audience_score),
+                "roi_band": roi_band(r.roi), "gross_millions": round(r.gross, 1),
+                "franchise_id": r.role.franchise_id, "installment_number": r.role.installment_number,
+                "is_animation": r.role.is_animation,
+            }
+            for r in reversed(self.state.filmography)
+        ]
+
+    def directed_filmography_status(self) -> list[dict]:
+        """Every directed film that's actually wrapped so far, most recent first — DirectorState
+        itself only tracks a running credits count (see director_status()); this is Session's own
+        record of each individual result, kept for exactly this purpose."""
+        return [
+            {
+                "year": f["year"], "genre": f["genre"], "critic_band": f["critic_band"],
+                "audience_band": f["audience_band"], "roi_band": f["roi_band"],
+                "gross_millions": f["gross_millions"], "franchise_id": f["franchise_id"],
+                "is_animation": f["is_animation"], "self_financed": f["self_financed"],
+            }
+            for f in reversed(self._directed_filmography)
+        ]
 
     # ---- the obituary -----------------------------------------------------------------------
 
@@ -2343,6 +2995,9 @@ class Session:
             ],
             "kept": len(ob.kept),
             "lost": len(ob.lost),
+            # life.obituary.generate_obituary's own most-frequent-collaborator ranking — computed
+            # every run, never once exposed past this method until now.
+            "collaborators": [{"id": npc_id, "shared_projects": n} for npc_id, n in ob.collaborators[:5]],
             "best_hidden_performance": (
                 {"genre": ob.best_hidden_performance.role.genre, "band": performance_band(ob.best_hidden_performance.performance)}
                 if ob.best_hidden_performance else None

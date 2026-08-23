@@ -246,6 +246,55 @@ class TestStudioProtectiveness(unittest.TestCase):
                             installments_starred=1, prior_audience_score=95.0)
         self.assertLess(studio_protectiveness(f), 50.0)
 
+
+class TestFranchiseOwnership(unittest.TestCase):
+    """A playtesting finding, not an original v1 mechanic (design/part-09 §9.5's own v33 note):
+    nothing previously stopped a director from privately self-financing the next installment of a
+    franchise a studio actually built. FranchiseEntry.owned_by_studio names who actually holds it;
+    simulation.session.Session.start_directing_project is the one real gate that reads/writes it."""
+
+    def test_defaults_true_matching_every_pre_existing_call_site(self):
+        f = FranchiseEntry(franchise_id="fr_o1", genre="action", studio_id="mid_major")
+        self.assertTrue(f.owned_by_studio)
+
+    def test_a_founding_installment_registers_as_studio_owned_by_default(self):
+        standing = new_standing_model()
+        role = _role(franchise_id="fr_o2", installment_number=1)
+        franchises = update_franchise_after_project(
+            {}, role, spotlight=60.0, audience_score=60.0, standing_model=standing,
+            current_year=0, requested_director_npc_id=None,
+        )
+        self.assertTrue(franchises["fr_o2"].owned_by_studio)
+
+    def test_a_self_financed_founding_installment_registers_as_never_studio_owned(self):
+        from types import SimpleNamespace
+        standing = new_standing_model()
+        role_like = SimpleNamespace(franchise_id="fr_o3", genre="drama", studio="mid_major", self_financed=True)
+        franchises = update_franchise_after_project(
+            {}, role_like, spotlight=60.0, audience_score=60.0, standing_model=standing,
+            current_year=0, requested_director_npc_id="n_020",
+        )
+        self.assertFalse(franchises["fr_o3"].owned_by_studio)
+
+    def test_a_later_self_financed_installment_never_retroactively_changes_ownership(self):
+        # update_franchise_after_project only ever DERIVES owned_by_studio at the moment a
+        # franchise is first registered — an existing entry's ownership is decided once, by
+        # Session's own explicit buyout gate, not silently re-read off a later role_like.
+        from types import SimpleNamespace
+        standing = new_standing_model()
+        role1 = _role(franchise_id="fr_o4", installment_number=1)
+        franchises = update_franchise_after_project(
+            {}, role1, spotlight=60.0, audience_score=60.0, standing_model=standing,
+            current_year=0, requested_director_npc_id=None,
+        )
+        self.assertTrue(franchises["fr_o4"].owned_by_studio)
+        role2 = SimpleNamespace(franchise_id="fr_o4", genre="drama", studio="mid_major", self_financed=True)
+        franchises = update_franchise_after_project(
+            franchises, role2, spotlight=65.0, audience_score=65.0, standing_model=standing,
+            current_year=2, requested_director_npc_id="n_021",
+        )
+        self.assertTrue(franchises["fr_o4"].owned_by_studio)
+
     def test_never_exceeds_100(self):
         f = FranchiseEntry(franchise_id="fr_p4", genre="action", studio_id="mid_major",
                             installments_starred=50, prior_audience_score=100.0)
@@ -477,7 +526,7 @@ class TestMerchandisingIntegration(unittest.TestCase):
         for _ in range(max_attempts):
             if session.is_over():
                 return False
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"] and o.get("project_type", "film") == "film"]
             if not available:
                 session.decline_board()
@@ -522,7 +571,7 @@ class TestMerchandisingIntegration(unittest.TestCase):
         for _ in range(30):
             if session.is_over():
                 break
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 session.decline_board()
@@ -557,7 +606,7 @@ class TestSessionFranchiseIntegration(unittest.TestCase):
         for _ in range(15):
             if session.is_over():
                 break
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 session.decline_board()
@@ -589,6 +638,92 @@ class TestSessionFranchiseIntegration(unittest.TestCase):
         listings = session.offer_board()  # must not raise
         self.assertIsNone(session._pending_spinoff_franchise_id)
         self.assertGreater(len(listings), 0)
+
+
+class TestTrailingGross(unittest.TestCase):
+    """design/part-09 §9.5's own v34 note: a franchise's real earning power, tracked the same
+    recency-weighted way simulation._director.DirectorState.trailing_roi/trailing_overage already
+    track a director's own track record — this installment's gross counts for 30% of the new read,
+    not a lifetime average that would keep a cooled-off franchise priced at its best-ever year."""
+
+    def test_defaults_to_zero_no_track_record(self):
+        f = FranchiseEntry(franchise_id="fr_tg1", genre="action", studio_id="mid_major")
+        self.assertEqual(f.trailing_gross, 0.0)
+
+    def test_a_founding_installments_gross_only_partially_carries_through(self):
+        from callback.engine.simulation._franchises import FRANCHISE_TRAILING_GROSS_DECAY
+        standing = new_standing_model()
+        role = _role(franchise_id="fr_tg2", installment_number=1)
+        franchises = update_franchise_after_project(
+            {}, role, spotlight=60.0, audience_score=60.0, standing_model=standing,
+            current_year=0, requested_director_npc_id=None, gross=100.0,
+        )
+        expected = (1.0 - FRANCHISE_TRAILING_GROSS_DECAY) * 100.0  # decays FROM 0.0, same as trailing_overage's own shape
+        self.assertAlmostEqual(franchises["fr_tg2"].trailing_gross, expected, places=6)
+
+    def test_trailing_gross_converges_toward_a_sustained_new_level(self):
+        standing = new_standing_model()
+        franchises = {}
+        for i in range(1, 16):
+            role = _role(franchise_id="fr_tg3", installment_number=i)
+            franchises = update_franchise_after_project(
+                franchises, role, spotlight=60.0, audience_score=60.0, standing_model=standing,
+                current_year=i, requested_director_npc_id=None, gross=200.0,
+            )
+        self.assertAlmostEqual(franchises["fr_tg3"].trailing_gross, 200.0, delta=5.0)
+
+    def test_a_cooled_off_franchise_is_not_still_priced_at_its_peak(self):
+        standing = new_standing_model()
+        franchises = {}
+        for i in range(1, 6):  # a real run of $300M hits
+            role = _role(franchise_id="fr_tg4", installment_number=i)
+            franchises = update_franchise_after_project(
+                franchises, role, spotlight=60.0, audience_score=60.0, standing_model=standing,
+                current_year=i, requested_director_npc_id=None, gross=300.0,
+            )
+        peak = franchises["fr_tg4"].trailing_gross
+        for i in range(6, 10):  # then it cools off hard
+            role = _role(franchise_id="fr_tg4", installment_number=i)
+            franchises = update_franchise_after_project(
+                franchises, role, spotlight=60.0, audience_score=60.0, standing_model=standing,
+                current_year=i, requested_director_npc_id=None, gross=20.0,
+            )
+        self.assertLess(franchises["fr_tg4"].trailing_gross, peak)
+
+
+class TestFranchiseBuyoutCost(unittest.TestCase):
+    """design/part-09 §9.5's own v34 note: the buyout is priced off the franchise's own real
+    earning power (trailing_gross), NOT leverage.indispensability.recast_cost — that formula's
+    ~$55M hard ceiling priced an 18-installment hit the same as a brand-new franchise."""
+
+    def test_no_track_record_costs_nothing(self):
+        from callback.engine.simulation._franchises import franchise_buyout_cost
+        self.assertEqual(franchise_buyout_cost(0.0, protectiveness=50.0), 0.0)
+
+    def test_scales_with_trailing_gross(self):
+        from callback.engine.simulation._franchises import franchise_buyout_cost
+        self.assertLess(
+            franchise_buyout_cost(50.0, protectiveness=50.0),
+            franchise_buyout_cost(500.0, protectiveness=50.0),
+        )
+
+    def test_a_real_hit_can_cost_far_more_than_recast_costs_own_ceiling(self):
+        # The whole point of v34: recast_cost tops out at 0.55*100 = 55.0 no matter what. A real,
+        # sustained hit's buyout should be able to blow straight past that ceiling.
+        from callback.engine.leverage.indispensability import recast_cost
+        from callback.engine.simulation._franchises import franchise_buyout_cost
+        self.assertGreater(franchise_buyout_cost(trailing_gross=200.0, protectiveness=80.0), recast_cost(100.0))
+
+    def test_higher_protectiveness_raises_the_price_at_the_same_earnings(self):
+        from callback.engine.simulation._franchises import franchise_buyout_cost
+        self.assertGreater(
+            franchise_buyout_cost(100.0, protectiveness=90.0),
+            franchise_buyout_cost(100.0, protectiveness=10.0),
+        )
+
+    def test_never_negative_at_degenerate_inputs(self):
+        from callback.engine.simulation._franchises import franchise_buyout_cost
+        self.assertGreaterEqual(franchise_buyout_cost(-50.0, protectiveness=-10.0), 0.0)
 
 
 if __name__ == "__main__":
