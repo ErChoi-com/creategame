@@ -29,7 +29,7 @@ from callback.engine.actor.palette import (
     Palette,
     coherence,
     landmark_roll,
-    outcome_variance_multiplier,
+    relative_outcome_variance_multiplier,
     palette_reception_effect,
 )
 from callback.engine.actor.performance import PerformanceResult, resolve_performance
@@ -444,7 +444,7 @@ def resolve_quality(
     palette_crit_effect += combined_note.critic_delta
 
     # web-design/A-engine-change-specs.md §A.7 (R4) — generate_palette() ran, and every mechanic
-    # built on top of it was dead: coherence(), outcome_variance_multiplier() and landmark_roll()
+    # built on top of it was dead: coherence(), relative_outcome_variance_multiplier() and landmark_roll()
     # were written and tested but never called from anywhere. That left design/part-05 §5.4's
     # central claim unimplemented — that a film which *diverges* from its genre archetype swings
     # wider, and can, if the team is good enough, become something better than a good film.
@@ -453,7 +453,7 @@ def resolve_quality(
     # competence (high team skill), and neither alone. team_skill is the one term the restoration
     # has to decide, since nothing defined it before.
     coherence_value = coherence(palette)
-    variance_multiplier = outcome_variance_multiplier(coherence_value)
+    variance_multiplier = relative_outcome_variance_multiplier(coherence_value)
     team_skill = (
         LANDMARK_TEAM_SKILL["performance"] * shoot.craft_contribution
         + LANDMARK_TEAM_SKILL["director_skill"] * director.skill

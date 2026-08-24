@@ -118,3 +118,42 @@ Three further claims, verified alongside the table above, that don't come from t
 
 ---
 
+
+## Balance verification — v40 (the web-design engine change set)
+
+Recorded per the project's traceability rule: every tuning change either restores something these
+docs already state, or these docs are updated to state the new intent.
+
+`python -m callback.engine.simulation.verify all`, measured immediately before and after the
+E1–E8 / R1–R5 change set (`web-design/A-engine-change-specs.md`):
+
+| §14.1 correlation | before | after | target |
+|---|---|---|---|
+| Performance ↔ Spotlight | 0.64 | **0.74** | 0.70–0.80 |
+| Performance ↔ FilmCritic | 0.53 | 0.54 | 0.40–0.48 |
+| Performance ↔ ROI | 0.19 | 0.19 | 0.20–0.30 |
+| FilmCritic ↔ ROI | 0.17 | 0.18 | 0.20–0.30 |
+| FilmCritic ↔ Audience | 0.43 | 0.41 | 0.40–0.50 |
+| FilmCritic sd / Audience sd | 10.3 / 7.7 | 10.3 / 7.7 | — |
+
+**Four of these five were already outside target before the change set** and remain so; they are
+pre-existing tuning debt, not a regression introduced here, and are left for a dedicated pass.
+
+Two results are load-bearing and should not be allowed to drift:
+
+1. **Performance ↔ Spotlight entered target**, 0.64 → 0.74. This is the `BEYOND` repricing
+   (`actor/positions.py`, 15 §1a): with the position no longer dominated, a shaped performance
+   actually reaches the Spotlight it earns.
+2. **Both reception standard deviations are unchanged**, which is the neutral-case proof for R4.
+   `outcome_variance_multiplier()` is an absolute curve returning ~1.56 at a normally-generated
+   palette's Coherence, so wiring it raw multiplied *every* film's reception noise by half again —
+   a global variance change wearing a divergence mechanic's name, and it flattened three of the
+   correlations above. `relative_outcome_variance_multiplier()` divides through by
+   `COHERENCE_VARIANCE_REFERENCE`, holding the median film exactly where it was and leaving only
+   the intended effect: films near their archetype are more predictable, divergent ones less.
+
+**E5 (takes) balance gate:** mean Performance moved 57.9 → 58.8, **+1.6%**, inside A.5's stated
+~4% tolerance. The gate passes without raising `TAKE_CONDITION_COST`.
+
+**R3 (working costs health)** restores a brake nothing was applying; shorter careers under heavy
+consecutive working are the intended correction, per A.7.

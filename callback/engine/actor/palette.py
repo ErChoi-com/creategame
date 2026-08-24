@@ -131,6 +131,25 @@ def outcome_variance_multiplier(coherence_value: float) -> float:
     return 1.0 + 0.014 * (100.0 - coherence_value)
 
 
+# The Coherence a normally-generated palette actually lands at (generate_palette samples around an
+# archetype; the measured median across genres is ~60). It is the reference point for the function
+# below and nothing else.
+COHERENCE_VARIANCE_REFERENCE = 60.0
+
+
+def relative_outcome_variance_multiplier(coherence_value: float) -> float:
+    """§5.4's "incoherent films swing wider" — measured against a *normal* film, not against zero.
+
+    outcome_variance_multiplier() above is an absolute curve that returns 1.56 at the typical
+    palette's Coherence, so applying it raw multiplies every film's reception noise by half again
+    and flattens the correlations design/part-14 §14.1 tunes for. That is a global variance change
+    wearing a divergence mechanic's name. Dividing through by the reference keeps the median film
+    exactly where it was (web-design/14 Part D rule 2 — neutral case preserved) and leaves only the
+    real effect: a film that hews close to its archetype is more predictable than average, and one
+    that diverges from it is less."""
+    return outcome_variance_multiplier(coherence_value) / outcome_variance_multiplier(COHERENCE_VARIANCE_REFERENCE)
+
+
 def landmark_probability(coherence_value: float, skill: float) -> float:
     """skill stands in for (Craft + DirectorVision) / 2 — the director isn't modeled in this
     pass, so callers pass a single scalar for that average."""
