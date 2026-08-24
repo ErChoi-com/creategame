@@ -24,6 +24,13 @@ from callback.engine.simulation._director import (
 )
 from callback.engine.simulation.session import Session
 
+# web-design/B-engine-module-audit.md §B.2 — _resolve_directed_film now also returns the edit
+# detail (who held final cut, and why). Neutral shape: the studio simply had the cut.
+_NEUTRAL_EDIT_DETAIL = {
+    "had_final_cut": False, "contested": False, "lost_it": True, "reshot": False,
+    "earned_it": False, "overage_stripped_it": False, "took_fee_cut": False,
+}
+
 
 class TestDirectorScriptNoteReleaseAndMarketingPending(unittest.TestCase):
     def test_your_part_is_not_offered_to_a_director(self):
@@ -109,7 +116,7 @@ class TestDirectorPrestigeUsesAudienceScoreNotDoubledCritic(unittest.TestCase):
             gross=60.0, roi=1.5,
         )
         prestige_before = state.standing["prestige"]
-        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(fake_reception, "wide", False, 30.0, 0.0, None)):
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(fake_reception, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
             new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
 
         self.assertTrue(resolved)

@@ -139,6 +139,7 @@ EVENT_PROBABILITY_HI = 0.18
 # mirrored here rather than imported (session.py's own QUARTERS_PER_YEAR — this module doesn't
 # depend upward on simulation.session).
 SHOOT_QUARTERS_PER_YEAR = 4
+from callback.engine.director.composer import Composer, resolve_score_effect
 from callback.engine.director.edit import has_final_cut, resolve_edit
 from callback.engine.director.skill import director_skill, ENGAGEMENT_PASSION_PROJECT
 from callback.engine.genre.franchise import sequel_bonus, spacing_modifier
@@ -418,6 +419,14 @@ class ProjectSlot:
     pending_casting_choice: str = director_casting.YOUR_ROSTER
     pending_shoot_style: str = director_shoot_style.LEAN_AND_FAST
     took_fee_cut_for_cut: bool = False
+    # web-design/B-engine-module-audit.md §B.1 / §A.7 (R2) — director/composer.py is fully built
+    # (score genre, composer scene/style, Fit, scene-tier salary, needle-drop tokens) and had no
+    # caller anywhere: the score was dead to every player. These two fields are where a hire
+    # lands, so _resolve_directed_film can fold its real (audience, critic) delta into the same
+    # stack every other bonus already uses. Both None keeps a project scoreless, exactly as before.
+    pending_score_genre: str | None = None
+    pending_composer: Composer | None = None
+    needle_drops_used: int = 0
     # §7.8 v34 — the director's own three-vector Signature, chosen per project the same way
     # pending_casting_choice/pending_shoot_style already are. Defaults are set at start_development
     # time to the director's own CURRENT top affinity in each vector (see start_development's own
@@ -1017,6 +1026,14 @@ def _resolve_directed_film(
     # early — OVERRUN_BUDGET_COEF only ever applies to the positive side of overage.
     effective_budget = project.budget_ask * (1.0 + OVERRUN_BUDGET_COEF * max(0.0, overage))
 
+    # §B.1 — the hired composer's whole mechanical contribution, folded in exactly like every
+    # other bonus on this stack. No hire (or a hire with no score genre chosen) is a clean zero.
+    if slot.pending_composer is not None and slot.pending_score_genre is not None:
+        score_audience_delta, score_critic_delta = resolve_score_effect(
+            slot.pending_composer, slot.pending_score_genre)
+    else:
+        score_audience_delta, score_critic_delta = 0.0, 0.0
+
     reception = resolve_reception(
         script_quality=slot.true_script_quality,
         director_skill=skill,
@@ -1031,9 +1048,10 @@ def _resolve_directed_film(
         rng=rng,
         is_hybrid=is_hybrid,
         palette_audience_effect=(
-            slot.pending_script_note.audience_delta + project.locked_franchise_audience_bonus - audience_cadence_penalty
+            slot.pending_script_note.audience_delta + project.locked_franchise_audience_bonus
+            - audience_cadence_penalty + score_audience_delta
         ),
-        palette_critic_effect=slot.pending_script_note.critic_delta,
+        palette_critic_effect=slot.pending_script_note.critic_delta + score_critic_delta,
         marketing_share=marketing_share,
         rights_share=rights_share,
         opening_marketing_coef=OPENING_MARKETING_COEF,
@@ -1067,7 +1085,20 @@ def _resolve_directed_film(
         marketing_share=marketing_share, rights_share=rights_share,
         streaming_multiplier=streaming_multiplier,
     )
-    return resolved, actual_strategy, push_honored, effective_budget, overage, financing_studio_id
+    # §B.2 — has_cut/contested/reshot/overage_stripped_cut were all computed here and then thrown
+    # away, so "who held the scissors on your film" was a real, resolved fact no player ever saw.
+    # Carried out as plain data (never the EditOutcome dataclass — Session's boundary rule) so
+    # Session.edit_outcome_detail() can report it, attributed.
+    edit_detail = {
+        "had_final_cut": has_cut,
+        "contested": contested,
+        "lost_it": not has_cut and not contested,
+        "reshot": edit_outcome.reshot,
+        "earned_it": would_have_earned_cut,
+        "overage_stripped_it": overage_stripped_cut,
+        "took_fee_cut": slot.took_fee_cut_for_cut,
+    }
+    return resolved, actual_strategy, push_honored, effective_budget, overage, financing_studio_id, edit_detail
 
 
 def apply_dev_action_and_advance(
@@ -1504,7 +1535,7 @@ def _finish_directed_film(
     audience_cadence_penalty = director_release_cadence_audience_penalty(incoming_streak)
     overage_cadence_bump = director_release_cadence_overage_bump(incoming_streak)
     is_hybrid = slot.secondary_genre is not None
-    reception, actual_strategy, push_honored, effective_budget, schedule_overage, financing_studio_id = (
+    reception, actual_strategy, push_honored, effective_budget, schedule_overage, financing_studio_id, edit_detail = (
         _resolve_directed_film(
             state, slot, project, genre, genre_demand, rng,
             staleness_penalty=cadence_penalty, is_hybrid=is_hybrid,
@@ -1659,6 +1690,12 @@ def _finish_directed_film(
         "vanity_penalty_applied": vanity_penalty_applied,
         "casting_choice": slot.pending_casting_choice,
         "shoot_style": slot.pending_shoot_style,
+        # §B.2 / §B.1 — who held the scissors, and what the film sounded like. Both were resolved
+        # facts about a finished film that no player was ever shown.
+        "edit": edit_detail,
+        "score_genre": slot.pending_score_genre,
+        "composer_name": slot.pending_composer.name if slot.pending_composer is not None else None,
+        "needle_drops_used": slot.needle_drops_used,
         # §7.8 v34 — Signature/Legibility.
         "visual_style": slot.pending_visual_style,
         "tonal_register": slot.pending_tonal_register,

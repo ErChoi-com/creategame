@@ -12,16 +12,43 @@ POSITIONS = (WITH, BENEATH, BEYOND, AGAINST)
 # kept here because it's the canonical mapping and this is where a UI layer should read it from.
 PLAYER_LABELS = {WITH: "Match it", BENEATH: "Hold back", BEYOND: "Go big", AGAINST: "Play against it"}
 
-POSITION_COST = {WITH: 0, BENEATH: 1, BEYOND: 2, AGAINST: 3}
+# web-design/15-the-shoot.md §1a — BEYOND was priced at 2 while paying less than BENEATH at 1 on
+# every dial, and on Size it was strictly worse than the free WITH. Two dominations, so a player
+# reading the table correctly never picked it: the "go big" position was decoration. Repriced to 1
+# alongside the READ_TABLE corrections below, which is what gives it an identity (the cheap risk)
+# distinct from AGAINST (the expensive one).
+POSITION_COST = {WITH: 0, BENEATH: 1, BEYOND: 1, AGAINST: 3}
+
+# §A.4 (E4) — where each position sits relative to the note, so cost can be *distance travelled*
+# rather than an absolute lookup. AGAINST is off-axis: it is the furthest move from anywhere.
+POSITION_AXIS = {WITH: 0, BENEATH: -1, BEYOND: 1, AGAINST: 2}
+
+
+def position_distance_cost(note_position: str, chosen: str) -> int:
+    """§A.4 (E4) — the contrast budget now prices *deviation from the director's note*, not
+    deviation from a fixed neutral. Following the note is free whatever the note asks for; the
+    expensive thing is disagreeing with it, which is the decision the shoot is actually about.
+
+    Neutral: when every note is WITH, this returns exactly POSITION_COST above, so a caller with
+    no note to hand is unchanged."""
+    if chosen == note_position:
+        return 0
+    if AGAINST in (note_position, chosen):
+        return POSITION_COST[AGAINST]
+    return abs(POSITION_AXIS[chosen] - POSITION_AXIS[note_position])
 
 DIALS = ("energy", "volume", "warmth", "speed")
 # §5.5 — internal dial name -> player-facing label (Energy and Warmth are shown unchanged).
 DIAL_LABELS = {"energy": "Energy", "volume": "Size", "warmth": "Warmth", "speed": "Tempo"}
 
 # (whatItDoesForYou, whatItDoesForTheFilm) per dial per position — §5.5's READ table.
+# 15 §1a — the two BEYOND film-values marked below were the other half of the domination: at
+# -0.5 on Energy and -1.5 on Size, going big cost the film more than it ever returned to you.
+# Raised to 0.0 / -0.5 so BEYOND is a genuine trade (good for you, mildly costly to the film)
+# rather than a strictly worse BENEATH.
 READ_TABLE: dict[str, dict[str, tuple[float, float]]] = {
-    "energy": {WITH: (0.5, 1.5), BENEATH: (2.5, 1.0), BEYOND: (1.0, -0.5), AGAINST: (4.5, 0.5)},
-    "volume": {WITH: (0.5, 1.5), BENEATH: (3.0, 1.5), BEYOND: (0.5, -1.5), AGAINST: (3.5, 0.0)},
+    "energy": {WITH: (0.5, 1.5), BENEATH: (2.5, 1.0), BEYOND: (1.0, 0.0), AGAINST: (4.5, 0.5)},
+    "volume": {WITH: (0.5, 1.5), BENEATH: (3.0, 1.5), BEYOND: (0.5, -0.5), AGAINST: (3.5, 0.0)},
     "warmth": {WITH: (0.5, 1.5), BENEATH: (1.5, 0.5), BEYOND: (2.0, 0.5), AGAINST: (4.0, -0.5)},
     "speed": {WITH: (0.5, 1.5), BENEATH: (2.0, 1.0), BEYOND: (2.5, 0.0), AGAINST: (3.0, 0.5)},
 }
@@ -69,10 +96,20 @@ class SceneRead:
     overspend: float
 
 
-def resolve_scene_positions(choices: dict[str, str], genre: str, budget: float) -> SceneRead:
+def resolve_scene_positions(
+    choices: dict[str, str], genre: str, budget: float, note: dict[str, str] | None = None,
+) -> SceneRead:
     """choices maps each of DIALS to one of POSITIONS. Returns the combined read plus any
-    overspend against `budget` (already computed via contrast_budget())."""
-    total_cost = sum(POSITION_COST[choices[d]] for d in DIALS)
+    overspend against `budget` (already computed via contrast_budget()).
+
+    note (§A.4, E4) is the director's note for this scene — the same dial->position mapping.
+    Given, cost is each dial's distance from what the note asked for; omitted, every dial prices
+    from WITH, which position_distance_cost() reproduces exactly as POSITION_COST. So a caller
+    with no note is unchanged, and a caller whose director asked for WITH everywhere gets the
+    same numbers either way."""
+    total_cost = sum(
+        position_distance_cost((note or {}).get(d, WITH), choices[d]) for d in DIALS
+    )
     overspend = max(0.0, total_cost - budget)
 
     for_you = 0.0

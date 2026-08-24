@@ -24,7 +24,14 @@ from callback.engine.actor.offers import (
     type_break_difficulty_tax,
     utility,
 )
-from callback.engine.actor.palette import CANONICAL_ARCHETYPES, Palette, palette_reception_effect
+from callback.engine.actor.palette import (
+    CANONICAL_ARCHETYPES,
+    Palette,
+    coherence,
+    landmark_roll,
+    outcome_variance_multiplier,
+    palette_reception_effect,
+)
 from callback.engine.actor.performance import PerformanceResult, resolve_performance
 from callback.engine.actor.persona import Persona
 from callback.engine.actor.rating import (
@@ -89,6 +96,13 @@ from callback.engine.core.util import clamp
 SceneChoice = dict[str, str]  # one of DIALS -> one of POSITIONS, per scene
 
 BILLING_WEIGHT = {"lead": 1.0, "supporting": 0.55, "bit": 0.2, "extra": 0.0}
+
+# web-design/A-engine-change-specs.md §A.7 (R4) — palette.landmark_probability() has always taken a
+# single `skill` scalar standing in for the whole team, and nothing ever defined what that scalar
+# was, which is part of why the landmark chain was never called. This is that definition: the
+# performance on screen and the director behind it weigh equally, and the script — real, but the
+# thing a landmark most often transcends — weighs half as much as either.
+LANDMARK_TEAM_SKILL = {"performance": 0.40, "director_skill": 0.40, "script": 0.20}
 
 
 @dataclass(frozen=True)
@@ -159,6 +173,8 @@ class ProjectResult:
     # office bonus only pays above this, scaled to the real profit past it, not raw gross
     transformation: bool = False  # design/part-04 §4.2 — a successful, deliberate type-break;
     # feeds simulation.session.Session.run_awards_campaign's own award-narrative bonus.
+    is_landmark: bool = False  # design/part-05 §5.4 / §A.7 (R4) — the film diverged from its
+    # genre archetype and the team was good enough to land it. Rare, and named rather than scored.
     festival_sale_pending: bool = False  # design/part-03 §3.4 v35 — sold to an outside festival
     # buyer, but not yet released: roi/gross/opening/legs above are the TRUE, quality-locked
     # projection (shown to the player now, since quality itself is already fixed), but
@@ -427,6 +443,24 @@ def resolve_quality(
     palette_aud_effect += combined_note.audience_delta
     palette_crit_effect += combined_note.critic_delta
 
+    # web-design/A-engine-change-specs.md §A.7 (R4) — generate_palette() ran, and every mechanic
+    # built on top of it was dead: coherence(), outcome_variance_multiplier() and landmark_roll()
+    # were written and tested but never called from anywhere. That left design/part-05 §5.4's
+    # central claim unimplemented — that a film which *diverges* from its genre archetype swings
+    # wider, and can, if the team is good enough, become something better than a good film.
+    #
+    # landmark_probability() already encodes the rule that matters: ambition (low coherence) plus
+    # competence (high team skill), and neither alone. team_skill is the one term the restoration
+    # has to decide, since nothing defined it before.
+    coherence_value = coherence(palette)
+    variance_multiplier = outcome_variance_multiplier(coherence_value)
+    team_skill = (
+        LANDMARK_TEAM_SKILL["performance"] * shoot.craft_contribution
+        + LANDMARK_TEAM_SKILL["director_skill"] * director.skill
+        + LANDMARK_TEAM_SKILL["script"] * script_quality
+    )
+    is_landmark = landmark_roll(coherence_value, team_skill, rng)
+
     studio = STUDIOS[role.studio]
     rating_outcome = resolve_rating(
         palette, role, studio, studio_trust, actor_importance, requested_rating_stance, rng,
@@ -459,8 +493,9 @@ def resolve_quality(
         opening_marketing_coef=OPENING_MARKETING_COEF,
         is_animation=role.is_animation,
         is_hybrid=is_hybrid,
+        outcome_variance_multiplier=variance_multiplier,
     )
-    return reception, studio, marketing_decision, cast_star_power, rating_outcome
+    return reception, studio, marketing_decision, cast_star_power, rating_outcome, is_landmark
 
 
 def resolve_release_schedule(
@@ -643,6 +678,8 @@ def simulate_project(
     requested_marketing_push: bool = False,
     requested_rating_stance: str = RATING_RELEASE_AS_SHOT,
     actor_importance: float | None = None,
+    score_genre: str | None = None,
+    composer: Composer | None = None,
 ) -> tuple[ActorState, ProjectResult]:
     """script_note: design/part-05 §5.15's script-notes push (core/script_notes.py), only
     meaningful if the player holds script approval — the caller enforces that gate. Combined inside
@@ -651,6 +688,10 @@ def simulate_project(
     the director is this film's primary creative authority, not the actor.
     orientation_effect: positions.generosity()/upstaging(), the player's declared stance toward
     their scene partner this project.
+    score_genre/composer: web-design/A-engine-change-specs.md §A.7 (R2) — director/composer.py was
+    fully implemented and wired into resolve_quality's signature, and no caller anywhere passed
+    composer=, so the score was dead to every player. Threading it through here is what makes
+    Session.hire_composer() reach the film. Both None (every pre-R2 caller) is unchanged.
     director_override: (director_skill, director_command, director_prestige) — a specific,
     requested director (e.g. a tracked Rolodex NPC) standing in for the usual random NPC sample.
     franchise_audience_bonus: §9.5's sequel-value curve (simulation._franchises.franchise_audience_
@@ -680,10 +721,11 @@ def simulate_project(
     director = resolve_director(director_override, rng)
     shoot = resolve_shoot(state, role, prep_choice, scene_choices, director, rng, script_note, orientation_effect)
     importance = actor_importance if actor_importance is not None else standing_score(state.standing)
-    reception, studio, marketing_decision, cast_star_power, rating_outcome = resolve_quality(
+    reception, studio, marketing_decision, cast_star_power, rating_outcome, is_landmark = resolve_quality(
         state, role, shoot, director, palette, rng, genre_demand_override, franchise_audience_bonus, script_note,
         studio_trust=studio_trust, requested_marketing_push=requested_marketing_push,
         requested_rating_stance=requested_rating_stance, actor_importance=importance,
+        score_genre=score_genre, composer=composer,
     )
     festival_sale_buyer_studio_id = None
     if release_strategy is not None:
@@ -737,6 +779,7 @@ def simulate_project(
         rating_studio_pressure=rating_outcome.studio_pressure,
         break_even=reception.break_even,
         transformation=update.transformation,
+        is_landmark=is_landmark,
         festival_sale_pending=festival_sale_buyer_studio_id is not None,
         festival_sale_buyer_studio_id=festival_sale_buyer_studio_id,
         shoot=shoot if festival_sale_buyer_studio_id is not None else None,

@@ -1118,6 +1118,59 @@ class TestRolodexAndLeverageReachable(unittest.TestCase):
         session.disappear()
         self.assertEqual(session.actor_quarters_remaining_this_year(), 0)
 
+    def test_scarcity_return_bonus_is_applied_then_spent(self):
+        # leverage.catalogue.scarcity_return_bonus was computed by nobody — disappear() banked a
+        # real Scarcity number but nothing ever turned it into the offer-quality/fee bump on
+        # return. offer_board() now applies it the moment the next board is generated, and spends
+        # it: scarcity resets to 0 so a second board in a row doesn't double-dip the same bonus.
+        session = Session(seed=43)
+        session.start("conservatory", "work")
+        session.offer_board()
+        session.disappear()
+        self.assertGreater(session.leverage_status()["scarcity"], 0)
+        session.offer_board()
+        self.assertNotEqual(session._scarcity_bonus, (0.0, 1.0))
+        self.assertEqual(session.leverage_status()["scarcity"], 0.0)
+        session.offer_board()
+        self.assertEqual(session._scarcity_bonus, (0.0, 1.0))
+
+    def test_theatre_season_costs_two_quarters_and_grants_prestige_and_craft(self):
+        session = Session(seed=44)
+        session.start("conservatory", "work")
+        self.assertTrue(session.theatre_season_available())
+        prestige_before = session.state.actor.standing["prestige"]
+        craft_before = session.state.actor.attrs.craft
+        message = session.theatre_season()
+        self.assertIsInstance(message, str)
+        self.assertEqual(session.actor_quarters_remaining_this_year(), 2)
+        self.assertGreater(session.state.actor.standing["prestige"], prestige_before)
+        self.assertGreater(session.state.actor.attrs.craft, craft_before)
+
+    def test_theatre_season_refuses_without_two_clear_quarters(self):
+        session = Session(seed=45)
+        session.start("conservatory", "work")
+        session.theatre_season()
+        session.theatre_season()  # spends the year's last two quarters
+        self.assertFalse(session.theatre_season_available())
+        refused = session.theatre_season()
+        self.assertIn("Not enough", refused)
+
+    def test_blacklist_and_recommend_are_reachable_and_feed_leverage_state(self):
+        # The read side (decline_and_resolve honoring blacklisted/recommended on recast) was
+        # already wired; blacklist()/recommend() themselves were never callable by a player.
+        session = Session(seed=46)
+        session.start("conservatory", "work")
+        npc_id = session.rolodex_summary()[0]["id"]
+        self.assertNotIn(npc_id, session.state.leverage.blacklisted)
+        message = session.blacklist(npc_id)
+        self.assertIsInstance(message, str)
+        self.assertIn(npc_id, session.state.leverage.blacklisted)
+
+        other_id = session.rolodex_summary()[-1]["id"]
+        self.assertNotIn(other_id, session.state.leverage.recommended)
+        session.recommend(other_id)
+        self.assertIn(other_id, session.state.leverage.recommended)
+
 
 class TestAwardsReachable(unittest.TestCase):
     def test_no_campaign_available_before_any_project(self):

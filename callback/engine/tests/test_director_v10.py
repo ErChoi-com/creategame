@@ -70,6 +70,15 @@ from callback.engine.simulation._director import (
 )
 from callback.engine.simulation.session import Session
 
+# web-design/B-engine-module-audit.md §B.2 — _resolve_directed_film now also returns the edit
+# detail (who held final cut, and why), which these mocks stand in for. Neutral shape: the
+# studio simply had the cut, uncontested, which is what every one of these flop fixtures
+# implicitly assumed before the detail was surfaced at all.
+_NEUTRAL_EDIT_DETAIL = {
+    "had_final_cut": False, "contested": False, "lost_it": True, "reshot": False,
+    "earned_it": False, "overage_stripped_it": False, "took_fee_cut": False,
+}
+
 
 def greenlight_and_finish(state, project_index, action, genre_demand, rng, **kwargs):
     """v12 — greenlighting a project only starts its shoot now (development.
@@ -1538,7 +1547,7 @@ class TestPlayingBothSelfCast(unittest.TestCase):
         )
         prestige_before = state.standing["prestige"]
         notoriety_before = state.standing["notoriety"]
-        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None)):
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
             new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
         info = resolved[0]
         self.assertTrue(info["vanity_penalty_applied"])
@@ -1562,7 +1571,7 @@ class TestPlayingBothSelfCast(unittest.TestCase):
                 budget=30.0, marketing=15.0, break_even=45.0, opening=8.0, zeitgeist=30.0, legs=1.0,
                 gross=20.0, roi=0.3,
             )
-            with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None)):
+            with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
                 _, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
             self.assertFalse(resolved[0]["vanity_penalty_applied"], f"{choice} should never trigger the lead-only vanity penalty")
 
@@ -1579,7 +1588,7 @@ class TestPlayingBothSelfCast(unittest.TestCase):
             budget=30.0, marketing=15.0, break_even=45.0, opening=8.0, zeitgeist=30.0, legs=1.0,
             gross=20.0, roi=0.3,
         )
-        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None)):
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
             _, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
         self.assertFalse(resolved[0]["vanity_penalty_applied"])
         self.assertEqual(resolved[0]["film_critic_score"], flop.film_critic_score)
@@ -1879,7 +1888,7 @@ class TestDirectorSignatureIntegration(unittest.TestCase):
             budget=30.0, marketing=15.0, break_even=45.0, opening=20.0, zeitgeist=50.0, legs=2.0,
             gross=90.0, roi=2.0,
         )
-        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop_or_hit, "wide", False, 30.0, 0.0, None)):
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop_or_hit, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
             new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
         info = resolved[0]
         self.assertTrue(info["reinvention"])

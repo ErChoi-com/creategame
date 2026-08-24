@@ -687,18 +687,22 @@ function renderOfferBoard() {
 }
 
 async function agentFindsRole() {
-  // The "I can't find one myself" fallback: hand the whole board to the agent rather than
-  // picking one card at a time — session.audition(..., "agent") on every open audition in order
-  // until one lands (or the board's exhausted), the same leaning-on-the-agent trade a single
-  // "agent" approach already is, just run across everything at once instead of one listing.
-  mount(el("div", { class: "screen pitch-screen" }, el("div", {}, el("div", { class: "spinner-line" }, "Your agent is making calls…"))));
+  // The "I can't find one myself" fallback: your agent makes ONE call on your behalf — the same
+  // "agent" approach a player picking one listing themselves already has. This used to work the
+  // WHOLE board in sequence until something landed, silently burning every other open audition
+  // (attempted-and-failed) even on a successful outcome — a real design bug: asking your agent to
+  // find you one role shouldn't cost you your own shot at every other listing on the board.
+  // Always the median-fee option, regardless of agent tier — the safe, ordinary role your guy
+  // could realistically land, not the flashiest deal on the board and not a gamble either way.
   const candidates = _board.filter((o) => o.can_audition);
-  for (const o of candidates) {
-    const landed = await api("audition", [o.index, "agent"]);
-    o.can_audition = false;
-    o.available = landed;
-    if (landed) return screenAuditionResult(o, true);
-  }
+  if (!candidates.length) return renderOfferBoard();
+  const sorted = [...candidates].sort((a, b) => a.fee_millions - b.fee_millions);
+  const pick = sorted[Math.floor((sorted.length - 1) / 2)];
+  mount(el("div", { class: "screen pitch-screen" }, el("div", {}, el("div", { class: "spinner-line" }, "Your agent is making a call…"))));
+  const landed = await api("audition", [pick.index, "agent"]);
+  pick.can_audition = false;
+  pick.available = landed;
+  if (landed) return screenAuditionResult(pick, true);
   mount(
     el(
       "div",
@@ -707,7 +711,7 @@ async function agentFindsRole() {
         "div",
         { style: "max-width:400px;" },
         el("h1", {}, "Nothing came of it."),
-        el("p", {}, "Your agent worked the whole board — nobody bit this time."),
+        el("p", {}, `${pick.studio_name} passed. Still time to try the rest of the board yourself.`),
         el("div", { class: "btn-row", style: "justify-content:center;" }, btn("Continue", { primary: true, onClick: renderOfferBoard }))
       )
     )
@@ -1842,8 +1846,10 @@ function screenDirectorBackendDeal(index, bonusType, bonusAvailable) {
           { class: "btn-row", style: "justify-content:center;" },
           bonusAvailable ? btn("Push for a box-office bonus", { primary: true, onClick: async () => {
             const result = await api("push_director_deal_for_backend", [index, bonusType]);
+            // fee_share_pct/bonus_share_pct are the real negotiated numbers — the CLI's own print
+            // already shows both; this screen used to drop them for a vague "it's on the table."
             const lines = result.granted
-              ? [`Your fee drops to the studio floor, but a real ${bonusType === "first_dollar_gross" ? "first-dollar gross" : "net points"} bonus is on the table.`]
+              ? [`Fee down to ${result.fee_share_pct}% of budget, ${bonusType === "first_dollar_gross" ? "first-dollar gross" : "net points"} at ${result.bonus_share_pct}%.`]
               : ["They won't budge on this one."];
             screenReveal(result.granted ? "Deal struck." : "No deal.", () => screenDevAction(index), { lines });
           } }) : null,
@@ -2183,6 +2189,18 @@ async function screenRolodexAction(n) {
         btn("Vouch for them", { onClick: () => screenRolodexInteract(n, "vouch") }),
         btn("Read their agenda", { onClick: () => screenRolodexInteract(n, "read_agenda") }),
       ),
+      // leverage/catalogue.py's Blacklist/Recommend (§6.6) — the read side (decline_and_resolve's
+      // recast) already honored these; there was just never a button anywhere to set them.
+      el("div", { class: "btn-row" },
+        btn("Recommend them", { onClick: async () => {
+          const message = await api("recommend", [n.id]);
+          screenReveal(message, screenRolodex);
+        } }),
+        btn("Blacklist them", { onClick: async () => {
+          const message = await api("blacklist", [n.id]);
+          screenReveal(message, screenRolodex);
+        } }),
+      ),
       el("div", { class: "btn-row" }, btn("Back", { ghost: true, onClick: screenRolodex }))
     )
   );
@@ -2197,6 +2215,7 @@ async function screenLeverage() {
   const status = await api("leverage_status");
   const apps = await api("application_status");
   const quartersLeft = await api("actor_quarters_remaining_this_year");
+  const theatreOk = await api("theatre_season_available");
   const money = await api("money_status");
   mount(
     el(
@@ -2212,6 +2231,10 @@ async function screenLeverage() {
       el("div", { class: "btn-row" },
         status.next_tier ? btn(`Try to sign with a ${status.next_tier} agency`, { primary: true, onClick: async () => {
           const message = await api("try_advance_agent_tier");
+          screenReveal(message, screenLeverage);
+        } }) : null,
+        theatreOk ? btn("A season of theatre (2 blocks, Prestige/Craft up)", { onClick: async () => {
+          const message = await api("theatre_season");
           screenReveal(message, screenLeverage);
         } }) : null,
         quartersLeft > 0 ? btn("Go quiet this year (bank Scarcity)", { onClick: async () => {

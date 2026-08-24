@@ -148,6 +148,7 @@ def resolve_reception(
     is_hybrid: bool = False,
     legibility_critic_bonus: float = 0.0,
     critic_noise_multiplier: float = 1.0,
+    outcome_variance_multiplier: float = 1.0,
 ) -> ReceptionResult:
     """marketing_share/rights_share: a producing studio's own money terms (actor/studios.py),
     overriding this module's flat BREAK_EVEN_MARKETING_SHARE/RIGHTS_SHARE defaults when given.
@@ -211,7 +212,7 @@ def resolve_reception(
         + palette_critic_effect
         + (hybrid_critic_bonus(project_quality) if is_hybrid else 0.0)
         + legibility_critic_bonus
-        + rng.gauss(0.0, CRITIC_NOISE_SD * critic_noise_multiplier),
+        + rng.gauss(0.0, CRITIC_NOISE_SD * critic_noise_multiplier * outcome_variance_multiplier),
         0.0, 100.0,
     )
 
@@ -222,7 +223,7 @@ def resolve_reception(
         + 0.11 * cast_star_power
         + 0.06 * (100.0 - project_quality)
         + palette_audience_effect
-        + rng.gauss(0.0, 4.5),
+        + rng.gauss(0.0, 4.5 * outcome_variance_multiplier),
         0.0, 100.0,
     )
 

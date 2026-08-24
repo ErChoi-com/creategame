@@ -120,8 +120,23 @@ STUDIO_INFLUENCE_TRUST_SWING = 0.20  # trust can only scale the importance term 
 STUDIO_INFLUENCE_FLOOR = 0.02  # even a burned, nobody actor sometimes gets their way
 STUDIO_INFLUENCE_CEILING = 0.92  # even the biggest, most trusted star doesn't get an automatic yes
 
+# web-design/A-engine-change-specs.md §A.1 (E1) — fame and a working relationship were the only two
+# things a studio weighed, which made every "they decide, you lobby" screen resolve on a curve that
+# ignored the two facts a real studio actually leads with: did your last pictures make money, and
+# are you currently carrying something they own. Both terms are centred on 1.0 so a neutral actor
+# (trailing ROI at break-even, no franchise of theirs) reproduces the pre-change value exactly.
+INFLUENCE_TRACK_RECORD_SWING = 0.25  # +/-25% from recent ROI
+INFLUENCE_TRACK_RECORD_CENTRE = 1.0  # ROI 1.0 == break-even == neutral
+INFLUENCE_TRACK_RECORD_CLAMP = (-1.0, 1.5)  # a hit helps more than a flop hurts, but both are bounded
+INFLUENCE_FRANCHISE_LEVERAGE = 0.20  # you carry a property they own — they need this conversation to go well
 
-def actor_influence_on_studio_decision(trust: float, actor_importance: float) -> float:
+
+def actor_influence_on_studio_decision(
+    trust: float,
+    actor_importance: float,
+    trailing_roi: float = INFLUENCE_TRACK_RECORD_CENTRE,
+    carries_their_franchise: bool = False,
+) -> float:
     """The shared "how much does the studio actually listen to you" curve — used for both the
     release-strategy request and the marketing-push request below, since it's the same underlying
     social dynamic (how much say a working relationship buys you) either time. actor_importance is
@@ -129,10 +144,18 @@ def actor_influence_on_studio_decision(trust: float, actor_importance: float) ->
     nobody at any trust level — a total-nobody's importance term is 0, so trust can't move them off
     the floor at all); trust only modulates an already-famous actor's own leverage up or down by a
     bounded +/-20%. The power-4 curve means real influence takes real, top-tier fame — an actor
-    who's merely above average still gets mostly overruled."""
+    who's merely above average still gets mostly overruled.
+
+    trailing_roi/carries_their_franchise (§A.1, E1) are the two commercial facts fame alone can't
+    carry: a studio listens to someone who has recently made them money, and to someone they
+    currently need. Both default to the neutral value, so every call site that predates E1 — and a
+    genuinely neutral actor at either — gets the same number this returned before."""
     importance_term = STUDIO_INFLUENCE_IMPORTANCE_COEF * (max(actor_importance, 0.0) / 100.0) ** STUDIO_INFLUENCE_IMPORTANCE_POWER
     trust_multiplier = 1.0 + STUDIO_INFLUENCE_TRUST_SWING * (trust - 50.0) / 50.0
-    influence = STUDIO_INFLUENCE_BASE + importance_term * trust_multiplier
+    track_term = 1.0 + INFLUENCE_TRACK_RECORD_SWING * clamp(
+        trailing_roi - INFLUENCE_TRACK_RECORD_CENTRE, *INFLUENCE_TRACK_RECORD_CLAMP)
+    franchise_term = 1.0 + (INFLUENCE_FRANCHISE_LEVERAGE if carries_their_franchise else 0.0)
+    influence = STUDIO_INFLUENCE_BASE + importance_term * trust_multiplier * track_term * franchise_term
     return clamp(influence, STUDIO_INFLUENCE_FLOOR, STUDIO_INFLUENCE_CEILING)
 
 
@@ -250,6 +273,11 @@ def decide_marketing_spend(
 RATING_TENTPOLE_BUDGET_THRESHOLD = 100.0  # $M — same tier break _tentpole_marketing_share uses
 RATING_FRANCHISE_CEILING_TIGHTEN = 1  # steps down RATING_BAND_ORDER
 
+# §A.2 (E2) — asking a studio to trim a film it is already comfortable with is a harder sell than
+# asking it for anything it was half-minded to do anyway. A discount on the usual influence curve,
+# not a separate formula: same relationship, same fame, worse pitch.
+UNREQUESTED_CUT_PENALTY = 0.5
+
 
 def effective_rating_ceiling(studio: Studio, film_budget_millions: float, is_franchise_or_adaptation: bool) -> str:
     idx = RATING_BAND_ORDER.index(studio.rating_ceiling)
@@ -278,6 +306,7 @@ def decide_rating_cut(
     importance: float,
     rng: random.Random,
     influence_fn=actor_influence_on_studio_decision,
+    has_final_cut: bool = False,
 ) -> RatingCutDecision:
     """The studio's real pressure on a borderline film's rating — the mirror image of
     decide_release_strategy(): there, the actor/director requests and the studio grants with
@@ -294,7 +323,19 @@ def decide_rating_cut(
     ceiling = effective_rating_ceiling(studio, film_budget_millions, is_franchise_or_adaptation)
     wants_cut = RATING_BAND_ORDER.index(ceiling) < RATING_BAND_ORDER.index(rating_band(score))
     if not wants_cut:
-        return RatingCutDecision(requested_stance, studio_wanted_cut=False, forced=False, requested_stance=requested_stance)
+        # web-design/A-engine-change-specs.md §A.2 (E2) — this branch used to honour any requested
+        # stance outright, which let an actor unilaterally order a trim on a film the financing
+        # studio was already happy with. Cutting a picture is the studio's call (or the holder of
+        # final cut's); an actor with neither only ever gets to *ask*. Agreeing with a studio that
+        # already agrees is free; asking for a cut nobody wants is a real ask, resolved on the same
+        # influence curve as every other studio negotiation in this engine.
+        if requested_stance == RATING_RELEASE_AS_SHOT:
+            return RatingCutDecision(requested_stance, studio_wanted_cut=False, forced=False, requested_stance=requested_stance)
+        if has_final_cut:
+            return RatingCutDecision(RATING_CUT, studio_wanted_cut=False, forced=False, requested_stance=requested_stance)
+        if rng.random() < influence_fn(trust, importance) * UNREQUESTED_CUT_PENALTY:
+            return RatingCutDecision(RATING_CUT, studio_wanted_cut=False, forced=False, requested_stance=requested_stance)
+        return RatingCutDecision(RATING_RELEASE_AS_SHOT, studio_wanted_cut=False, forced=True, requested_stance=requested_stance)
 
     influence = influence_fn(trust, importance)
     creative_side_holds = rng.random() < influence
@@ -303,16 +344,33 @@ def decide_rating_cut(
     return RatingCutDecision(RATING_CUT, studio_wanted_cut=True, forced=True, requested_stance=requested_stance)
 
 
-def pick_studio(budget_millions: float, rng: random.Random) -> Studio:
+def pick_studio(
+    budget_millions: float,
+    rng: random.Random,
+    studio_weight_fn=None,
+) -> Studio:
     """A film's budget determines who could plausibly be financing it — a $4M film never lands
-    at the blockbuster machine, a $200M one never lands at the indie house. Picks uniformly among
-    whichever studios' budget_range actually contains this film (ranges overlap in the middle on
-    purpose, so a $30M film could be a mid-major or a prestige play), falling back to mid_major
-    for anything outside every range."""
+    at the blockbuster machine, a $200M one never lands at the indie house. Picks among whichever
+    studios' budget_range actually contains this film (ranges overlap in the middle on purpose, so
+    a $30M film could be a mid-major or a prestige play), falling back to mid_major for anything
+    outside every range.
+
+    web-design/A-engine-change-specs.md §A.6 (E7) — this used to be a flat rng.choice(), i.e. an
+    actor's whole financing history had no bearing on who financed them next, while the director
+    side already weighted the identical gate by trust (simulation/_relationships.financing_studio_
+    weight). studio_weight_fn brings the actor side into line by *reusing that exact function*
+    rather than growing a second one here: simulation/ passes it in, because actor/ may not import
+    upward (engine/README.md's one-way rule). Omitted — as every pre-E7 call site omits it — all
+    weights are 1.0 and this is uniform, exactly as before."""
     fits = [s for s in STUDIOS.values() if s.budget_range[0] <= budget_millions <= s.budget_range[1]]
     if not fits:
         return STUDIOS["mid_major"]
-    return rng.choice(fits)
+    if studio_weight_fn is None:
+        return rng.choice(fits)
+    weights = [max(0.0, studio_weight_fn(s.id)) for s in fits]
+    if sum(weights) <= 0.0:  # a career that burned every plausible financier still gets financed
+        return rng.choice(fits)
+    return rng.choices(fits, weights=weights)[0]
 
 
 # A streaming buyer who isn't in the business of financing your kind of film at all doesn't bid —

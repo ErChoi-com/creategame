@@ -21,6 +21,16 @@ BACKGROUND_CANDIDATE_WEIGHT_MEAN = 40.0
 BACKGROUND_CANDIDATE_WEIGHT_SD = 20.0
 TRACKED_CANDIDATE_STANDING_WEIGHT = {"heat": 0.35, "prestige": 0.35, "affection": 0.20, "notoriety": -0.10}
 
+# actor.standing.delta_heat's own centred, clamped ROI curve, reused here instead of a raw
+# ROI-ratio feed — the original `0.15 * roi * 10` was never centred (a flop's roi=0.2 still gave
+# +0.3 Heat, ratcheting every tracked NPC upward with no possibility of a real decline) and never
+# clamped (reception.breakout_multiplier's own up-to-30x gross could hand out enormous single-film
+# Heat spikes). Coefficient chosen so a roi=1.0 (break-even) outcome lands at the same +1.5 Heat
+# the old formula gave there — same typical magnitude, now a real centre and real bounds.
+NPC_HEAT_ROI_COEF = 15.0
+NPC_HEAT_ROI_CENTRE = 0.90
+NPC_HEAT_ROI_CLAMP = (-0.6, 2.2)
+
 
 @dataclass(frozen=True)
 class CastingResult:
@@ -106,7 +116,7 @@ def resolve_declined_role(
         winner = rolodex.npcs[winner_id]
         if winner.standing is not None:
             new_standing = winner.standing.copy()
-            new_standing.add("heat", 0.15 * reception.roi * 10)
+            new_standing.add("heat", NPC_HEAT_ROI_COEF * clamp(reception.roi - NPC_HEAT_ROI_CENTRE, *NPC_HEAT_ROI_CLAMP))
             new_standing.add("prestige", 0.1 * (reception.film_critic_score - 50))
             npcs = dict(rolodex.npcs)
             npcs[winner_id] = replace(winner, standing=new_standing)

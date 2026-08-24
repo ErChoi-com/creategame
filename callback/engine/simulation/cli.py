@@ -738,12 +738,32 @@ def _pull_leverage(session: Session, auto: bool) -> None:
     if quarters_left > 0:
         print(f"    This year's free quarters: {quarters_left}/{QUARTERS_PER_YEAR} — "
               f"accepting a role spends the rest of them at once.")
-        disappear_choice = prompt(
-            "  Go quiet instead — skip this year's offer and bank Scarcity for a better one "
-            "later? [Y]/[N]", "N", auto,
-        )
-        if disappear_choice.upper() == "Y":
-            print(f"    {session.disappear()}")
+        if session.theatre_season_available():
+            theatre_choice = prompt(
+                "  Take a season of theatre — 2 blocks, no fee, for real Prestige/Craft and some "
+                "Heat cooling off? [Y]/[N]", "N", auto,
+            )
+            if theatre_choice.upper() == "Y":
+                print(f"    {session.theatre_season()}")
+                quarters_left = session.actor_quarters_remaining_this_year()
+        if quarters_left > 0:
+            disappear_choice = prompt(
+                "  Go quiet instead — skip this year's offer and bank Scarcity for a better one "
+                "later? [Y]/[N]", "N", auto,
+            )
+            if disappear_choice.upper() == "Y":
+                print(f"    {session.disappear()}")
+
+    blacklist_choice = prompt(
+        "  Blacklist someone — make sure they never get your leftovers? [id, or Enter to skip]", "", auto,
+    )
+    if blacklist_choice:
+        print(f"    {session.blacklist(blacklist_choice)}")
+    recommend_choice = prompt(
+        "  Put in a good word for someone instead? [id, or Enter to skip]", "", auto,
+    )
+    if recommend_choice:
+        print(f"    {session.recommend(recommend_choice)}")
 
 
 def _pull_business(session: Session, auto: bool) -> None:
@@ -829,6 +849,13 @@ def _pull_business(session: Session, auto: bool) -> None:
             print(f"    {r['id']} — {r['projects_together']} film(s) together, {r['trust_band']}, "
                   f"net P&L ${r['net_profit_millions']:.1f}M")
 
+    # money_status()'s own docstring: "real money moving with nothing showing the balance it's
+    # moving against" — the web app already shows this in its Finances section; the CLI asked the
+    # player to enter a new floor blind, with no visibility into their current floor or net worth.
+    money = session.money_status()
+    print_section("FINANCES", tight=True)
+    print(f"    Net worth: ${money['net_worth_millions']:.2f}M  ·  "
+          f"Spending floor: ${money['lifestyle_floor_millions']:.2f}M")
     floor_choice = prompt(
         "\n  Deliberately cut your own spending floor — real Affection cost, protects savings from "
         "the next bad year? Enter a new floor in $M, or blank to skip:", "", auto,

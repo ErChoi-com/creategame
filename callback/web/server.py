@@ -20,6 +20,7 @@ from __future__ import annotations
 import inspect
 import json
 import mimetypes
+import os
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,7 +28,7 @@ from pathlib import Path
 from callback.engine.simulation.session import Session
 
 STATIC_DIR = Path(__file__).parent / "static"
-PORT = 8765
+PORT = int(os.environ.get("PORT", 8765))  # no external dependency on 8765 specifically
 
 _session: Session | None = None
 _last_seed: int | None = None

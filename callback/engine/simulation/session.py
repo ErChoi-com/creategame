@@ -28,6 +28,7 @@ set of methods and a distinct CLI menu, not the acting screens repurposed.
 """
 from __future__ import annotations
 
+import math
 import random
 from types import SimpleNamespace
 from dataclasses import fields, replace
@@ -46,7 +47,12 @@ from callback.engine.actor.offers import (
 )
 from callback.engine.core.util import clamp
 from callback.engine.actor.persona import GENRES
-from callback.engine.actor.positions import DIAL_LABELS, DIALS, PLAYER_LABELS, POSITIONS, WITH, generosity, upstaging
+from callback.engine.actor.positions import (
+    AGAINST, BEYOND, DIAL_LABELS, DIALS, PLAYER_LABELS, POSITIONS, WITH,
+    contrast_budget, generosity, position_distance_cost, upstaging,
+)
+from callback.engine.actor.scenes import build_scenes, instinct_read_level
+from callback.engine.actor.performance import TAKE_MAX_PER_SCENE, request_take, take_sigma_scale
 from callback.engine.actor.prep import PREP_OPTIONS, WING_IT
 from callback.engine.actor.rating import RATING_CUT, RATING_RELEASE_AS_SHOT, near_boundary, rating_band, rating_score
 from callback.engine.actor.release import (
@@ -105,9 +111,13 @@ from callback.engine.leverage.catalogue import (
     advance_agent_tier,
     agent_application_boost,
     application_fatigue_tax,
+    blacklist as leverage_blacklist,
     can_advance_agent_tier,
     fatigue_band,
     next_agent_tier,
+    recommend as leverage_recommend,
+    scarcity_return_bonus,
+    theatre_season as roll_theatre_season,
 )
 from callback.engine.leverage.multi_picture_deal import (
     BREAK_NOTORIETY_PENALTY,
@@ -162,6 +172,7 @@ from callback.engine.simulation._director import (
     choose_director_casting,
     choose_director_script_note,
     choose_director_shoot_style,
+    request_final_cut_fee_cut,
     director_box_office_bonus_available as director_can_negotiate_box_office_bonus,
     director_deal_available as director_deal_still_open,
     DIRECTOR_STUDIO_TRUST,
@@ -188,12 +199,22 @@ from callback.engine.simulation._director import (
 )
 from callback.engine.world.genre_cycle import accumulate_heat
 from callback.engine.world.genre_cycle import genre_demand as world_genre_demand
-from callback.engine.world.guild import add_residual_stream
+from callback.engine.world.guild import add_residual_stream, has_health_plan, pension_active, scale_fee
+from callback.engine.director.composer import (
+    COMPOSER_SCENES, SCORE_GENRES, Composer, composer_salary_millions, needle_drop_tokens,
+    resolve_score_effect, style_fit,
+)
+from callback.engine.director.edit import (
+    FINAL_CUT_CONSECUTIVE_PROFITABLE, FINAL_CUT_PRESTIGE_THRESHOLD, has_final_cut,
+)
 from callback.engine.world.strikes import CROSS, HOLD, INTERIM, resolve_strike_choice
-from callback.engine.simulation._relationships import TRUST_DEFAULT, trust_band, trust_of, update_relationship, utility_bonus_from_trust
+from callback.engine.simulation._relationships import (
+    NEGOTIATION_ACCEPT_TRUST_BONUS, TRUST_DEFAULT, bump_trust, trust_band, trust_of, update_relationship,
+    utility_bonus_from_trust,
+)
 from callback.engine.simulation._release_labels import RELEASE_LABELS
 from callback.engine.simulation.bands import (
-    audience_band, buzz_band, critic_band, demand_band, franchise_scale_band, performance_band,
+    audience_band, band, buzz_band, critic_band, demand_band, franchise_scale_band, performance_band,
     relationship_band, roi_band, standing_band,
 )
 from callback.engine.simulation.career import ProjectResult, generate_palette
@@ -216,6 +237,33 @@ OFFER_BOARD_MIN_LISTINGS = 20
 OFFER_BOARD_MAX_LISTINGS = 30
 OFFER_BOARD_GENERATE_MORE_BATCH = 10
 STANDING_WEIGHTS = {"heat": 0.4, "prestige": 0.3, "affection": 0.3}  # a general-purpose read, not a gatekeeper profile
+
+# web-design/04-casting.md — the read, Beat 2. Affinity above which the client may say you know
+# someone in the room by name; below it the relationship is real but not worth walking in on.
+AFFINITY_KNOWN_THRESHOLD = 55.0
+# web-design/09 §7.3 — how many composers a project has to choose between, and where each tier's
+# Skill sits. A shortlist, not a catalogue: four names is a decision, twenty is a spreadsheet.
+COMPOSER_CANDIDATES = 4
+COMPOSER_SKILL_CENTRE = {"indie": 46.0, "mainstream": 62.0, "superstar": 80.0, "legacy": 74.0}
+_COMPOSER_FIRST = ("Mira", "Yusuf", "Delia", "Anton", "Rae", "Josip", "Nadia", "Emeka",
+                   "Vera", "Tomas", "Ines", "Kwame", "Solveig", "Bruno", "Aiko", "Ravi")
+_COMPOSER_LAST = ("Lindqvist", "Abara", "Novak", "Ferreira", "Okonkwo", "Haas", "Duval",
+                  "Sarkis", "Bellini", "Marsh", "Ivanova", "Tanaka", "Reyes", "Volkov")
+
+
+def _composer_name(rng: random.Random) -> str:
+    return f"{rng.choice(_COMPOSER_FIRST)} {rng.choice(_COMPOSER_LAST)}"
+# The odds below which a missed audition is a cold pass rather than a near miss. A callback is the
+# room's own second thought, not a retry token — a read that was never close doesn't earn one.
+CALLBACK_MIN_PROBABILITY = 0.28
+# How hard the part is to get, in the vocabulary of a casting bar rather than of audience demand —
+# difficulty is not the same axis as GenreDemand and must not borrow its words.
+AUDITION_BAR_BANDS = [
+    (0.0, "an ordinary read"),
+    (35.0, "a real room"),
+    (55.0, "a competitive part"),
+    (72.0, "half the town wants this"),
+]
 
 # The neutral fallback for any scene a caller didn't actually play — every dial resolved at "with"
 # (the same real, valid position resolve_scene_positions requires on every dial; an empty {} pad
@@ -279,6 +327,12 @@ class Session:
 
     def __init__(self, seed: int | None = None):
         self.rng = random.Random(seed)
+        # web-design/15-the-shoot.md — the scene briefs and the director's notes are *presentation
+        # of a decision*, drawn before the shoot resolves. They run on their own stream, seeded
+        # from the same seed, so surfacing them never perturbs self.rng's ordering — every
+        # existing by-seed regression in the suite reproduces byte for byte whether or not a
+        # client ever asks for a brief.
+        self._scene_rng = random.Random((seed if seed is not None else 0) ^ 0x5CE7E)
         self.state: FullState | None = None
         self.ambition: str = ""
         # DirectorState carries no per-film history the way state.filmography does for acting
@@ -302,6 +356,13 @@ class Session:
         # negotiated: its fee is a locked term of an existing deal, not a fresh ask (see the
         # "renewed_series" trap's own docstring — no fresh negotiation unless you call a holdout).
         self._negotiated: list[bool] = []
+        # web-design/04-casting.md — the second look. A missed audition whose read was genuinely
+        # strong earns one more attempt at a real cost (a quarter); a cold pass earns nothing.
+        # Parallel to _board: whether that one callback has been spent on this listing, ever.
+        self._callback_used: list[bool] = []
+        # leverage.catalogue.scarcity_return_bonus — (offer_quality_bonus, fee_multiplier), set by
+        # offer_board() and spent immediately by _generate_listings(); (0.0, 1.0) is a no-op.
+        self._scarcity_bonus: tuple[float, float] = (0.0, 1.0)
         # leverage.catalogue's agent-tier boost/fatigue — every application this year (every
         # listing actually rolled through offer_probability, not just generated) counts, win or
         # lose. Reset once a year, in offer_board().
@@ -314,6 +375,16 @@ class Session:
         self._merch_share: float = 0.0
         self._prep_choice: str | None = None
         self._scenes: list[dict[str, str]] = []
+        # 15 §2 / §A.4 (E4) — the beats of this project, built once per role at accept(). Parallel
+        # to _scenes: index i of one is the scene index i of the other.
+        self._project_scenes: tuple = ()
+        # §A.5 (E5) — takes already granted on the scene currently being played. Reset by
+        # play_scene(); hard-capped by performance.TAKE_MAX_PER_SCENE.
+        self._takes_this_scene: int = 0
+        self._take_sigma_scale: float = 1.0
+        self._took_risk_this_scene: bool = False
+        # §A.4 (E6) — orientation moves from project-level to per-scene. Parallel to _scenes.
+        self._scene_orientations: list[str] = []
         self._last_result: ProjectResult | None = None
         self._script_note = None
         self._orientation_npc_id: str | None = None
@@ -421,11 +492,20 @@ class Session:
         OFFER_BOARD_MIN_LISTINGS) each year. Resets the board — call this once per year, then
         generate_more_listings() if that isn't enough."""
         n = size if size is not None else self.rng.randint(OFFER_BOARD_MIN_LISTINGS, OFFER_BOARD_MAX_LISTINGS)
+        # leverage.catalogue.scarcity_return_bonus — the payoff for having gone quiet: a real
+        # quality/fee bump on the first board generated since, spent the instant this board is
+        # built rather than lingering (scarcity is a "the town missed you" spike, not a standing
+        # buff you'd want banked indefinitely).
+        lev = self.state.leverage
+        self._scarcity_bonus = scarcity_return_bonus(lev.scarcity) if lev.scarcity > 0 else (0.0, 1.0)
+        if lev.scarcity > 0:
+            self.state = replace(self.state, leverage=replace(lev, scarcity=0.0))
         self._board = []
         self._board_would_offer = []
         self._board_utility = []
         self._board_difficulty = []
         self._negotiated = []
+        self._callback_used = []
         self._applications_this_year = 0
         self._guaranteed_index = None
         self._guaranteed_source = None
@@ -566,6 +646,7 @@ class Session:
         self._board_utility.append(None)
         self._board_difficulty.append(None)
         self._negotiated.append(True)  # a guaranteed slot's fee is a locked term, not a fresh ask
+        self._callback_used.append(True)  # nor is there anything to call back for
         self._guaranteed_index = index
         self._guaranteed_source = source
         studio = STUDIOS[role.studio]
@@ -594,7 +675,13 @@ class Session:
             role = self._maybe_attach_director(role)
             # A studio that's made money with you before wants you back; one you burned is
             # warier — a real memory, not just flavor text on the tagline.
-            utility = utility_for(self.state, role) + utility_bonus_from_trust(self.state.studio_relations, role.studio)
+            quality_bonus, fee_multiplier = self._scarcity_bonus
+            if fee_multiplier != 1.0:
+                role = replace(role, budget_for_role=role.budget_for_role * fee_multiplier)
+            utility = (
+                utility_for(self.state, role) + utility_bonus_from_trust(self.state.studio_relations, role.studio)
+                + quality_bonus
+            )
             path = resolve_casting_path(utility, role)
             agent_tier = self.state.leverage.agent_tier
             # type_break_difficulty_tax — the one added friction a genuine type-break carries,
@@ -613,6 +700,7 @@ class Session:
             index = len(self._board)
             self._board.append(role)
             self._negotiated.append(False)
+            self._callback_used.append(False)
             # design/ux/03-the-season-loop.md §1 — "Audition leads to a short resolved beat," a
             # real player action, not a die already rolled before the card is shown. A direct
             # offer needs no roll at all (would_offer=True immediately, same as always); an
@@ -678,6 +766,12 @@ class Session:
                 raise ValueError("a second (or later) role this year must be bit or supporting billing")
             if quarters_for_role(role) > self.actor_quarters_remaining_this_year():
                 raise ValueError("not enough of this year's calendar left for this role")
+        # §A.7 (R5) — union scale as a floor on the fee that actually gets signed, not just on a
+        # negotiated one. A career that never wins an ask still eats, because there's a guild.
+        # Every fee already above scale (all but the smallest indie parts) is untouched.
+        if role.union and role.budget_for_role < scale_fee(role.budget_for_role):
+            role = replace(role, budget_for_role=scale_fee(role.budget_for_role))
+            self._board[index] = role
         self._role = role
         # actor.offers.quarters_for_role — a role's own real scale (animation, budget, episode
         # count) decides how much of the year it actually costs, not a flat "the whole year" every
@@ -712,6 +806,181 @@ class Session:
         self._box_office_bonus_negotiated = False
         self._box_office_bonus_type = "net_points"
         self._box_office_bonus_share = 0.0
+
+    def audition_read(self, index: int) -> dict:
+        """web-design/04-casting.md Beat 2 — the read, before the room.
+
+        Every input to an audition (fit, the bar, how this studio feels about you, how much of the
+        bid your name is carrying, how oversaturated you look, whether you know anyone) was already
+        computed and then discarded into a single yes/no. This surfaces all six as bands, so the
+        player walks into audition() with an opinion instead of a coin.
+
+        Bands only, never numbers (00 pillar 2) — and the internals this reads (_board_utility,
+        _board_difficulty, persona) are exactly why it must live here rather than on the client.
+
+        `your_name` is the signal that makes Beat 3 a real choice: it compares the bid with
+        Standing against the bid without it, which is precisely what the "screen_test" approach
+        throws away. When your name isn't the argument, the screen test is genuinely better, and
+        the recommendation says so with its reason attached."""
+        if not (0 <= index < len(self._board)):
+            raise ValueError("no such listing on this year's offer_board()")
+        if self._board_would_offer[index] is not None:
+            raise ValueError("this listing doesn't need an audition — check offer_board()[index]['can_audition'] first")
+        role = self._board[index]
+        persona = self.state.actor.persona
+        utility = self._board_utility[index]
+        difficulty = self._board_difficulty[index]
+
+        without_standing = (
+            utility_for(self.state, role, bypass_standing=True)
+            + utility_bonus_from_trust(self.state.studio_relations, role.studio)
+        )
+        name_share = utility - without_standing
+        # A third of the whole bid is the line between "your reputation got you in the room" and
+        # "the work has to do this". Both sides of it are playable; that's the point.
+        if name_share >= max(6.0, 0.33 * max(utility, 1.0)):
+            your_name = "carrying it"
+        elif name_share <= 1.5:
+            your_name = "not the argument"
+        else:
+            your_name = "part of it"
+
+        if in_lane(persona, role):
+            fit = "exactly your lane"
+        elif is_breaking_type(persona, role):
+            fit = "against your type"
+        else:
+            fit = "nobody thinks of you for this"
+
+        director_npc_id = self._listing_extra_fields(role).get("director_npc_id")
+        room = None
+        if director_npc_id is not None:
+            npc = self.state.rolodex.people.get(director_npc_id)
+            if npc is not None and npc.affinity > AFFINITY_KNOWN_THRESHOLD:
+                room = npc.name
+
+        recommendation = None
+        if your_name == "not the argument":
+            recommendation = {
+                "approach": "screen_test",
+                "reason": "Your name isn't the argument here. Let the work be it.",
+            }
+        elif room is not None:
+            recommendation = {
+                "approach": "read",
+                "reason": f"{room} already knows what you do. Walk in as yourself.",
+            }
+
+        return {
+            "index": index,
+            "fit_band": fit,
+            "bar_band": band(clamp(difficulty, 0.0, 100.0), AUDITION_BAR_BANDS),
+            "studio_standing_band": trust_band(trust_of(self.state.studio_relations, role.studio)),
+            "your_name_band": your_name,
+            "saturation_band": fatigue_band(self.state.leverage.agent_tier, self._applications_this_year),
+            "room": room,
+            "recommendation": recommendation,
+        }
+
+    def callback_available(self, index: int) -> bool:
+        """web-design/04-casting.md — the second look, and the rule that keeps it from being a
+        retry button. Offered only when the audition was actually missed, only when the read was
+        strong enough that another go is credible (a cold pass is a cold pass), only once per
+        listing ever, and only if there is a quarter left to spend on it."""
+        if not (0 <= index < len(self._board)):
+            raise ValueError("no such listing on this year's offer_board()")
+        if self._board_would_offer[index] is not False:
+            return False  # never attempted, or it landed — nothing to call back for
+        if self._callback_used[index]:
+            return False
+        if self.actor_quarters_remaining_this_year() <= 0:
+            return False
+        utility = self._board_utility[index]
+        difficulty = self._board_difficulty[index]
+        if utility is None or difficulty is None:
+            return False
+        return offer_probability(utility, difficulty) >= CALLBACK_MIN_PROBABILITY
+
+    def request_callback(self, index: int, approach: str = "read") -> bool:
+        """Spend the quarter and go back in. Same room, same math — this buys another attempt,
+        not better odds."""
+        if not self.callback_available(index):
+            raise ValueError("no callback available on this listing — check callback_available(index) first")
+        self._callback_used[index] = True
+        self._actor_quarters_this_year += 1
+        self._board_would_offer[index] = None  # re-open the roll audition() is about to make
+        return self.audition(index, approach)
+
+    def negotiation_context(self, index: int) -> dict:
+        """web-design/05-negotiation.md — who is on the other side of the table, and what they
+        care about. The deal used to be four toggles against invisible Standing gates; this is the
+        information that makes it a negotiation instead: their posture, their memory of you, and
+        an honest read on how much of this you are actually driving."""
+        if not (0 <= index < len(self._board)):
+            raise ValueError("no such listing on this year's offer_board()")
+        role = self._board[index]
+        studio = STUDIOS[role.studio]
+        trust = trust_of(self.state.studio_relations, role.studio)
+        standing_score = self.state.actor.standing.weighted_score(STANDING_WEIGHTS)
+        if standing_score >= 62.0:
+            leverage = "you are a name they want"
+        elif standing_score >= 38.0:
+            leverage = "you are one of several options"
+        else:
+            leverage = "you need this more than they do"
+        return {
+            "index": index,
+            "studio_name": studio.name,
+            "studio_tagline": studio.tagline,
+            "trust_band": trust_band(trust),
+            "leverage_band": leverage,
+            "fee_millions": round(role.budget_for_role, 2),
+            "already_negotiated": self._negotiated[index],
+            "is_franchise": role.franchise_id is not None,
+            "installment_number": role.installment_number,
+        }
+
+    def deal_issue_options(self) -> list[dict]:
+        """web-design/05-negotiation.md — the legal-moves list for the current role's deal.
+
+        Composes the four existing *_available() gates into one list so the client can render a
+        locked issue *with its unlock condition* (01's Ability rule) rather than hiding it or
+        showing a dead toggle. `met` is the gate; `blocked_reason` is what to say when it isn't."""
+        if self._role is None:
+            raise ValueError("no role in progress — accept() a listing first")
+        sc = self.state.actor.standing.weighted_score(STANDING_WEIGHTS)
+        issues = [
+            {
+                "key": "approvals",
+                "label": "Approvals",
+                "detail": "Say over director, co-star, and the cut.",
+                "met": self.approvals_available(),
+                "blocked_reason": "They don't hand approvals to someone at your level yet.",
+            },
+            {
+                "key": "box_office_bonus",
+                "label": "Box-office bonus",
+                "detail": "A share of what the film actually makes.",
+                "met": self.box_office_bonus_available("net_points"),
+                "blocked_reason": "Backend is for people who open a picture. Not yet.",
+                "sub_options": [
+                    {"key": k, "label": lbl, "met": self.box_office_bonus_available(k)}
+                    for k, lbl in self.box_office_bonus_type_options()
+                ],
+            },
+            {
+                "key": "merchandising",
+                "label": "Merchandising",
+                "detail": "A cut of the shelf.",
+                "met": self.merchandising_available(),
+                "blocked_reason": (
+                    "There's no toy line on this one."
+                    if not (self._role.is_animation and self._role.franchise_id)
+                    else "They keep the shelf until you're worth sharing it with."
+                ),
+            },
+        ]
+        return [{**i, "standing_score_band": standing_band(sc)} for i in issues]
 
     @staticmethod
     def audition_approach_options() -> list[tuple[str, str]]:
@@ -811,8 +1080,19 @@ class Session:
         if withdrawn:
             self._board_would_offer[index] = False
             return {"landed": False, "fee_millions": 0.0, "message": f"{studio_name} pulls the offer rather than pay it."}
-        new_fee = role.budget_for_role * multiplier
+        # web-design/A-engine-change-specs.md §A.7 (R5) — world/guild.scale_fee() existed and was
+        # never applied anywhere, so a stalled career could be negotiated below union scale. There
+        # is a union: a career that loses every ask still has a floor under it. Above scale (every
+        # real negotiation) this is the identity, so nothing else changes.
+        new_fee = scale_fee(role.budget_for_role * multiplier)
         self._board[index] = replace(role, budget_for_role=new_fee)
+        if stance == "accept":
+            # Taking the fee as offered is its own small, immediate trust signal, separate from
+            # whatever the eventual film's own P&L does to studio trust later.
+            self.state = replace(
+                self.state,
+                studio_relations=bump_trust(self.state.studio_relations, role.studio, NEGOTIATION_ACCEPT_TRUST_BONUS),
+            )
         message = {
             "accept": "You take the deal as offered.",
             "counter": f"{studio_name} meets you partway.",
@@ -852,6 +1132,7 @@ class Session:
         self._board_utility = []
         self._board_difficulty = []
         self._negotiated = []
+        self._callback_used = []
         return results
 
     # ---- franchises (design §9.5's sequel-value curve + §6.4-6.5's Indispensability holdout) --
@@ -1392,9 +1673,158 @@ class Session:
     def position_options() -> list[tuple[str, str]]:
         return [(p, PLAYER_LABELS[p]) for p in POSITIONS]
 
+    def _director_vision_for_project(self) -> float:
+        """The Vision the note is written with. A director the player specifically asked for is a
+        known quantity (their Rolodex skill read); anyone else is the film's own NPC, read off the
+        role's own scale — a bigger picture attracts a better director, on average."""
+        if self._requested_director_npc_id is not None:
+            npc = self.state.rolodex.people.get(self._requested_director_npc_id)
+            if npc is not None:
+                return clamp(npc.affinity + 25.0, 0.0, 100.0)
+        return clamp(45.0 + 12.0 * math.log10(max(self._role.film_budget_millions, 1.0)), 0.0, 100.0)
+
+    def _ensure_project_scenes(self) -> None:
+        if self._project_scenes or self._role is None:
+            return
+        count = 6 if self.is_series() else 3
+        self._project_scenes = build_scenes(
+            count, self._role.genre, self._director_vision_for_project(), self._scene_rng)
+
+    def scene_brief(self, index: int) -> dict:
+        """web-design/15-the-shoot.md §2 — what this scene is, and what you were told to do.
+
+        The shoot used to be four abstract dials against no fiction: there was nothing to have an
+        opinion *about*. This is the fiction — the beat, the director's note, and (at Instinct high
+        enough to have earned it) how much that note can be trusted.
+
+        `instinct_read` is a disclosure level, never a power: 'note_only' shows the note alone,
+        'something_off' says a note is wrong without saying which dial, 'full_read' names the
+        dials. The scene's truth is identical in all three cases — what changes is what a
+        professional with that much instinct would notice, which is exactly 00's pillar 2."""
+        if self._role is None:
+            raise ValueError("no role in progress — accept() a listing first")
+        self._ensure_project_scenes()
+        if not (0 <= index < len(self._project_scenes)):
+            raise ValueError(f"no scene {index} on this project — see scene_names()")
+        scene = self._project_scenes[index]
+        level = instinct_read_level(self.state.actor.attrs.instinct)
+        diverging = scene.diverging_dials()
+        if level == "full_read" and diverging:
+            read = {"level": level, "diverges": True,
+                    "dials": [DIAL_LABELS[d] for d in diverging]}
+        elif level == "something_off" and diverging:
+            read = {"level": level, "diverges": True, "dials": None}
+        else:
+            read = {"level": level, "diverges": False, "dials": None}
+        return {
+            "index": index,
+            "name": self.scene_names()[index % len(self.scene_names())],
+            "shape": scene.shape,
+            "description": scene.description,
+            "pivot": DIAL_LABELS[scene.pivot],
+            "note": {DIAL_LABELS[d]: PLAYER_LABELS[scene.note[d]] for d in DIALS},
+            "note_keys": dict(scene.note),
+            "instinct_read": read,
+            "takes_used": self._takes_this_scene,
+            "takes_max": TAKE_MAX_PER_SCENE,
+        }
+
+    def scene_cost_preview(self, index: int, choices: dict[str, str]) -> dict:
+        """§A.4 (E4) — what this set of plays would cost against the contrast budget, priced as
+        distance from the note. Pure preview: it changes nothing. Feeds 16's escalation line, which
+        is a sentence that rewords as you deviate, never a gauge."""
+        if self._role is None:
+            raise ValueError("no role in progress — accept() a listing first")
+        self._ensure_project_scenes()
+        if not (0 <= index < len(self._project_scenes)):
+            raise ValueError(f"no scene {index} on this project — see scene_names()")
+        note = self._project_scenes[index].note
+        budget = contrast_budget(self.state.actor.attrs.craft, self._director_vision_for_project())
+        cost = sum(position_distance_cost(note[d], choices.get(d, note[d])) for d in DIALS)
+        over = max(0.0, cost - budget)
+        return {
+            "cost": cost,
+            "budget": round(budget, 1),
+            "over_budget": over > 0,
+            "took_risk": any(choices.get(d, note[d]) in (BEYOND, AGAINST) for d in DIALS),
+        }
+
+    def take_available(self) -> bool:
+        """§A.5 (E5) — whether there is any point asking for another one. False once the hard
+        per-scene ceiling is reached; otherwise the ask itself is what resolves."""
+        return self._role is not None and self._takes_this_scene < TAKE_MAX_PER_SCENE
+
+    def request_take(self) -> dict:
+        """Ask the director to go again. Granted on the room's real conditions (their Command,
+        how lean the shoot is, what they think of you, your billing, how many you've already
+        had) — never on request. A granted take narrows the variance and keeps the better
+        result; it costs Condition and a little of the director's patience either way."""
+        if not self.take_available():
+            raise ValueError("no take available — check take_available() first")
+        director_vision = self._director_vision_for_project()
+        relationship = 50.0
+        if self._requested_director_npc_id is not None:
+            npc = self.state.rolodex.people.get(self._requested_director_npc_id)
+            if npc is not None:
+                relationship = npc.affinity
+        granted = request_take(
+            self.rng,
+            director_command=director_vision,
+            director_efficiency=50.0,
+            director_relationship=relationship,
+            billing=self._role.billing,
+            takes_already_granted=self._takes_this_scene,
+        )
+        if granted:
+            self._takes_this_scene += 1
+            self._take_sigma_scale = take_sigma_scale(self._takes_this_scene)
+        return {
+            "granted": granted,
+            "takes_used": self._takes_this_scene,
+            "takes_max": TAKE_MAX_PER_SCENE,
+            "message": (
+                "They reset. Once more."
+                if granted else
+                "They've got it. Moving on."
+            ),
+        }
+
+    def scene_orientation_options(self, index: int) -> list[dict]:
+        """§A.4 (E6) — orientation was a single project-level stance chosen once and applied to
+        every scene identically, which meant "how do I play toward this person" was answered once
+        per film rather than per moment. This is the same three choices, asked per scene, which is
+        where the decision actually lives."""
+        if self._role is None:
+            raise ValueError("no role in progress — accept() a listing first")
+        self._ensure_project_scenes()
+        partners = self.costar_options()
+        return [
+            {"key": k, "label": lbl, "partners": partners}
+            for k, lbl in self.orientation_options()
+        ]
+
+    def choose_scene_orientation(self, index: int, choice: str) -> None:
+        """Set the stance for one scene. The project-level choose_orientation() still works and
+        still applies to any scene that never set its own — a caller that doesn't play scene by
+        scene is unchanged."""
+        if choice not in {k for k, _ in self.orientation_options()}:
+            raise ValueError(f"unknown orientation: {choice}")
+        while len(self._scene_orientations) <= index:
+            self._scene_orientations.append("neutral")
+        self._scene_orientations[index] = choice
+
     def play_scene(self, choices: dict[str, str]) -> None:
         """Call once per scene, in order (3 calls total per project — see scene_names())."""
+        self._ensure_project_scenes()
+        idx = len(self._scenes)
+        if idx < len(self._project_scenes):
+            note = self._project_scenes[idx].note
+            self._took_risk_this_scene = any(
+                choices.get(d, note[d]) in (BEYOND, AGAINST) for d in DIALS)
         self._scenes.append(choices)
+        # Takes are per scene (§A.5) — the next one starts from a full-variance roll again.
+        self._takes_this_scene = 0
+        self._take_sigma_scale = 1.0
 
     # ---- release --------------------------------------------------------------------------
 
@@ -2001,6 +2431,43 @@ class Session:
         self.state = replace(self.state, leverage=replace(lev, scarcity=accumulate_scarcity(lev.scarcity)))
         return "You go quiet for a year. People notice, eventually, when you come back."
 
+    def theatre_season_available(self) -> bool:
+        """§6.6 — "a season of theatre" costs 2 blocks, not the whole year (contrast disappear()'s
+        full-year withdrawal): needs two clear quarters still open."""
+        return self.actor_quarters_remaining_this_year() >= 2
+
+    def theatre_season(self) -> str:
+        """§6.6 — "A season of theatre": 2 blocks, no fee, for Prestige ++ / Craft + / Heat − — the
+        classic "stepped away from film for a play" move. Distinct from disappear(): this builds
+        real Prestige/Craft right now instead of banking Scarcity for a later return."""
+        if self.actor_quarters_remaining_this_year() < 2:
+            return "Not enough of the year left — a season of theatre needs two clear quarters."
+        self._actor_quarters_this_year += 2
+        effect = roll_theatre_season()
+        standing = self.state.actor.standing.copy()
+        standing.add("prestige", effect.prestige_delta)
+        standing.decay({"heat": effect.heat_decay_extra})
+        actor = replace(
+            self.state.actor, standing=standing,
+            attrs=self.state.actor.attrs.with_deltas(craft=effect.craft_delta),
+        )
+        self.state = replace(self.state, actor=actor)
+        return "You spend a season doing theatre. Different rooms, different muscles — it shows."
+
+    def blacklist(self, npc_id: str) -> str:
+        """§6.6 — burn a bridge on purpose: this NPC is never who gets cast instead of you on a
+        role you decline (decline_and_resolve's own recast honors this). A real, permanent-feeling
+        leverage play, not flavor text — there's no un-blacklist."""
+        self.state = replace(self.state, leverage=leverage_blacklist(self.state.leverage, npc_id))
+        return f"Word gets around: you don't want {npc_id} anywhere near your leftovers."
+
+    def recommend(self, npc_id: str, boost: float = 0.5) -> str:
+        """§6.6 — vouch for someone with the people who actually cast: a real casting-odds boost
+        for this NPC the next time a role you decline gets recast (same recast path blacklist()
+        feeds)."""
+        self.state = replace(self.state, leverage=leverage_recommend(self.state.leverage, npc_id, boost))
+        return f"You put in a word for {npc_id}."
+
     # ---- directing — a second career fused into this same Session/FullState ------------------
 
     def directing_unlocked(self) -> bool:
@@ -2415,6 +2882,13 @@ class Session:
         projects = list(self.state.director.projects)
         projects[project_index] = replace(slot, project=new_project)
         self.state = replace(self.state, director=replace(self.state.director, projects=tuple(projects)))
+        if stance == "accept":
+            # Same small trust signal Session.negotiate_fee() gives the actor side — taking the
+            # fee as offered reads as easy to work with, separate from the eventual film's P&L.
+            self.state = replace(
+                self.state,
+                studio_relations=bump_trust(self.state.studio_relations, project.financing_studio_id, NEGOTIATION_ACCEPT_TRUST_BONUS),
+            )
         message = {
             "accept": "You take the deal as offered.",
             "counter": f"{studio_name} meets you partway.",
@@ -2435,6 +2909,223 @@ class Session:
 
     def choose_director_shoot_style_action(self, project_index: int, style: str) -> None:
         self.state = replace(self.state, director=choose_director_shoot_style(self.state.director, project_index, style))
+
+    # ---- final cut and the score (web-design/09 §7.2-7.3, Appendix B.1/B.2) ---------------------
+    # Two capabilities that were fully implemented in director/edit.py and director/composer.py and
+    # never reached Session at all — final cut was a hidden derived boolean the player never chose,
+    # and no caller anywhere passed a composer. These seven methods are the wiring, not new math.
+
+    def _director_slot(self, project_index: int):
+        if self.state is None or self.state.director is None:
+            raise ValueError("not directing — call become_director() first")
+        projects = self.state.director.projects
+        if not (0 <= project_index < len(projects)):
+            raise ValueError(f"no such directing project: {project_index}")
+        return projects[project_index]
+
+    def final_cut_status(self, project_index: int) -> dict:
+        """09 §7.2 — final cut, as a choice rather than a derived boolean.
+
+        Three routes earn it (edit.has_final_cut): enough Prestige, a profitable streak, or paying
+        for it with a real fee cut. The first two are 12's Class C — a threshold, which must be
+        shown *locked with its bar named* rather than hidden. The third is the choice this screen
+        exists for. Running long strips it back off however it was earned, so that is stated
+        whichever route applies."""
+        slot = self._director_slot(project_index)
+        d = self.state.director
+        prestige = d.standing["prestige"]
+        streak = d.consecutive_profitable_films
+        has_it = has_final_cut(prestige, streak, slot.took_fee_cut_for_cut)
+        route = None
+        if has_it:
+            if slot.took_fee_cut_for_cut:
+                route = "fee_cut"
+            elif prestige >= FINAL_CUT_PRESTIGE_THRESHOLD:
+                route = "prestige"
+            else:
+                route = "streak"
+        return {
+            "project_index": project_index,
+            "has_final_cut": has_it,
+            "route": route,
+            "prestige_band": standing_band(prestige),
+            "prestige_threshold_met": prestige >= FINAL_CUT_PRESTIGE_THRESHOLD,
+            "profitable_streak": streak,
+            "profitable_streak_needed": FINAL_CUT_CONSECUTIVE_PROFITABLE,
+            "took_fee_cut": slot.took_fee_cut_for_cut,
+            "can_take_fee_cut": not has_it and not slot.self_financed,
+            "self_financed": slot.self_financed,
+            "overage_warning": "Running long takes it back, however you earned it.",
+        }
+
+    def take_fee_cut_for_final_cut(self, project_index: int) -> dict:
+        """§B.2 (R1) — _director.request_final_cut_fee_cut() existed and was unreachable: there was
+        no way for a player to make this trade. You give up real money; the film is yours."""
+        status = self.final_cut_status(project_index)
+        if status["has_final_cut"]:
+            raise ValueError("you already have final cut on this project")
+        if not status["can_take_fee_cut"]:
+            raise ValueError("there's no studio fee to trade away on a self-financed project")
+        self.state = replace(
+            self.state, director=request_final_cut_fee_cut(self.state.director, project_index))
+        return {
+            "project_index": project_index,
+            "has_final_cut": True,
+            "route": "fee_cut",
+            "message": "You give up the fee. The film is yours.",
+        }
+
+    @staticmethod
+    def score_genre_options() -> list[dict]:
+        """§B.1 — the six score genres director/composer.py has always defined. All six are always
+        available; the genre is a creative choice, not a gated one."""
+        labels = {
+            "orchestral": "Strings and brass. The sound of a film taking itself seriously.",
+            "pop": "Songs with names. It will be on the radio before the film is in cinemas.",
+            "electronic": "Synths, pulse, unease. Cheap to make and impossible to date precisely.",
+            "country": "Steel and storytelling. It knows exactly where it's set.",
+            "rock": "Guitars. Somebody in this film is going to drive fast.",
+            "hip_hop": "Beats and bars. The film wants to sound like right now.",
+        }
+        return [{"id": g, "label": g.replace("_", "-").title(), "description": labels[g]}
+                for g in SCORE_GENRES]
+
+    def composer_options(self, project_index: int) -> list[dict]:
+        """§B.1 — who you could hire. Salary is Known (a plain number they are asking for); Fit is
+        a Read ("perfect for this score", not "+2.5 critic"), per 01's grade rule.
+
+        The candidate list is drawn on _scene_rng, so browsing it never perturbs the main stream —
+        and so the same project offers the same names every time you open the screen."""
+        slot = self._director_slot(project_index)
+        seed = (project_index * 7919) ^ int(slot.budget_ask * 100) ^ 0xC0FFEE
+        rng = random.Random(seed)
+        wanted = slot.pending_score_genre
+        candidates = []
+        for i in range(COMPOSER_CANDIDATES):
+            scene = rng.choice(COMPOSER_SCENES)
+            style = rng.choice(SCORE_GENRES)
+            skill = clamp(rng.gauss(COMPOSER_SKILL_CENTRE[scene], 12.0), 5.0, 98.0)
+            composer = Composer(scene=scene, style=style, skill=skill,
+                                name=_composer_name(rng))
+            fit = "no score genre chosen yet"
+            if wanted is not None:
+                fit = "exactly this score" if style_fit(style, wanted) else "not what this score is"
+            candidates.append({
+                "id": i,
+                "name": composer.name,
+                "tier": scene,
+                "style": style,
+                "style_label": style.replace("_", "-").title(),
+                "skill_band": performance_band(skill),
+                "salary_millions": round(composer_salary_millions(composer, rng), 2),
+                "fit_read": fit,
+                "affordable": composer_salary_millions(composer, rng) <= self.state.life.money.net_worth,
+            })
+        return candidates
+
+    def hire_composer(self, project_index: int, composer_id: int, score_genre: str) -> dict:
+        """§B.1 (R2) — the hire. Sets the project's score genre and composer so
+        _resolve_directed_film folds resolve_score_effect()'s real delta into the film."""
+        if score_genre not in SCORE_GENRES:
+            raise ValueError(f"unknown score genre: {score_genre}")
+        slot = self._director_slot(project_index)
+        options = self.composer_options(project_index)
+        if not (0 <= composer_id < len(options)):
+            raise ValueError(f"no such composer: {composer_id}")
+        chosen = options[composer_id]
+        composer = Composer(scene=chosen["tier"], style=chosen["style"],
+                            skill=100.0, name=chosen["name"])
+        # Rebuild at the real skill the option was generated with rather than trusting the band.
+        seed = (project_index * 7919) ^ int(slot.budget_ask * 100) ^ 0xC0FFEE
+        rng = random.Random(seed)
+        for i in range(composer_id + 1):
+            scene = rng.choice(COMPOSER_SCENES)
+            style = rng.choice(SCORE_GENRES)
+            skill = clamp(rng.gauss(COMPOSER_SKILL_CENTRE[scene], 12.0), 5.0, 98.0)
+        composer = Composer(scene=scene, style=style, skill=skill, name=chosen["name"])
+
+        projects = list(self.state.director.projects)
+        projects[project_index] = replace(
+            projects[project_index], pending_score_genre=score_genre, pending_composer=composer)
+        self.state = replace(self.state, director=replace(self.state.director, projects=tuple(projects)))
+        aud, crit = resolve_score_effect(composer, score_genre)
+        return {
+            "composer_name": composer.name,
+            "score_genre": score_genre,
+            "salary_millions": chosen["salary_millions"],
+            "fit": "exactly this score" if style_fit(composer.style, score_genre) else "not what this score is",
+            "audience_read": "helps" if aud > 0 else ("hurts" if aud < 0 else "neutral"),
+            "critic_read": "helps" if crit > 0 else ("hurts" if crit < 0 else "neutral"),
+            "needle_drops_available": needle_drop_tokens(score_genre, slot.budget_ask),
+        }
+
+    def needle_drop_status(self, project_index: int) -> dict:
+        """§B.1 — licensed music. composer.needle_drop_tokens() gates it on the score genre (an
+        orchestral score doesn't use licensed tracks) and, for a second slot, on a real marketing
+        budget. When there are none, the reason is stated plainly rather than the option vanishing
+        (12's Class C rule)."""
+        slot = self._director_slot(project_index)
+        genre = slot.pending_score_genre
+        if genre is None:
+            return {"project_index": project_index, "available_slots": 0, "slots_used": 0,
+                    "reason": "Pick a score genre first."}
+        tokens = needle_drop_tokens(genre, slot.budget_ask)
+        if tokens == 0:
+            reason = f"{genre.replace('_', '-').title()} scores don't use licensed music."
+        elif tokens == 1:
+            reason = "Marketing budget won't carry a second track."
+        else:
+            reason = ""
+        return {
+            "project_index": project_index,
+            "score_genre": genre,
+            "available_slots": tokens,
+            "slots_used": slot.needle_drops_used,
+            "slots_left": max(0, tokens - slot.needle_drops_used),
+            "reason": reason,
+        }
+
+    def spend_needle_drop(self, project_index: int) -> dict:
+        status = self.needle_drop_status(project_index)
+        if status["slots_left"] <= 0:
+            raise ValueError("no needle-drop slots left — check needle_drop_status(i) first")
+        projects = list(self.state.director.projects)
+        projects[project_index] = replace(
+            projects[project_index], needle_drops_used=projects[project_index].needle_drops_used + 1)
+        self.state = replace(self.state, director=replace(self.state.director, projects=tuple(projects)))
+        return self.needle_drop_status(project_index)
+
+    def edit_outcome_detail(self) -> dict | None:
+        """§B.2 — who actually held the scissors on your last finished film, and why.
+
+        resolve_edit()'s three real outcomes (you had final cut / you contested it on Prestige /
+        the studio simply had it) were resolved and discarded. Returns None until a directed film
+        has actually finished."""
+        for film in reversed(self._directed_filmography):
+            detail = film.get("edit")
+            if detail is None:
+                continue
+            if detail["had_final_cut"]:
+                headline = "You had it."
+                why = ("You paid for it." if detail["took_fee_cut"]
+                       else "Your standing carried it.")
+            elif detail["contested"]:
+                headline = "You fought for it."
+                why = "Your Prestige bought you a say. You and the studio met in the edit."
+            else:
+                headline = "They took it."
+                why = ("You ran long, and it cost you the cut you'd earned."
+                       if detail["overage_stripped_it"]
+                       else "It was never yours to hold.")
+            return {
+                "title": film.get("title") or film.get("genre", "the film"),
+                "headline": headline,
+                "attribution": why,
+                "reshot": detail["reshot"],
+                "reshot_note": "It went back for reshoots after a bad screening." if detail["reshot"] else "",
+                **detail,
+            }
+        return None
 
     # ---- Signature (§7.8) — Visual/Tonal/Thematic register, set once per project, same pattern
     # as casting/shoot style. Each defaults (director_status()'s own per-project read) to the
@@ -2898,6 +3589,7 @@ class Session:
         self._board_utility = []
         self._board_difficulty = []
         self._negotiated = []
+        self._callback_used = []
 
         # Best billing tier of everything actually worked this year, not just whichever role
         # happened to resolve last — a lead role's Heat-decay resistance shouldn't get downgraded

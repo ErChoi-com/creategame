@@ -493,9 +493,11 @@ Not a die roll at the end of the year — a **strategic mini-season occupying on
 ```
 BuzzScore = 0.34·YourNotices     + 0.20·FilmCriticScore
           + 0.14·CampaignSpend   + 0.12·Prestige
-          + 0.10·NarrativeBonus  + 0.10·CategoryAdvantage
+          + NarrativeBonus       + CategoryAdvantage
           + N(0, 9)
 ```
+
+NarrativeBonus and CategoryAdvantage are added at full scale, not weighted like the four terms above — they're already real, final-size point deltas (the table below, and "CategoryAdvantage +18"), the same sizing Vote splitting's own −9 carries. An earlier pass weighted them at 0.10 each, the same "score fed a weight sized for it" mismatch CampaignSpend needed its own fix for — a stated "+20" posthumous narrative was landing as a real +2.0.
 
 Note it reads `YourNotices`, not `YourPerformance`. **Awards do not reward being good; they reward being *seen* to be good.** A brilliant turn in a film nobody reviewed scores badly here — which is both true and a good reason to care about release strategy.
 

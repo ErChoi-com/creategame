@@ -13,8 +13,6 @@ BUZZ_SPOTLIGHT_WEIGHT = 0.34
 BUZZ_CRITIC_WEIGHT = 0.20
 BUZZ_CAMPAIGN_WEIGHT = 0.14
 BUZZ_PRESTIGE_WEIGHT = 0.12
-BUZZ_NARRATIVE_WEIGHT = 0.10
-BUZZ_CATEGORY_WEIGHT = 0.10
 BUZZ_NOISE_SD = 9.0
 
 CAMPAIGN_COST_LO = 0.4  # $M
@@ -32,6 +30,18 @@ def _campaign_spend_scaled(campaign_spend: float) -> float:
 CATEGORY_ADVANTAGE_LEAD_IN_SUPPORTING = 18.0
 CATEGORY_FRAUD_CAUGHT_CHANCE = 0.35
 CATEGORY_FRAUD_NOTORIETY = 6.0
+
+# web-design/A-engine-change-specs.md §A.4 (E3) — being caught campaigning a lead in supporting was
+# a flat 35% regardless of how visible you are, how blatant the reclassification is, how loudly you
+# spent, or how many times you had already tried it. That is the no-coinflip rule's exact target:
+# the decision is identical every time it is offered. Each factor is multiplicative and centred so
+# the neutral case (Notoriety 50, supporting billing, minimum spend, no priors) is still 0.35.
+FRAUD_BASE_CAUGHT = CATEGORY_FRAUD_CAUGHT_CHANCE
+FRAUD_NOTORIETY_COEF = 0.010  # per Notoriety point above 50 — the press already watches you
+FRAUD_BLATANCY = {"lead": 1.45, "supporting": 1.00, "bit": 0.75}  # how obvious the reclassification is
+FRAUD_SPEND_COEF = 0.12  # per $M above CAMPAIGN_COST_LO — a loud campaign invites the scrutiny
+FRAUD_REPEAT_MULT = 1.60  # compounding, per prior attempt — the trick stops working
+FRAUD_CAUGHT_BOUNDS = (0.08, 0.92)
 
 VOTE_SPLITTING_PENALTY = -9.0
 
@@ -87,9 +97,36 @@ def narrative_bonus(ctx: NarrativeContext) -> float:
     return max(applicable, key=abs)
 
 
-def category_fraud(rng: random.Random) -> tuple[float, bool, float]:
-    """Lead-in-supporting campaign strategy. Returns (category_advantage, caught, notoriety_delta)."""
-    caught = rng.random() < CATEGORY_FRAUD_CAUGHT_CHANCE
+def category_fraud_caught_probability(
+    notoriety: float = 50.0,
+    billing: str = "supporting",
+    campaign_spend: float = CAMPAIGN_COST_LO,
+    prior_attempts: int = 0,
+) -> float:
+    """§A.4 (E3) — the probability the reclassification gets called out, read off the four things
+    that actually determine it. Every argument defaults to its neutral value, so calling this bare
+    returns FRAUD_BASE_CAUGHT exactly."""
+    p = FRAUD_BASE_CAUGHT
+    p *= 1.0 + FRAUD_NOTORIETY_COEF * (notoriety - 50.0)
+    p *= FRAUD_BLATANCY.get(billing, 1.0)
+    p *= 1.0 + FRAUD_SPEND_COEF * max(0.0, campaign_spend - CAMPAIGN_COST_LO)
+    p *= FRAUD_REPEAT_MULT ** max(0, prior_attempts)
+    return clamp(p, *FRAUD_CAUGHT_BOUNDS)
+
+
+def category_fraud(
+    rng: random.Random,
+    notoriety: float = 50.0,
+    billing: str = "supporting",
+    campaign_spend: float = CAMPAIGN_COST_LO,
+    prior_attempts: int = 0,
+) -> tuple[float, bool, float]:
+    """Lead-in-supporting campaign strategy. Returns (category_advantage, caught, notoriety_delta).
+
+    The four keyword arguments are §A.4's E3 factors; all default to the neutral case, which keeps
+    every pre-E3 call site — and this function's own flat-0.35 behaviour there — unchanged."""
+    caught = rng.random() < category_fraud_caught_probability(
+        notoriety, billing, campaign_spend, prior_attempts)
     notoriety_delta = CATEGORY_FRAUD_NOTORIETY if caught else 0.0
     return CATEGORY_ADVANTAGE_LEAD_IN_SUPPORTING, caught, notoriety_delta
 
@@ -103,13 +140,22 @@ def buzz_score(
     category_advantage: float,
     rng: random.Random,
 ) -> float:
+    """narrative_bonus_value/category_advantage are already real, final-scale point deltas
+    (NARRATIVE_BONUSES/CATEGORY_ADVANTAGE_LEAD_IN_SUPPORTING above — same sizing as
+    VOTE_SPLITTING_PENALTY, which apply_vote_splitting() below already adds unweighted) — not
+    0-100 scores like the four terms above them. The original formula weighted them at 0.10 each,
+    the same "score fed a weight designed for it" mismatch _campaign_spend_scaled() exists to fix
+    for CampaignSpend, crushing a stated "+20" posthumous narrative down to a real +2.0 and an
+    "advantage +18" category play down to +1.8 — both design/part-04 §4.11's own prose and its
+    vote-splitting sibling agree these are meant to land at full scale, so they're added directly
+    here instead of re-weighted."""
     return clamp(
         BUZZ_SPOTLIGHT_WEIGHT * your_spotlight
         + BUZZ_CRITIC_WEIGHT * film_critic_score
         + BUZZ_CAMPAIGN_WEIGHT * _campaign_spend_scaled(campaign_spend)
         + BUZZ_PRESTIGE_WEIGHT * prestige
-        + BUZZ_NARRATIVE_WEIGHT * narrative_bonus_value
-        + BUZZ_CATEGORY_WEIGHT * category_advantage
+        + narrative_bonus_value
+        + category_advantage
         + rng.gauss(0.0, BUZZ_NOISE_SD),
         0.0, 100.0,
     )
