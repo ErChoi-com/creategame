@@ -51,6 +51,9 @@ export interface ResumeVm {
   prepChosen: boolean;
   scenesPlayed: number;
   scenesTotal: number;
+  /** How long one pass through the scenes is. A season plays them twice (§5.18), and
+   *  `scene_brief()` is indexed WITHIN a pass — so the fourth played scene is brief 0 again. */
+  scenesPerPass: number;
   /** The screen this project should reopen at. */
   screenId: string;
   /** …and the props it needs, which for a scene is which scene. */
@@ -60,7 +63,7 @@ export interface ResumeVm {
 export function resumeVm(raw: unknown): ResumeVm {
   const none: ResumeVm = {
     active: false, genre: "", billing: "", isSeries: false, prepChosen: false,
-    scenesPlayed: 0, scenesTotal: 0, screenId: "", sceneIndex: 0,
+    scenesPlayed: 0, scenesTotal: 0, scenesPerPass: 0, screenId: "", sceneIndex: 0,
   };
   if (raw === null || raw === undefined) return none;
   const d = asDict(raw);
@@ -69,6 +72,9 @@ export function resumeVm(raw: unknown): ResumeVm {
   const played = asNum(d["scenes_played"], 0);
   const total = asNum(d["scenes_total"], 0);
   const prep = asBool(d["prep_chosen"]);
+  // Falls back to the full total, which is correct for a film (one pass) and is the safe read for
+  // anything that doesn't report it.
+  const perPass = Math.max(1, asNum(d["scenes_per_pass"], total || 1));
   // The chain, in order: prep -> the scenes -> the cut. Everything between prep and the first
   // scene (script notes, the chair, marketing) is optional and reachable forward from prep, so a
   // resume that has prep already chosen goes to the shoot rather than back through them.
@@ -82,8 +88,10 @@ export function resumeVm(raw: unknown): ResumeVm {
     prepChosen: prep,
     scenesPlayed: played,
     scenesTotal: total,
+    scenesPerPass: perPass,
     screenId,
-    sceneIndex: Math.min(played, Math.max(0, total - 1)),
+    // Within the pass, never across the project — scene_brief() raises past the last brief.
+    sceneIndex: played % perPass,
   };
 }
 

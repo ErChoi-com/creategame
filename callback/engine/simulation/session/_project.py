@@ -172,6 +172,11 @@ class ProjectMixin:
             "prep_chosen": self._prep_choice is not None,
             "scenes_played": len(self._scenes),
             "scenes_total": per_pass * passes,
+            # …and how long ONE pass is, because scene_brief() is indexed within a pass, not
+            # across the project: a season plays scene_names() twice, so its fourth played scene
+            # is brief 0 again. A caller that indexes briefs by scenes_played walks off the end at
+            # the finale.
+            "scenes_per_pass": per_pass,
         }
 
     # ---- prep -----------------------------------------------------------------------------

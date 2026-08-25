@@ -1,0 +1,115 @@
+# 06 — IS IT A SANDBOX?
+
+Measured, not asserted. Every number below comes from running the engine headlessly across many
+seeds with distinct, plausible playstyles; the harnesses are in `scratchpad/` (`playstyles.py`,
+`playstyles2.py`, `standing.py`, `prestige.py`).
+
+The pass condition is CLAUDE.md's own: **no path strictly best, no path a dead end.**
+
+## Verdict
+
+**Sandbox-shaped, not sandbox-behaving.** The structure is genuinely open — two careers on one
+calendar, a world that resolves without you, no win condition, real alternatives to working. But
+four of the systems that are supposed to differentiate playstyles do not reach the career layer,
+and one line is strictly dominant. Right now the prose is carrying more weight than the simulation,
+which is the reverse of "sandbox first, text RPG second".
+
+## What genuinely works
+
+- **The world runs without you.** Every board listing never taken is resolved in the background.
+  A 68-year run accumulated **1,685** of them, each with its own ROI and critic band, and the
+  obituary reads them back. This is real, and it is the strongest sandbox element in the game.
+- **Theatre is a real differentiated line.** Prestige after 38 years: **0.4** baseline vs **11.2**
+  with a theatre season every third year (max 24.0). It costs two quarters and the acting year, and
+  the runs that took it ended at a *lower* visibility band. That is a genuine trade with a genuine
+  payoff — the shape every other line should have.
+- **The directing slate is real triage.** Four projects, momentum decaying on everything untouched,
+  one action a quarter.
+- **The obituary reports without editorialising**, as 10 requires.
+
+## What does not
+
+### 1. Awards are unreachable — an entire pillar that never fires
+
+`awards_campaign_available()` gates on `spotlight >= AWARDS_SPOTLIGHT_THRESHOLD` (68.0,
+`session/_base.py`). Best spotlight observed across six full careers playing the optimal line
+(hold-back on the pivot, `live_it` prep, agent worked every year): **57.9**, median ≈ 46.
+
+`awards_campaign_available()` returned True **zero times in 24 careers.**
+
+Six categories, campaign spend, category fraud, the narrative bonus, the win-bonus meters, all of
+06 §Awards and all of the AWARDS copy — built, wired, and never seen.
+
+### 2. Prestige is unreachable by acting
+
+Baseline prestige after 38 years and ~28 credits: **0.4 / 100**. Only theatre moves it. So "the
+serious actor" — one of the game's obvious fantasies — has exactly one route, and that route is
+not acting. Since `standing_band` leans on prestige, this also pins the band: careers end at
+"working" or "unknown" no matter what.
+
+### 3. Working your agent is strictly dominant
+
+Median credits over 38 years, 10 seeds, identical otherwise:
+
+| line | credits | hits | raves |
+|---|---|---|---|
+| act | 14 | 0 | 2 |
+| **act + `try_advance_agent_tier()` every year** | **28** | **2–3** | **4–5** |
+
+Twice the career. It costs no quarters and carries no risk. That is the "strictly best path" the
+project's core value forbids.
+
+### 4. Scene play does not reach the career layer
+
+The same strategy crossed with three ways of acting every scene — match the note, hold back on the
+pivot, play against it — over 38 years:
+
+| scenes | credits | hits | raves | $M | standing |
+|---|---|---|---|---|---|
+| safe | 28 | 2 | 5 | −1.1 | working |
+| bold | 28 | 3 | 4 | −1.3 | working |
+| against | 29 | 3 | 4 | −1.2 | working |
+
+It *does* move the meters — bold ends at affection 22.3 / notoriety 3.1 against safe's 16.0 / 12.1,
+and playing against everything is worse across the board, exactly as designed. It just never moves
+enough to change a band, so nothing downstream notices.
+
+15 §3.1a calls the shoot "the highest-value writing surface in the game". It is now fully legible
+and mechanically inert at career scale.
+
+### 5. Everyone dies broke
+
+Net worth at 60, every acting line: **−1.1M to −2.4M**. The lifestyle floor ratchets up with income
+and never comes down; income never catches it. `cut_lifestyle_floor()` exists and part-11 calls it
+"the correct move almost nobody makes in time" — but if *nobody* can stay solvent, it is not a
+missed move, it is the only move.
+
+### 6. Relationships never survive a career
+
+`obituary_summary()["kept"]` was **0 in every run measured**, so the obituary always reads "Nobody
+from the work is still in your life." 07 calls the Rolodex "a relationship game"; nothing persists.
+
+### 7. The project is a corridor, not an activity
+
+Accepting a role enters a ~12-screen linear sequence (prep → notes → chair → marketing → three
+scenes → cut → release → aftermath → awards → franchise) that cannot be left. The client had to
+grow an explicit resume path because the chain assumes you never step out, and the board is locked
+while a film is open.
+
+A sandbox wants a film to be *a thing you are doing*. This is a mode you enter.
+
+## Also found
+
+- **The season's two-pass shoot is not implemented client-side.** §5.18 wants a season played as
+  premiere + finale (two passes through `scene_names()`); the client plays three scenes and
+  releases, so `_choose_release_series()` pads the finale with neutral positions every time. A
+  whole project type is running at half its design.
+- **`play_scene()` accepts a partial scene and dies later.** `resolve_scene_positions()` indexes
+  `choices[d]` directly while treating the note with `.get(d, WITH)`, so a missing dial is a
+  `KeyError` at `choose_release()` rather than a defaulted position at the call that was wrong.
+
+## The one-line summary
+
+The sandbox exists in the structure and in the world simulation. It does not yet exist in the
+*consequences*: four systems that should make playstyles diverge are either unreachable (awards,
+prestige-by-acting), dominant (the agent), or inert at the scale that matters (the shoot).

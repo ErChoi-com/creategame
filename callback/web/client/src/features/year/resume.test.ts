@@ -19,6 +19,7 @@ const MID_SHOOT = {
   prep_chosen: true,
   scenes_played: 1,
   scenes_total: 3,
+  scenes_per_pass: 3,
 };
 
 describe("17 §1.6 — where a reload puts the player back", () => {
@@ -48,17 +49,26 @@ describe("17 §1.6 — where a reload puts the player back", () => {
     expect(vm.screenId).toBe("project/rating");
   });
 
-  it("never points past the last scene, whatever the counts say", () => {
-    // Defensive: a scenes_played that exceeds scenes_total must not index a scene that isn't there.
+  it("never points past the last brief, whatever the counts say", () => {
+    // Defensive: a scenes_played beyond the total must not index a brief that isn't there.
     const vm = resumeVm({ ...MID_SHOOT, scenes_played: 9, scenes_total: 3 });
     expect(vm.sceneIndex).toBeLessThan(3);
   });
 
-  it("carries a season's two passes, so a renewed show doesn't resume halfway", () => {
-    const vm = resumeVm({ ...MID_SHOOT, is_series: true, scenes_played: 4, scenes_total: 6 });
+  it("indexes a season's scene WITHIN its pass, not across the project", () => {
+    // §5.18 — a season plays scene_names() twice, and scene_brief() is indexed within a pass. The
+    // fifth played scene is brief 1 of the finale, NOT brief 4, which does not exist and raises.
+    const vm = resumeVm({
+      ...MID_SHOOT,
+      is_series: true,
+      scenes_played: 4,
+      scenes_total: 6,
+      scenes_per_pass: 3,
+    });
     expect(vm.isSeries).toBe(true);
     expect(vm.screenId).toBe("project/scene");
-    expect(vm.sceneIndex).toBe(4);
+    expect(vm.sceneIndex).toBe(1);
+    expect(vm.sceneIndex).toBeLessThan(vm.scenesPerPass);
   });
 
   it("is total against a dict missing every field but one", () => {
