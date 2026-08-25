@@ -20,7 +20,7 @@ world/        guilds, strikes, genre cycles, the background industry + trades di
 genre/        the franchise sequel-value curve (§9.5)
 studio/       slate-tier economics and the Marketing curve (§8.2)
 simulation/   career.py + full_career.py (orchestration), verify.py (verification against
-              design/part-14), session.py (the player-facing façade), cli.py (the terminal game)
+              design/part-14), session/ (the player-facing façade, split into domain mixins), cli.py (the terminal game)
 tests/        unit tests for every package above, including regression tests for the two
               v9-fixed constants
 ```
