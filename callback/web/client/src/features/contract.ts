@@ -125,6 +125,15 @@ export function asList(v: unknown): unknown[] {
 export function asDictList(v: unknown): Record<string, unknown>[] {
   return asList(v).map(asDict);
 }
+/** `campaign_spend_options()` returns list[tuple[float, label]] — a NUMBER key, not a string, so
+ *  asPairs() would stringify the amount the engine is about to deduct. */
+export function asNumberPairs(v: unknown): { amount: number; label: string }[] {
+  return asList(v)
+    .map((row) => (Array.isArray(row) ? row : []))
+    .filter((row) => row.length >= 2)
+    .map((row) => ({ amount: asNum(row[0]), label: asStr(row[1]) }));
+}
+
 /** Session's `*_options()` methods return list[tuple[key, label]]. */
 export function asPairs(v: unknown): { key: string; label: string }[] {
   return asList(v)

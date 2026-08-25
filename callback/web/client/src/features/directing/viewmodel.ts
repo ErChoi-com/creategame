@@ -382,6 +382,55 @@ export function franchiseOptions(
   });
 }
 
+/* ---- building on your own back catalogue (09 §9) ------------------------------------------------
+ * Two more answers to "what is it?", both of which turn films you already made into an input.
+ * A spin-off is created outright (the parent's own indispensability seeds it); a reboot is a real
+ * ask against how long the property has been cold and how big it once was. */
+
+export interface SpinoffOptionVm {
+  franchiseId: string;
+  genre: string;
+  indispensability: number;
+  sub: string;
+}
+
+export function spinoffOptions(raw: unknown, sub: (genre: string) => string): SpinoffOptionVm[] {
+  return asDictList(raw).map((d) => {
+    const genre = asStr(d["genre"], "picture");
+    return {
+      franchiseId: asStr(d["franchise_id"]),
+      genre,
+      indispensability: asNum(d["indispensability"], 0),
+      sub: sub(genre),
+    };
+  });
+}
+
+export interface RebootOptionVm {
+  franchiseId: string;
+  genre: string;
+  yearsDormant: number;
+  peakIndispensability: number;
+  sub: string;
+}
+
+export function rebootOptions(
+  raw: unknown,
+  sub: (genre: string, years: number) => string,
+): RebootOptionVm[] {
+  return asDictList(raw).map((d) => {
+    const genre = asStr(d["genre"], "picture");
+    const years = asNum(d["years_dormant"], 0);
+    return {
+      franchiseId: asStr(d["franchise_id"]),
+      genre,
+      yearsDormant: years,
+      peakIndispensability: asNum(d["peak_indispensability"], 0),
+      sub: sub(genre, years),
+    };
+  });
+}
+
 export interface LabelledOption {
   key: string;
   label: string;

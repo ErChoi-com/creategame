@@ -21,6 +21,8 @@ import {
   CARD,
   CASTING,
   DEAL,
+  DIR_RELEASE,
+  DIR_SCRIPT_NOTE,
   EDIT,
   EXPANSION,
   FINAL_CUT,
@@ -50,7 +52,7 @@ import {
   Speaks,
   Stack,
 } from "../../ui/controls";
-import { propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
+import { asNumberPairs, propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
 import {
   actionResultVm,
   askOutcomeVm,
@@ -72,8 +74,10 @@ import {
   modifiersComplete,
   needleDropVm,
   projectAt,
+  rebootOptions,
   scoreGenres,
   slateVm,
+  spinoffOptions,
   titleCase,
   type ActionFlow,
   type PitchFlow,
@@ -328,6 +332,14 @@ function Project(props: Record<string, unknown>, ctx: Ctx): VNode {
           onClick={() => ctx.go("directing/score", { index: card.index })}
         />
         <Card
+          title={PROJECT.scriptNote}
+          onClick={() => ctx.go("directing/script-note", { index: card.index })}
+        />
+        <Card
+          title={PROJECT.release}
+          onClick={() => ctx.go("directing/release", { index: card.index })}
+        />
+        <Card
           title={PROJECT.scrap}
           sub={PROJECT.scrapNote}
           onClick={ctx.busy ? undefined : () => void scrap()}
@@ -352,14 +364,36 @@ function PitchBlocked(props: Record<string, unknown>, ctx: Ctx): VNode {
 }
 
 function PitchWhat(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const raw = useAsync(() => ctx.read(() => api.directingFranchiseOptions()));
-  if (raw === null)
+  const loaded = useAsync(async () => ({
+    franchises: await ctx.read(() => api.directingFranchiseOptions()),
+    // 09 §9 — the two verbs that make your own back catalogue an input rather than a record.
+    spinoffs: await ctx.read(() => api.directingSpinoffOptions()),
+    reboots: await ctx.read(() => api.directingRebootOptions()),
+  }));
+  if (loaded === null)
     return <Loading eyebrow={PITCH.what.eyebrow} title={PITCH.what.title} lede={PITCH.what.lede} />;
-  const franchises = franchiseOptions(raw, PITCH.what.sequelSub);
+  const franchises = franchiseOptions(loaded.franchises, PITCH.what.sequelSub);
+  const spinoffs = spinoffOptions(loaded.spinoffs, PITCH.what.spinoffSub);
+  const reboots = rebootOptions(loaded.reboots, PITCH.what.rebootSub);
 
   const pick = (what: PitchFlow["what"], franchiseId: string | null) => {
     pitch = { ...pitch, step: 2, what, franchiseId };
     ctx.go("directing/pitch-kind");
+  };
+
+  // A spin-off is created outright and is immediately pitchable, so it goes straight into the
+  // flow as the franchise it just became.
+  const spinOff = async (parentId: string) => {
+    const newId = await ctx.act(() => api.launchDirectingSpinoff(parentId));
+    if (newId) pick("franchise", newId);
+  };
+
+  // A reboot is a real ask against how long it has been cold — it can simply be refused, and a
+  // refusal costs nothing, so it stays on the screen to try again another year.
+  const reboot = async (id: string) => {
+    const granted = await ctx.act(() => api.pitchReboot(id));
+    if (granted) pick("franchise", id);
+    else ctx.replace("directing/reboot-refused");
   };
 
   return (
@@ -393,8 +427,52 @@ function PitchWhat(_props: Record<string, unknown>, ctx: Ctx): VNode {
           ))}
         </CardGrid>
       )}
+      <p class="eyebrow">{PITCH.what.spinoffHeading}</p>
+      {spinoffs.length === 0 ? (
+        <Speaks>{PITCH.what.noSpinoffs}</Speaks>
+      ) : (
+        <CardGrid>
+          {spinoffs.map((f) => (
+            <Card
+              key={f.franchiseId}
+              title={titleCase(f.genre)}
+              sub={f.sub}
+              onClick={ctx.busy ? undefined : () => void spinOff(f.franchiseId)}
+            />
+          ))}
+        </CardGrid>
+      )}
+
+      <p class="eyebrow">{PITCH.what.rebootHeading}</p>
+      {reboots.length === 0 ? (
+        <Speaks>{PITCH.what.noReboots}</Speaks>
+      ) : (
+        <CardGrid>
+          {reboots.map((f) => (
+            <Card
+              key={f.franchiseId}
+              title={titleCase(f.genre)}
+              sub={f.sub}
+              meta={PITCH.what.rebootAsk}
+              onClick={ctx.busy ? undefined : () => void reboot(f.franchiseId)}
+            />
+          ))}
+        </CardGrid>
+      )}
+
       <ButtonRow>
         <Button label={PITCH.back} onClick={() => ctx.back()} />
+      </ButtonRow>
+    </Screen>
+  );
+}
+
+function RebootRefused(_props: Record<string, unknown>, ctx: Ctx): VNode {
+  return (
+    <Screen eyebrow={PITCH.what.rebootHeading}>
+      <Speaks>{PITCH.what.rebootRefused}</Speaks>
+      <ButtonRow>
+        <Button label={PITCH.blocked.back} primary onClick={() => ctx.resetTo("directing/slate")} />
       </ButtonRow>
     </Screen>
   );
@@ -963,6 +1041,94 @@ function SignatureScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
   );
 }
 
+/* ---- the director's own script notes and release control ---------------------------------------
+ * Both existed in the engine and neither was reachable, which left a film the player developed,
+ * financed and shot as something they then handed over at the door. */
+
+function DirectorScriptNote(props: Record<string, unknown>, ctx: Ctx): VNode {
+  const index = propNum(props, "index", -1);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const raw = useAsync(() => ctx.read(() => api.directorScriptNoteOptions()));
+  if (raw === null)
+    return (
+      <Loading
+        eyebrow={DIR_SCRIPT_NOTE.eyebrow}
+        title={DIR_SCRIPT_NOTE.title}
+        lede={DIR_SCRIPT_NOTE.lede}
+      />
+    );
+
+  const pick = async (key: string) => {
+    await ctx.act(() => api.chooseDirectorScriptNoteAction(index, key));
+    setChosen(key);
+  };
+
+  return (
+    <Screen eyebrow={DIR_SCRIPT_NOTE.eyebrow} title={DIR_SCRIPT_NOTE.title}>
+      <Speaks>{DIR_SCRIPT_NOTE.lede}</Speaks>
+      <CardGrid>
+        {labelledOptions(raw).map((o) => (
+          <Card
+            key={o.key}
+            title={o.label}
+            selected={chosen === o.key}
+            onClick={ctx.busy ? undefined : () => void pick(o.key)}
+          />
+        ))}
+      </CardGrid>
+      <ButtonRow>
+        <Button label={DIR_SCRIPT_NOTE.done} primary onClick={() => ctx.back()} />
+      </ButtonRow>
+    </Screen>
+  );
+}
+
+function DirectorRelease(props: Record<string, unknown>, ctx: Ctx): VNode {
+  const index = propNum(props, "index", -1);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [asked, setAsked] = useState(false);
+  const raw = useAsync(() => ctx.read(() => api.directorReleaseOptions()));
+  if (raw === null)
+    return <Loading eyebrow={DIR_RELEASE.eyebrow} title={DIR_RELEASE.title} lede={DIR_RELEASE.lede} />;
+
+  const pick = async (key: string) => {
+    await ctx.act(() => api.requestDirectorReleaseStrategy(index, key));
+    setChosen(key);
+  };
+  const push = async () => {
+    await ctx.act(() => api.requestDirectorMarketingPushAction(index));
+    setAsked(true);
+  };
+
+  return (
+    <Screen eyebrow={DIR_RELEASE.eyebrow} title={DIR_RELEASE.title}>
+      {/* 09 §11 — the same request-vs-outcome rule the actor's release runs on: you ask, they
+          decide, and both halves get reported. */}
+      <Speaks>{DIR_RELEASE.lede}</Speaks>
+      <CardGrid>
+        {labelledOptions(raw).map((o) => (
+          <Card
+            key={o.key}
+            title={o.label}
+            selected={chosen === o.key}
+            onClick={ctx.busy ? undefined : () => void pick(o.key)}
+          />
+        ))}
+      </CardGrid>
+      <ReadBlock line={DIR_RELEASE.marketingRead} />
+      {asked ? <Speaks>{DIR_RELEASE.marketingAsked}</Speaks> : null}
+      <ButtonRow>
+        <Button
+          label={DIR_RELEASE.marketing}
+          disabled={ctx.busy || asked}
+          onClick={() => void push()}
+        />
+        <Button label={DIR_RELEASE.done} primary onClick={() => ctx.back()} />
+      </ButtonRow>
+    </Screen>
+  );
+}
+
 /* ---- 09 §11: the deal --------------------------------------------------------------------------- */
 
 function Deal(props: Record<string, unknown>, ctx: Ctx): VNode {
@@ -1426,14 +1592,15 @@ function ExpansionOutcome(props: Record<string, unknown>, ctx: Ctx): VNode {
   );
 }
 
-/** The campaign spends, in $M. Four discrete asks rather than a slider — the game does not have a
- *  continuous money control anywhere else, and a slider would imply a precision the roll lacks. */
-const AWARD_SPENDS = [0, 2, 5, 10];
-
 function Awards(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const available = useAsync(() => ctx.read(() => api.directorAwardsCampaignAvailable()));
-  if (available === null)
+  const loaded = useAsync(async () => ({
+    available: await ctx.read(() => api.directorAwardsCampaignAvailable()),
+    spends: await ctx.read(() => api.campaignSpendOptions()),
+  }));
+  if (loaded === null)
     return <Loading eyebrow={AWARDS.eyebrow} title={AWARDS.title} lede={AWARDS.lede} />;
+  const available = loaded.available;
+  const spends = asNumberPairs(loaded.spends);
 
   const run = async (spend: number) => {
     const result = await ctx.act(() => api.runDirectorAwardsCampaign(spend));
@@ -1446,13 +1613,13 @@ function Awards(_props: Record<string, unknown>, ctx: Ctx): VNode {
       {available ? null : <Speaks>{AWARDS.locked}</Speaks>}
       <p class="eyebrow">{AWARDS.spendHeading}</p>
       <CardGrid>
-        {AWARD_SPENDS.map((s) => (
+        {spends.map((s) => (
           <Card
-            key={s}
-            title={money(s)}
+            key={s.amount}
+            title={s.label}
             meta={AWARDS.run}
             lockedReason={available ? null : AWARDS.locked}
-            onClick={ctx.busy ? undefined : () => void run(s)}
+            onClick={ctx.busy ? undefined : () => void run(s.amount)}
           />
         ))}
       </CardGrid>
@@ -1487,6 +1654,7 @@ export const directing: Feature = {
     "directing/pitch-cast": PitchCast,
     "directing/pitch-blocked": PitchBlocked,
     "directing/pitch-refused": PitchRefused,
+    "directing/reboot-refused": RebootRefused,
     "directing/action": Action,
     "directing/action-modifiers": ActionModifiers,
     "directing/action-result": ActionResult,
@@ -1494,6 +1662,8 @@ export const directing: Feature = {
     "directing/signature": SignatureScreen,
     "directing/deal": Deal,
     "directing/deal-outcome": DealOutcome,
+    "directing/script-note": DirectorScriptNote,
+    "directing/release": DirectorRelease,
     "directing/casting": DirectorCasting,
     "directing/shoot-style": ShootStyle,
     "directing/final-cut": FinalCut,

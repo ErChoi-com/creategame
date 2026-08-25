@@ -87,6 +87,8 @@ export const PROJECT = {
   finalCut: "Final cut",
   score: "The score",
   needleDrops: "Licensed music",
+  scriptNote: "Notes on the script",
+  release: "How it goes out",
   scrap: "Walk away from it",
   scrapNote: "No cost, no roll. The slot comes back.",
   missing: "That project isn't on the slate any more.",
@@ -110,6 +112,20 @@ export const PITCH = {
       `Installment ${n}. ${since <= 1 ? "Last one is barely cold." : `${since} years since the last one.`}`,
     youDirectedIt: "You directed the last one.",
     noFranchises: "Nothing you're in is live enough to continue.",
+    // Two more answers to "what is it?" — both build on a back catalogue you already have, which
+    // is what makes your own history an input rather than a record.
+    spinoffHeading: "Spin something off",
+    spinoffSub: (genre: string) =>
+      `Somebody in the ${genre} was more interesting than the lead. Give them their own.`,
+    noSpinoffs: "Nothing of yours is big enough for anyone to want more of.",
+    rebootHeading: "Bring something back",
+    rebootSub: (genre: string, years: number) =>
+      `The ${genre}. ${years} years cold — long enough that it might read as new.`,
+    noReboots: "Nothing of yours has been dead long enough to be worth reviving.",
+    // pitch_reboot() is a real ask against the property's own dormancy and peak, not a formality.
+    rebootAsk: "Ask them",
+    rebootRefused: "Nobody wants it back yet. It costs nothing to ask again in a few years.",
+    rebootGranted: "They'll put it back on the schedule. It's yours to pitch.",
   },
   kind: {
     eyebrow: "Step two of five",
@@ -236,6 +252,28 @@ export const GREENLIGHT_FACTORS = {
   momentum: "Where it stands",
   bankability: "What your last films earned back",
   signature: "How it fits what you make",
+} as const;
+
+/* ---- the director's own script notes and release control -------------------------------------
+ * The actor has both of these (06). The director had neither in the client, which made a film you
+ * developed, financed and shot something you then handed over at the door. */
+
+export const DIR_SCRIPT_NOTE = {
+  eyebrow: "The script",
+  title: "What are you pushing it toward?",
+  lede: "You're the one who has to shoot it. That is the only authority this gives you.",
+  done: "Leave it",
+} as const;
+
+export const DIR_RELEASE = {
+  eyebrow: "The release",
+  title: "How does it go out?",
+  // 09 §11 — same request-vs-outcome rule the actor's release runs on: you ask, they decide.
+  lede: "You ask for a shape. What they actually do with it is theirs, and you find out on the day.",
+  marketing: "Ask them to spend on it",
+  marketingRead: "A bigger campaign is a phone call. Whether anyone picks up depends on what you're worth to them.",
+  marketingAsked: "You've made the call.",
+  done: "Leave it",
 } as const;
 
 /* ---- signature (09 §6) ------------------------------------------------------------------------ */

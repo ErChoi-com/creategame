@@ -58,7 +58,7 @@ import {
   Speaks,
   Stack,
 } from "../../ui/controls";
-import { propBool, propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
+import { asNumberPairs, propBool, propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
 import {
   aftermathVm,
   allDialsSet,
@@ -779,15 +779,19 @@ function AwardsOffer(_props: Record<string, unknown>, ctx: Ctx): VNode {
   );
 }
 
-const AWARD_SPENDS = [0, 1, 3, 8];
-
 function AwardsCampaign(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const [category, setCategory] = useState<string | null>(null);
   const [fraud, setFraud] = useState(false);
-  const raw = useAsync(() => ctx.read(() => api.availableAwardCategories()));
-  if (raw === null)
+  const loaded = useAsync(async () => ({
+    categories: await ctx.read(() => api.availableAwardCategories()),
+    // The engine owns what a campaign costs (awards.CAMPAIGN_COST_LO/HI) and actually deducts it.
+    // The client used to invent four numbers of its own, which is a silent disagreement waiting.
+    spends: await ctx.read(() => api.campaignSpendOptions()),
+  }));
+  if (loaded === null)
     return <Loading eyebrow={AWARDS.campaign.eyebrow} title={AWARDS.campaign.title} lede={AWARDS.campaign.lede} />;
-  const categories = awardCategories(raw, AWARD_CATEGORY);
+  const categories = awardCategories(loaded.categories, AWARD_CATEGORY);
+  const spends = asNumberPairs(loaded.spends);
   const fraudAvailable = categories.some((c) => c.key === "supporting");
 
   const run = async (spend: number) => {
@@ -824,12 +828,12 @@ function AwardsCampaign(_props: Record<string, unknown>, ctx: Ctx): VNode {
       </CardGrid>
       <p class="eyebrow">{AWARDS.campaign.run}</p>
       <CardGrid>
-        {AWARD_SPENDS.map((s) => (
+        {spends.map((s) => (
           <Card
-            key={s}
-            title={money(s)}
+            key={s.amount}
+            title={s.label}
             lockedReason={category === null ? AWARDS.campaign.lede : null}
-            onClick={ctx.busy ? undefined : () => void run(s)}
+            onClick={ctx.busy ? undefined : () => void run(s.amount)}
           />
         ))}
       </CardGrid>
