@@ -9,10 +9,10 @@ import { signal } from "@preact/signals";
 
 import { ApiError, isGameActive, newGame } from "./api/client";
 import * as run from "./state/run";
-import { current, go, replaceScreen, resetTo, back, syncChrome } from "./state/chrome";
+import { current, go, originLine as originLineSignal, replaceScreen, resetTo, back, syncChrome } from "./state/chrome";
 import type { Chrome, Ctx } from "./features/contract";
 import { FEATURES } from "./features/registry";
-import { Button, ButtonRow, Screen, Speaks, Stack } from "./ui/controls";
+import { Button, ButtonRow, Screen, Speaks } from "./ui/controls";
 import { BottomNav, TopBar } from "./ui/shell";
 import "./ui/tokens.css";
 
@@ -83,6 +83,7 @@ function App() {
     resetTo: (id, props) => { resetTo(id, props); bump(); },
     back: () => { const ok = back(); bump(); return ok; },
     busy,
+    setOriginLine: (line: string) => { originLineSignal.value = line; },
     async act(fn) {
       try {
         const out = await run.act(fn);
@@ -107,17 +108,46 @@ function App() {
   if (failure.value) return <FailureScreen error={failure.value} onRetry={() => { failure.value = null; bump(); }} />;
   if (screen.id === "boot") return <BootScreen />;
 
+  // 10 — a finished run has exactly one destination. Checked here rather than in every screen that
+  // could be the last one, so no path can end a career and leave the player on a live hub.
+  if (ctx.chrome.isOver && !screen.id.startsWith("legacy/")) {
+    resetTo("legacy/obituary");
+  }
+
   const view = SCREENS[screen.id];
   if (!view) return <MissingScreen id={screen.id} onHome={() => ctx.resetTo("year/hub")} />;
+
+  // 03 §5 / 10 — the Origin's understated line, carried to the obituary decades later. It lives in
+  // a chrome signal because it has to outlive its own flow; it is injected as a prop here because
+  // features/ may not import state/ (08 §3).
+  const props =
+    screen.id === "legacy/obituary"
+      ? { ...(screen.props ?? {}), originLine: originLineSignal.value }
+      : (screen.props ?? {});
 
   const inOrigin = screen.id.startsWith("origin/");
   return (
     <>
       {inOrigin ? null : <TopBar onHome={() => ctx.resetTo("year/hub")} />}
-      {view(screen.props ?? {}, ctx)}
+      {/* Screens are functions, not components (contract.ts) — so calling `view(props, ctx)` here
+          inline would run every screen's hooks against App's OWN hook list, in call order. Two
+          screens with different hook counts then share slots, and one screen's cached fetch shows
+          up on the next one (the Origin's background options rendering under "What do you actually
+          want?"). Hosting the call in a keyed component gives each screen id its own hook list and
+          remounts it on navigation, which is what a screen stack means. */}
+      <ScreenHost key={screen.id} view={view} props={props} ctx={ctx} />
       {inOrigin ? null : <BottomNav activeId={screen.id} onOpen={(id) => ctx.go(id)} />}
     </>
   );
+}
+
+/** The one place a screen function becomes a component. See the note at its call site. */
+function ScreenHost(props: {
+  view: (p: Record<string, unknown>, ctx: Ctx) => ReturnType<typeof Screen>;
+  props: Record<string, unknown>;
+  ctx: Ctx;
+}) {
+  return props.view(props.props, props.ctx);
 }
 
 function BootScreen() {

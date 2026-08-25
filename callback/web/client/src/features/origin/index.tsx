@@ -9,7 +9,6 @@ import { useState } from "preact/hooks";
 
 import * as api from "../../api/session.generated";
 import { newGame } from "../../api/client";
-import { originLine as originLineSignal } from "../../state/chrome";
 import { ATTRIBUTE_STATEMENTS, ORIGIN, SACRIFICES, confirmProse } from "../../copy/origin";
 import {
   Button,
@@ -202,7 +201,7 @@ function Confirm(_props: Record<string, unknown>, ctx: Ctx): VNode {
               api.start(flow.background ?? "conservatory", flow.ambition ?? "work", attrsForStart(flow)),
             );
             // 03 §5 / 10 — the understated line, stored now and echoed back at the obituary.
-            originLineSignal.value = prose.originLine;
+            ctx.setOriginLine(prose.originLine);
             flow = emptyFlow(); // the flow dies at start() (17 §1.3)
             ctx.resetTo("year/hub");
           }}

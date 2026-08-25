@@ -1,0 +1,173 @@
+// web-design/07-the-year.md — the year's view models.
+//
+// 08 §5.2 — explicit and total. Every builder is a pure function that turns a loosely-shaped
+// Session dict into a stated fallback rather than `undefined` reaching a render.
+//
+// This module is pure: it takes already-fetched data as parameters and imports nothing from api/
+// or state/.
+import { asBool, asDict, asDictList, asList, asNum, asStr } from "../contract";
+import { LIVE, RECKONING } from "../../copy/year";
+
+/* ---- the year's budget (07 §The central fix) ---------------------------------------------------
+ * Quarters are the game's real currency, and the whole point of 07 is that they stop being a line
+ * on one screen. The VM carries both pools separately, because acting and directing share the
+ * calendar but not the same quarters. */
+
+export interface BudgetVm {
+  actorLeft: number;
+  actorTotal: number;
+  directorLeft: number;
+  directorTotal: number;
+  bothLive: boolean;
+  /** True when nothing can be spent on either career — the only state that forces the year to end. */
+  spent: boolean;
+}
+
+export const QUARTERS_PER_YEAR = 4; // simulation/session/_base.QUARTERS_PER_YEAR
+
+export function budgetVm(actorLeft: number, directorLeft: number, isDirecting: boolean): BudgetVm {
+  const a = Math.max(0, Math.min(QUARTERS_PER_YEAR, actorLeft));
+  const d = Math.max(0, Math.min(QUARTERS_PER_YEAR, directorLeft));
+  return {
+    actorLeft: a,
+    actorTotal: QUARTERS_PER_YEAR,
+    directorLeft: d,
+    directorTotal: QUARTERS_PER_YEAR,
+    bothLive: isDirecting,
+    spent: a <= 0 && (!isDirecting || d <= 0),
+  };
+}
+
+/* ---- what's live (07 §The hub) ------------------------------------------------------------------
+ * Not a status table — a short list of things currently in flight, each said as a sentence. */
+
+export interface LiveVm {
+  lines: string[];
+  isEmpty: boolean;
+}
+
+export function liveVm(input: {
+  directorProjects: unknown;
+  pendingFestivalSales: unknown;
+  /** `Session.is_series()` — the only in-flight ACTING signal the engine exposes today. There is
+   *  no "a role is in progress" read, so a film in flight cannot be reported here; a season can,
+   *  because is_series() is exactly that boolean. Stated rather than faked. */
+  isSeries: boolean;
+}): LiveVm {
+  const lines: string[] = [];
+  if (input.isSeries) lines.push(LIVE.series);
+
+  const projects = asDictList(asDict(input.directorProjects)["projects"]);
+  const shooting = projects.filter((p) => asBool(p["shooting"])).length;
+  const inDev = projects.length - shooting;
+  if (inDev > 0) lines.push(LIVE.directing(inDev));
+  if (shooting > 0) lines.push(LIVE.shooting);
+
+  for (const sale of asDictList(input.pendingFestivalSales)) {
+    const year = asNum(sale["expected_release_year"], 0);
+    if (year > 0) lines.push(LIVE.festivalPending(year));
+  }
+
+  return { lines, isEmpty: lines.length === 0 };
+}
+
+/* ---- money (07 §Money is a slow ratchet) ---------------------------------------------------------
+ * "The correct move almost nobody makes in time." The client's job is to show the floor against
+ * income clearly enough that a player can see it coming — and then not nag about it. */
+
+export interface MoneyVm {
+  netWorthMillions: number;
+  floorMillions: number;
+  /** True once the floor eats most of what a normal year brings in. A read, never a warning. */
+  tight: boolean;
+}
+
+export const FLOOR_TIGHT_RATIO = 0.5; // client threshold for emphasis only — the engine owns ruin
+
+export function moneyVm(raw: unknown): MoneyVm {
+  const d = asDict(raw);
+  const worth = asNum(d["net_worth_millions"], 0);
+  const floor = asNum(d["lifestyle_floor_millions"], 0);
+  return {
+    netWorthMillions: worth,
+    floorMillions: floor,
+    tight: worth > 0 && floor / worth >= FLOOR_TIGHT_RATIO,
+  };
+}
+
+/* ---- the strike (07 §Strikes) ----------------------------------------------------------------- */
+
+export interface StrikeVm {
+  active: boolean;
+  quartersRemaining: number;
+}
+
+export function strikeVm(raw: unknown): StrikeVm {
+  if (raw === null || raw === undefined) return { active: false, quartersRemaining: 0 };
+  const d = asDict(raw);
+  if (Object.keys(d).length === 0) return { active: false, quartersRemaining: 0 };
+  return { active: true, quartersRemaining: asNum(d["quarters_remaining"], 0) };
+}
+
+/* ---- the reckoning (07 §The year's end) -----------------------------------------------------------
+ * `end_year()` returns a list of loosely-shaped event dicts: directed films that wrapped, and
+ * festival sales that finally opened. Both narrow to the same shape rather than one of them
+ * rendering as a blank card. */
+
+export interface ReckoningItemVm {
+  headline: string;
+  lines: string[];
+  festivalSale: boolean;
+}
+
+export interface ReckoningVm {
+  items: ReckoningItemVm[];
+  isEmpty: boolean;
+}
+
+export function reckoningVm(raw: unknown): ReckoningVm {
+  const items = asDictList(raw).map((d): ReckoningItemVm => {
+    const title = asStr(d["title"]) || asStr(d["genre"], "A film");
+    const lines: string[] = [];
+    const critic = asStr(d["critic_band"]);
+    const audience = asStr(d["audience_band"]);
+    const roi = asStr(d["roi_band"]);
+    if (critic) lines.push(`Critics: ${critic}.`);
+    if (audience) lines.push(`Audiences: ${audience}.`);
+    if (roi) lines.push(`It made ${roi}.`);
+    const message = asStr(d["message"]);
+    if (message) lines.push(message);
+    const festivalSale = asBool(d["festival_sale"]) || asBool(d["festival_sale_resolved"]);
+    if (festivalSale) lines.push(RECKONING.festivalOpened);
+    return {
+      headline: title.charAt(0).toUpperCase() + title.slice(1),
+      lines: lines.length > 0 ? lines : ["It came out."],
+      festivalSale,
+    };
+  });
+  return { items, isEmpty: items.length === 0 };
+}
+
+/* ---- the world's own line (07 §The hub) ------------------------------------------------------------
+ * `trades()` returns a digest — several lines of the world talking about itself. The hub carries
+ * ONE of them; the whole digest belongs to the Trades tab (see features/pull/). */
+
+export function worldLine(raw: unknown): string {
+  const lines = asList(raw)
+    .map((v) => asStr(v))
+    .filter(Boolean);
+  return lines[0] ?? "";
+}
+
+export function tradeLines(raw: unknown): string[] {
+  return asList(raw)
+    .map((v) => asStr(v))
+    .filter(Boolean);
+}
+
+/* ---- shared ------------------------------------------------------------------------------------- */
+
+export interface LabelledOption {
+  key: string;
+  label: string;
+}

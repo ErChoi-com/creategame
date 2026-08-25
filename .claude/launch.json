@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "callback-web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "callback.web.server"],
+      "port": 8765,
+      "autoPort": true
+    }
+  ]
+}

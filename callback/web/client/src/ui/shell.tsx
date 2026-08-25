@@ -12,7 +12,8 @@ export const PULL_TABS = [
   { id: "pull/rolodex", label: "Rolodex" },
   { id: "pull/leverage", label: "Leverage" },
   { id: "pull/business", label: "Business" },
-  { id: "pull/filmography", label: "Films" },
+  // The filmography is 10's screen, not a fifth pull view — one screen, one owner (08 §3).
+  { id: "legacy/filmography", label: "Films" },
   { id: "pull/trades", label: "Trades" },
 ] as const;
 

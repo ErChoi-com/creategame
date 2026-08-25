@@ -19,6 +19,7 @@ const TONES: Record<string, Tone> = {
   neutral: "neutral",
   "wary of you": "bad",
   burned: "bad",
+  "burned before, and they remember": "bad",
 
   // application fatigue (leverage/catalogue.fatigue_band)
   fresh: "good",
@@ -45,11 +46,46 @@ const TONES: Record<string, Tone> = {
   "a competitive part": "warm",
   "half the town wants this": "bad",
 
+  // reception, as the filmography reads it back years later (simulation/bands.ROI_BANDS,
+  // CRITIC_BANDS, AUDIENCE_BANDS, PERFORMANCE_BANDS). Direction only — 10 forbids the obituary
+  // from tinting a career, so the obituary renders these as prose and never as a chip.
+  "a loss": "bad",
+  "close to even": "neutral",
+  profitable: "good",
+  "a hit": "good",
+  "a runaway hit": "good",
+  savaged: "bad",
+  cold: "bad",
+  mixed: "neutral",
+  warm: "good",
+  raves: "good",
+  "nobody came": "bad",
+  soft: "bad",
+  steady: "neutral",
+  "a real draw": "good",
+  "a phenomenon": "good",
+  "a rough one": "bad",
+  uneven: "bad",
+  solid: "neutral",
+  strong: "good",
+  extraordinary: "good",
+
   // negotiation leverage (Session.negotiation_context)
   "you are a name they want": "good",
   "you are one of several options": "neutral",
   "you need this more than they do": "bad",
 };
+
+/** 09 §4 — the director's momentum bands, strongest first. Ordering a band is band knowledge, so
+ *  it lives here with the tone map rather than in the one feature that happens to sort by it. */
+export const MOMENTUM_ORDER = ["can't-miss", "real heat", "building", "fading", "dead"];
+
+/** Rank within MOMENTUM_ORDER. An unrecognised band sorts last rather than colliding with the
+ *  strongest band at 0. */
+export function momentumRank(band: string | null | undefined): number {
+  const i = MOMENTUM_ORDER.indexOf((band ?? "").toLowerCase().trim());
+  return i < 0 ? MOMENTUM_ORDER.length : i;
+}
 
 export function toneFor(band: string | null | undefined): Tone {
   if (!band) return "neutral";

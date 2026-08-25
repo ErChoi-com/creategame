@@ -52,6 +52,17 @@ export interface Ctx {
   read<T>(fn: () => Promise<T>): Promise<T>;
   /** True while a mutation is in flight — bind it to `disabled` rather than tracking your own. */
   busy: boolean;
+  /**
+   * 03 §5 / 10 — record the Origin's understated summary line, which the obituary echoes back
+   * decades later.
+   *
+   * It is an injected action rather than a `state/` import for the same reason `act` is: a feature
+   * that reaches into the shell's state module stops being independently renderable, and the whole
+   * point of the contract is that a screen is a pure function of what it is handed. This is the one
+   * piece of client state that deliberately outlives its own flow, so it needs a door — and this is
+   * the door.
+   */
+  setOriginLine(line: string): void;
 }
 
 /** A screen: props from the stack, plus the injected context. */
