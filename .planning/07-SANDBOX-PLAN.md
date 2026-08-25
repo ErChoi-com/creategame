@@ -36,30 +36,84 @@ Two supporting rules, both from things already measured:
 
 Cheapest, highest value. Each of these is a coupling where both ends are already built.
 
-### A1. Generosity → favours → the chair → the film *(the flagship loop)*
+### A1. ~~Generosity → favours → the chair → the film~~ — MEASURED, AND IT DOES NOT CLOSE
 
-Per-scene orientation now grants `you_favour` when you play generous, and `request_director()`
-already spends favours to put a chosen director behind the camera — and a director's `command`
-feeds `contrast_budget()`, which is how much room you get to shape a performance at all.
+*Superseded by measurement. Left in with its correction, because the correction is the finding.*
 
-So the loop is: **be generous in scenes → people owe you → spend that to get your director →
-a bigger contrast budget → your choices in the next shoot matter more.**
+The plan claimed: be generous in scenes → people owe you → spend that to get your director → a
+bigger contrast budget → your choices matter more. Every piece is built, so it looked like one
+connection away.
 
-Every piece exists. Nothing verifies it closes. **Measure the loop end-to-end first**, then make
-the client show the favour being earned (the shoot currently never mentions it) and show the
-contrast budget as something a director gives you rather than a number that appears.
+**It is not, and it cannot be as designed.** Favours are held PER PERSON:
 
-This is the single best sandbox loop available, because it makes the Rolodex — measured as inert —
-the input to the shoot.
+| | who |
+|---|---|
+| generosity credits `you_favour` to… | the **co-star** you played toward (`full_career.py:253`) |
+| `request_director()` spends favours with… | **that director** (`_project.py:115`) |
+| `call_in_favour` spends favours with… | a **financier** (`_directing.py:898`) |
 
-### A2. Relationships that survive a career
+Being generous to a co-star earns favours with the co-star, and **nothing in the game spends
+co-star favours**. Measured over 8 careers: playing straight ends with 0 favours held, playing
+generous ends with 9.1 — and **0.0 directors affordable either way**.
 
-`obituary_summary()["kept"]` was **0 in every run measured**. The obituary always says "Nobody from
-the work is still in your life", which is a bug wearing the costume of a theme. Find out whether
-relationships decay too fast, whether `shared_projects` never accumulates because you rarely work
-with the same person twice, or whether `kept` reads a field nothing writes.
+So co-star favours are a currency with no sink: earnable, never spendable. That is a dead end of
+exactly the kind part-00's core value forbids, and it is a *design* decision to fix, not a wiring
+one. Three honest options, in ascending cost:
 
-Until this works, every relationship verb in the game is a dead end by definition.
+1. **Give co-star favours a sink.** The obvious one: a co-star who owes you can be asked to join
+   your directing project (`attach_star` already takes a target and already has a favour-size
+   modifier). That connects the acting career's relationships to the directing career's slate,
+   which is the single best cross-career coupling available.
+2. **Let favours be general rather than per-person** — cheapest, and much weaker: it turns a
+   relationship into a points balance and throws away the thing that makes the Rolodex a Rolodex.
+3. **Let generosity credit whoever is in the chair**, not the co-star. Small change, but it makes
+   generosity toward a scene partner mean something about a *third* person, which is incoherent.
+
+Option 1 is the recommendation. It is the one that makes another decision worth more.
+
+**What did land:** `choose_scene_orientation()` now takes the partner. Generosity's favour is
+gated on a named co-star, so the per-scene interface was setting a stance and dropping the favour
+entirely — naming the partner roughly TRIPLES favour accrual (3.1 → 9.1 over 8 careers). The
+favours still have nowhere to go, but they are at least earned now.
+
+### A2. Relationships that survive a career — DIAGNOSED AND HALF FIXED
+
+`obituary_summary()["kept"]` was **0 in every run measured**, so the obituary always said "Nobody
+from the work is still in your life". That was not a theme. It was structurally impossible:
+
+- `kept` = NPCs ending **Loyal** or **Legacy**.
+- **Loyal** required `on_loyalty_roster`, a stored bool that **nothing in the engine ever wrote** —
+  False for every NPC for the whole life of every run.
+- **Legacy** is only ever *read*, never assigned to anyone.
+
+Both routes dead, so the field could only ever be empty.
+
+**Fixed:** `on_loyalty_roster` is now DERIVED from the history two other fields already record,
+exactly as part-04 §4.12 specifies — *"affinity > 70, achieved through 2+ good collaborations …
+an enormous, earnable, losable asset"* — and §10.0's transition table names the same rule. It is a
+property rather than a stored flag, because a stored copy is a third thing to keep in step and it
+was never kept in step at all.
+
+Measured over 8 careers to 60: a career that works AND checks in on people now ends with **1.0
+kept** and 1.0 on the roster. It was 0.0.
+
+**Still open, and it is the half §4.12 actually asks for.** A career that only *works* still ends
+with 0.0 kept — even with **37 shared projects with the same person**. Affinity never reaches 70
+through collaboration, because the only thing that moves a co-star's affinity during a shoot is
+orientation, and:
+
+```python
+def generosity(their_affinity_gain: float = 0.0) -> ModifierResult:
+```
+
+There are four `GENEROSITY_*` constants and **no `GENEROSITY_AFFINITY_GAIN`**. No caller ever
+supplies the parameter, so being generous to a scene partner gives them spotlight, gives the film
+craft, gives you a favour, and gives them **zero** warmth toward you — while upstaging costs them
+1.0. Asymmetric by omission.
+
+Supplying it means inventing a balance constant that does not exist anywhere in the codebase, so
+it is left as a decision rather than guessed at. It is a small one, and it is what would make
+§4.12's "earned through 2+ good collaborations" true.
 
 ### A3. Genre heat you can act on
 

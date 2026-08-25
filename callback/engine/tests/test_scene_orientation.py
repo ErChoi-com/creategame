@@ -32,6 +32,45 @@ def _in_project(seed: int = 11) -> Session:
     raise AssertionError("fixture could not land a role")
 
 
+class PerSceneOrientationNamesAPartner(unittest.TestCase):
+    """Generosity's `you_favour` is credited to a NAMED co-star — simulation.full_career gates the
+    credit on `costar_id is not None`, which reads orientation_npc_id. Before
+    choose_scene_orientation() took an npc_id, the per-scene interface could set a generous stance
+    and silently drop the favour it was supposed to buy."""
+
+    def test_no_partner_named_falls_back_to_the_project_level_choice(self):
+        s = _in_project()
+        s.choose_orientation("n_002", "generous")
+        s.choose_scene_orientation(0, "generous")
+        self.assertEqual(s._resolved_orientation_npc_id(), "n_002")
+
+    def test_a_named_partner_is_what_the_project_centres_on(self):
+        s = _in_project()
+        s.choose_scene_orientation(0, "generous", "n_004")
+        self.assertEqual(s._resolved_orientation_npc_id(), "n_004")
+
+    def test_the_partner_played_toward_most_often_wins(self):
+        # A film credits ONE co-star, so scenes naming different people have to resolve to whoever
+        # the project actually centred on.
+        s = _in_project()
+        s.choose_scene_orientation(0, "generous", "n_004")
+        s.choose_scene_orientation(1, "generous", "n_002")
+        s.choose_scene_orientation(2, "generous", "n_002")
+        self.assertEqual(s._resolved_orientation_npc_id(), "n_002")
+
+    def test_a_neutral_scene_does_not_get_a_vote(self):
+        # Playing straight toward someone is not centring the film on them.
+        s = _in_project()
+        s.choose_scene_orientation(0, "neutral", "n_004")
+        s.choose_scene_orientation(1, "generous", "n_002")
+        self.assertEqual(s._resolved_orientation_npc_id(), "n_002")
+
+    def test_nobody_named_anywhere_is_None(self):
+        s = _in_project()
+        s.choose_scene_orientation(0, "generous")
+        self.assertIsNone(s._resolved_orientation_npc_id())
+
+
 class PerSceneOrientationResolves(unittest.TestCase):
     def test_nothing_chosen_is_no_effect(self):
         s = _in_project()

@@ -339,15 +339,42 @@ class ProjectMixin:
             for k, lbl in self.orientation_options()
         ]
 
-    def choose_scene_orientation(self, index: int, choice: str) -> None:
-        """Set the stance for one scene. The project-level choose_orientation() still works and
-        still applies to any scene that never set its own — a caller that doesn't play scene by
-        scene is unchanged."""
+    def choose_scene_orientation(self, index: int, choice: str, npc_id: str | None = None) -> None:
+        """Set the stance for one scene, and optionally WHO it is played toward.
+
+        The project-level choose_orientation() still works and still applies to any scene that
+        never set its own — a caller that doesn't play scene by scene is unchanged.
+
+        `npc_id` matters more than it looks: generosity's `you_favour` is credited to a named
+        co-star (simulation.full_career's `costar_id`, which reads orientation_npc_id). A stance
+        chosen with nobody attached earns nothing at all, so the per-scene interface without this
+        parameter could set a stance and silently drop the favour it was supposed to buy — see
+        costar_options() for who is available to name.
+        """
         if choice not in {k for k, _ in self.orientation_options()}:
             raise ValueError(f"unknown orientation: {choice}")
         while len(self._scene_orientations) <= index:
             self._scene_orientations.append("neutral")
+            self._scene_orientation_npcs.append(None)
         self._scene_orientations[index] = choice
+        self._scene_orientation_npcs[index] = npc_id
+
+    def _resolved_orientation_npc_id(self) -> str | None:
+        """Which co-star the project's orientation actually centred on.
+
+        Scenes can each name a different partner, but a film credits ONE — so this is whoever was
+        played toward most often across the scenes that took a real stance. Ties go to the earliest,
+        which keeps it deterministic. Falls back to the project-level choice when no scene named
+        anyone.
+        """
+        named = [
+            npc
+            for stance, npc in zip(self._scene_orientations, self._scene_orientation_npcs)
+            if npc is not None and stance in ("generous", "upstage")
+        ]
+        if not named:
+            return self._orientation_npc_id
+        return max(dict.fromkeys(named), key=named.count)
 
     def _resolved_orientation_effect(self):
         """§A.4 (E6) — the orientation actually applied at resolution.

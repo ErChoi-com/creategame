@@ -297,9 +297,9 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
     setDial(vm.pivotDial, position);
   };
 
-  const setOrientation = async (choice: string) => {
-    await ctx.act(() => api.chooseSceneOrientation(index, choice));
-    scene = { ...scene, orientation: choice };
+  const setOrientation = async (choice: string, partner: string | null) => {
+    await ctx.act(() => api.chooseSceneOrientation(index, choice, partner));
+    scene = { ...scene, orientation: choice, partner };
     bump((n) => n + 1);
   };
 
@@ -374,10 +374,35 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
               title={o.label}
               sub={ORIENTATION.reads[o.key]}
               selected={scene.orientation === o.key}
-              onClick={ctx.busy ? undefined : () => void setOrientation(o.key)}
+              onClick={ctx.busy ? undefined : () => void setOrientation(o.key, scene.partner)}
             />
           ))}
         </CardGrid>
+        {/* Naming who is load-bearing, not decoration: generosity's favour is credited to a NAMED
+            co-star, so a generous stance with nobody attached earns nothing. */}
+        {orientations.partners.length > 0 ? (
+          <Stack tight>
+            <p class="eyebrow">{ORIENTATION.whoHeading}</p>
+            <CardGrid>
+              <Card
+                title={ORIENTATION.whoNobody}
+                selected={scene.partner === null}
+                onClick={ctx.busy ? undefined : () => void setOrientation(scene.orientation ?? "neutral", null)}
+              />
+              {orientations.partners.map((p) => (
+                <Card
+                  key={p.id}
+                  title={personName(p.id)}
+                  sub={p.relationshipBand}
+                  selected={scene.partner === p.id}
+                  onClick={
+                    ctx.busy ? undefined : () => void setOrientation(scene.orientation ?? "neutral", p.id)
+                  }
+                />
+              ))}
+            </CardGrid>
+          </Stack>
+        ) : null}
       </Stack>
 
       {/* 16's one genuinely new visual idea — and its one prohibition. This must never become a

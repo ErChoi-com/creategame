@@ -130,6 +130,11 @@ class Session(
         self._took_risk_this_scene: bool = False
         # §A.4 (E6) — orientation moves from project-level to per-scene. Parallel to _scenes.
         self._scene_orientations: list[str] = []
+        # …and WHO each of those scenes was played toward. Parallel to _scene_orientations, the
+        # same way _project_scenes parallels _scenes. Generosity's favour is credited to a named
+        # co-star (full_career's `costar_id`), so a stance with nobody attached to it earns
+        # nothing — which is what happened to every per-scene choice before this existed.
+        self._scene_orientation_npcs: list[str | None] = []
         self._last_result: ProjectResult | None = None
         self._script_note = None
         self._orientation_npc_id: str | None = None

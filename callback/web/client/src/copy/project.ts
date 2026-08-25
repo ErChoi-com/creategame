@@ -165,6 +165,10 @@ export const ORIENTATION = {
   } as Record<string, string>,
   partner: (name: string, band: string) => `${name} — ${band}.`,
   none: "Nobody you know is in this one.",
+  // Naming who is not decoration: generosity's favour is credited to a named co-star, so a stance
+  // with nobody attached buys nothing at all.
+  whoHeading: "Toward who?",
+  whoNobody: "The room in general",
 } as const;
 
 /** The read shown when a play is exactly what was asked for — free, whatever was asked (15 §3.3). */

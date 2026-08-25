@@ -243,11 +243,11 @@ export type ChooseRewriteIntensity = z.infer<typeof zChooseRewriteIntensity>;
 export const chooseRewriteIntensity = (intensity: string) =>
   call(zChooseRewriteIntensity, 'choose_rewrite_intensity', [intensity]);
 
-/** Set the stance for one scene. The project-level choose_orientation() still works and */
+/** Set the stance for one scene, and optionally WHO it is played toward. */
 export const zChooseSceneOrientation = z.null();
 export type ChooseSceneOrientation = z.infer<typeof zChooseSceneOrientation>;
-export const chooseSceneOrientation = (index: number, choice: string) =>
-  call(zChooseSceneOrientation, 'choose_scene_orientation', [index, choice]);
+export const chooseSceneOrientation = (index: number, choice: string, npcId?: string | null) =>
+  call(zChooseSceneOrientation, 'choose_scene_orientation', [index, choice, npcId]);
 
 export const zChooseScriptNote = z.null();
 export type ChooseScriptNote = z.infer<typeof zChooseScriptNote>;

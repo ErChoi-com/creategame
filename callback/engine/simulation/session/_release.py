@@ -181,7 +181,7 @@ class ReleaseMixin:
             self.state, self._role, self._prep_choice or "table_work", scenes, self.rng,
             release_strategy=actual_strategy,
             script_note=self._script_note,
-            orientation_npc_id=self._orientation_npc_id,
+            orientation_npc_id=self._resolved_orientation_npc_id(),
             orientation_effect=self._resolved_orientation_effect(),
             # §4.4 v17 — if the listing already had a known director attached (role.director_npc_id,
             # visible on the offer before accepting) and the player never explicitly pulled a
@@ -300,7 +300,7 @@ class ReleaseMixin:
 
         self.state, result, renewal_chance, retention_summary = accept_and_play_season(
             self.state, self._role, self._prep_choice or "table_work", premiere_scenes, finale_scenes, self.rng,
-            orientation_npc_id=self._orientation_npc_id,
+            orientation_npc_id=self._resolved_orientation_npc_id(),
             orientation_effect=self._resolved_orientation_effect(),
             studio_trust=trust, requested_marketing_push=self._requested_marketing_push,
             requested_rating_stance=self._requested_rating_stance,
