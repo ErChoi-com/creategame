@@ -76,6 +76,7 @@ import {
   resolvedDials,
   sceneOutcomeLine,
   sceneVm,
+  shootProgress,
   streamingBids,
   takeVm,
   type CostVm,
@@ -417,25 +418,28 @@ function Take(props: Record<string, unknown>, ctx: Ctx): VNode {
 
 /** After a printed scene. The engine does not report which of the five outcomes landed, so the
  *  honest line is that nobody in the room tells you — a stated fallback, never a blank screen. */
-function SceneOutcome(props: Record<string, unknown>, ctx: Ctx): VNode {
-  const index = propNum(props, "index", 0);
-  const names = useAsync(() => ctx.read(() => api.sceneNames()));
-  if (names === null) return <Loading eyebrow={SHOOT.eyebrow} />;
-  const total = names.length;
-  const next = index + 1;
-  const more = next < total;
+function SceneOutcome(_props: Record<string, unknown>, ctx: Ctx): VNode {
+  // §5.18 — how many scenes are left is a fact about the PROJECT, not about scene_names(): a film
+  // is one pass through those three, a season is two (premiere, then finale). Counting off
+  // scene_names() alone shot three scenes and released, so every season's finale was padded with
+  // neutral positions by _choose_release_series() and half the season was never played.
+  const status = useAsync(() => ctx.read(() => api.projectStatus()));
+  if (status === null) return <Loading eyebrow={SHOOT.eyebrow} />;
+  const st = shootProgress(status);
+  const more = st.played < st.total;
 
   return (
     <Screen eyebrow={SHOOT.eyebrow}>
-      <Speaks>{sceneOutcomeLine(propStr(props, "outcome") || null)}</Speaks>
+      <Speaks>{sceneOutcomeLine(propStr(_props, "outcome") || null)}</Speaks>
+      {st.crossedIntoNewPass ? <Speaks>{SHOOT.passBreak(st.passLabel)}</Speaks> : null}
       <ButtonRow>
         <Button
           label={more ? SHOOT.nextScene : SHOOT.lastScene}
           primary
           onClick={() => {
             if (more) {
-              scene = emptySceneFlow(next);
-              ctx.replace("project/scene", { index: next });
+              scene = emptySceneFlow(st.nextIndex);
+              ctx.replace("project/scene", { index: st.nextIndex });
             } else {
               ctx.replace("project/rating");
             }

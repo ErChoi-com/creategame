@@ -64,6 +64,12 @@ export const SHOOT = {
   // it to mean "go to the next setup" says the wrong thing twice.
   nextScene: "Next setup",
   lastScene: "That's the shoot",
+  // §5.18 — a season is played as two real passes. The break between them is a real beat, and
+  // saying so is what stops the finale reading as three more setups on the same day.
+  passBreak: (label: string) =>
+    label === "finale"
+      ? "That's the premiere. Months later, they call you back for the finale."
+      : "They move on to the next block.",
 } as const;
 
 /** 18 §2.2 — the note, as what they want plus their reason. Keyed by the position the note asks

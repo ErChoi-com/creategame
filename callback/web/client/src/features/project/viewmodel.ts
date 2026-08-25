@@ -155,6 +155,46 @@ export function sceneVm(raw: unknown, fallbackIndex = 0): SceneVm {
   };
 }
 
+/* ---- where the shoot is (§5.18) ----------------------------------------------------------------
+ * A film is ONE pass through scene_names(); a season is two — the premiere and the finale, with
+ * everything between a discounted echo that is never a played scene. `scene_brief()` is indexed
+ * WITHIN a pass, so the fourth played scene of a season is brief 0 again.
+ *
+ * All of that arithmetic lives here, in one place, because getting it wrong is silent: counting
+ * off scene_names() alone shoots three scenes and releases, and _choose_release_series() politely
+ * pads the missing finale with neutral positions rather than complaining. */
+
+export interface ShootProgressVm {
+  played: number;
+  total: number;
+  perPass: number;
+  /** The brief to open next, indexed within its pass. */
+  nextIndex: number;
+  /** Which pass the NEXT scene belongs to, as the engine's own label ("premiere" / "finale"). */
+  passLabel: string;
+  /** True when the next scene starts a new pass — the beat where a season changes episode. */
+  crossedIntoNewPass: boolean;
+}
+
+export const PASS_LABELS = ["premiere", "finale"];
+
+export function shootProgress(raw: unknown): ShootProgressVm {
+  const d = asDict(raw);
+  const played = asNum(d["scenes_played"], 0);
+  const total = asNum(d["scenes_total"], 0);
+  const perPass = Math.max(1, asNum(d["scenes_per_pass"], total || 1));
+  const pass = Math.floor(played / perPass);
+  return {
+    played,
+    total,
+    perPass,
+    nextIndex: played % perPass,
+    passLabel: PASS_LABELS[pass] ?? "",
+    // Only a season ever crosses; a film has a single pass and never reports one.
+    crossedIntoNewPass: total > perPass && played > 0 && played % perPass === 0 && played < total,
+  };
+}
+
 /* ---- the plays (18 §2.4 / 15 §3.1a) ------------------------------------------------------------
  * Four concrete acting choices, each internally a position on the scene's pivot dial. This is the
  * front door to the shoot; the four-dial editor is the same decision said longhand. */
