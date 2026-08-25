@@ -125,10 +125,17 @@ function App() {
       ? { ...(screen.props ?? {}), originLine: originLineSignal.value }
       : (screen.props ?? {});
 
-  const inOrigin = screen.id.startsWith("origin/");
+  // The shell's chrome is the LIVE run's chrome: who you are, how much of the year is left, and
+  // the tabs for spending it. Neither end of a run has any of that. The Origin has no year yet,
+  // and 10's obituary is a career that is over — a quarters readout and a Rolodex tab on top of it
+  // say the game is still going, which is the one thing that screen must not say.
+  // …and the filmography is BOTH: live chrome is right when it is reached from the Films tab
+  // mid-run, and wrong once the run is over, so the condition is the run's state, not the id.
+  const bare =
+    screen.id.startsWith("origin/") || (ctx.chrome.isOver && screen.id.startsWith("legacy/"));
   return (
     <>
-      {inOrigin ? null : <TopBar onHome={() => ctx.resetTo("year/hub")} />}
+      {bare ? null : <TopBar onHome={() => ctx.resetTo("year/hub")} />}
       {/* Screens are functions, not components (contract.ts) — so calling `view(props, ctx)` here
           inline would run every screen's hooks against App's OWN hook list, in call order. Two
           screens with different hook counts then share slots, and one screen's cached fetch shows
@@ -136,7 +143,7 @@ function App() {
           want?"). Hosting the call in a keyed component gives each screen id its own hook list and
           remounts it on navigation, which is what a screen stack means. */}
       <ScreenHost key={screen.id} view={view} props={props} ctx={ctx} />
-      {inOrigin ? null : <BottomNav activeId={screen.id} onOpen={(id) => ctx.go(id)} />}
+      {bare ? null : <BottomNav activeId={screen.id} onOpen={(id) => ctx.go(id)} />}
     </>
   );
 }

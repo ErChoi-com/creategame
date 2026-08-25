@@ -8,6 +8,12 @@
 // and the game does not argue. That constrains every line below — no adjectives of judgment, no
 // "sadly", no "at least". Facts in the game's voice, and the reader does the rest.
 
+/** "a action" is the kind of seam that makes prose read as generated. Genres come off the engine
+ *  as bare nouns, so the article is the client's to get right. */
+export function article(noun: string): string {
+  return `${/^[aeiou]/i.test(noun.trim()) ? "An" : "A"} ${noun}`;
+}
+
 export const FILMOGRAPHY = {
   eyebrow: "The work",
   title: "Everything you made.",
@@ -48,9 +54,14 @@ export const OBITUARY = {
   declinedHeading: "What you passed on",
   declinedNone: "You took everything anyone offered you.",
   declined: (genre: string, roi: string, critic: string) =>
-    `A ${genre} you turned down. It made ${roi}, and the critics called it ${critic}.`,
+    `${article(genre)} you turned down. It made ${roi}, and the critics called it ${critic}.`,
+  // The engine sweeps every board listing you never took, every year, so across a full career this
+  // runs to four figures. It reads as the size of a life rather than a tally, which is why it is a
+  // sentence with a grouped number and not "1682 of them".
   declinedMany: (n: number) =>
-    n === 1 ? "One of them, anyway." : `${n} of them, over the years.`,
+    n === 1
+      ? "There was one more."
+      : `There were ${n.toLocaleString("en-US")} more. You don't think about most of them.`,
 
   keptHeading: "Who stayed",
   kept: (n: number) =>
@@ -75,7 +86,7 @@ export const OBITUARY = {
    *  every scene where you matched the director instead of taking the moment. */
   hiddenHeading: "The one nobody saw",
   hidden: (genre: string, band: string) =>
-    `Your best work is in a ${genre} almost nobody watched. It was ${band}.`,
+    `Your best work is in ${article(genre).toLowerCase()} almost nobody watched. It was ${band}.`,
   hiddenNone: "Everything good you did, somebody saw.",
 
   /** 10 §Callback to the Origin — the Connection pillar operating across an entire run, and the
