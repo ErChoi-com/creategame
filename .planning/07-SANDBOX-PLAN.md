@@ -242,6 +242,46 @@ lived" — would make the fourth run mean something.
 - **Balance tuning without a measurement.** Every number changed so far traces to a stated target
   in part-14. Keep that; it is the only reason any of this is checkable.
 
+## Phase A exit measurement — do the playstyles diverge yet?
+
+The plan's own test, run: the six playstyles from
+[06-SANDBOX-FINDINGS.md](06-SANDBOX-FINDINGS.md) §3-4, same seeds, to age 60. Two harness bugs of
+its own were fixed first (it indexed scene briefs across a season's two passes, and its directing
+line never opened a project), and it now runs an awards campaign whenever one is available — the
+original never did, which is exactly why it could not see that the awards pillar was unreachable.
+
+| strategy | credits | leads | hits | raves | noms | $M | kept | standing |
+|---|---|---|---|---|---|---|---|---|
+| grinder | 16 | 3 | 0 | 2 | 0 | −1.6 | 0 | unknown |
+| picky | 14 | 4 | 0 | 1 | 0 | −2.5 | 0 | unknown |
+| **networker** | 16 | 4 | 0 | 2 | 0 | −1.9 | **1** | unknown |
+| **artist** | 14 | 3 | 1 | 2 | **1** | **−3.0** | 0 | unknown |
+| **agent_first** | 32 | 6 | 4 | 5 | 0 | −0.3 | 0 | **working** |
+| director | 0 | 2 | 0 | 0 | 0 | 0.6 | 0 | unknown |
+
+**Three lines now buy something no other line gets**, where 06 measured six that were identical:
+
+- **artist** (a theatre season every third year) is the ONLY line that is ever nominated — and pays
+  the worst money in the table for it. That is a real trade, and it is the first one the game has
+  had.
+- **networker** is the only line that keeps a relationship to the obituary.
+- **agent_first** is the only line that escapes "unknown" standing, on volume alone.
+
+**What has NOT moved, and should be said plainly:**
+
+- **`agent_first` is still strictly dominant on raw output** — 32 credits against 12–17, the most
+  leads, hits and raves, AND the least-bad money. Phase A did not touch it, and "no new dominant
+  line" was this plan's own rule; this one predates the plan and is still standing. It is the
+  single biggest remaining threat to the core value.
+- **Every acting line still ends the career insolvent** (−0.3 to −3.0). Phase C2.
+- **Standing still reads "unknown" for five of six styles** after 38 years.
+
+So the honest scoring of Phase A: five genuinely dead systems now work (awards unreachable, the
+loyalty roster never written, per-scene orientation never read, the Ambition never referenced, the
+trades lying on day one), and *three of the six styles now diverge on axes they did not before*.
+That is real progress and it is not the finish line — "a dead system now works" and "playstyles
+produce distinct career arcs" are different claims, and only the first is fully proven.
+
 ## Order
 
 **A1 → A2 → B1 → B2 → A3 → A4 → B3 → B4**, then re-measure the six playstyles from 06 before
