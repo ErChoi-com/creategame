@@ -73,6 +73,8 @@ class Session(
         self._scene_rng = random.Random((seed if seed is not None else 0) ^ 0x5CE7E)
         self.state: FullState | None = None
         self.ambition: str = ""
+        self.ambition_key: str = "work"
+        self._start_age: int = 22
         # DirectorState carries no per-film history the way state.filmography does for acting
         # (only a running credits count) — Session keeps its own, UI-facing-only record of every
         # resolved directed film so a player can look back at their own directing career, not

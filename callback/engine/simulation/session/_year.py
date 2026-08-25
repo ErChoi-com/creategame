@@ -164,6 +164,54 @@ class YearMixin:
             for f in reversed(self._directed_filmography)
         ]
 
+    # ---- what you said you wanted ------------------------------------------------------------
+    def ambition_status(self) -> dict:
+        """design/part-03 — the Ambition, read back against the career that actually happened.
+
+        The Ambition is the one explicit "what do you want" the game asks, and until now it was
+        answered once at the Origin, echoed in a single sentence, and never mentioned again:
+        `self.ambition` was a display string that nothing read. Six choices that changed nothing.
+
+        This is not a score and deliberately not a verdict — 10's rule about the obituary applies
+        here too, and 01's is broader still: the game reports, and the player decides how to feel
+        about it. So every ambition gets the two or three facts that SPEAK to it, in the same bands
+        and counts the rest of the surface already uses, and no judgement is attached to any of
+        them. A player chasing The Work who has money and no reviews should be able to read that
+        as a betrayal or as a happy accident, and the game does not get a say.
+        """
+        films = self.filmography_status()
+        directed = self.directed_filmography_status()
+        standing = self.state.actor.standing
+        persona = self.persona_status()
+        facts: list[dict] = []
+
+        def fact(label: str, value: str) -> None:
+            facts.append({"label": label, "value": value})
+
+        if self.ambition_key == "work":
+            strong = sum(1 for f in films if f["critic_band"] in ("raves", "warm"))
+            fact("Films the critics went for", str(strong))
+            fact("Everything you made", str(len(films) + len(directed)))
+        elif self.ambition_key == "prize":
+            fact("How serious they think you are", standing_band(standing["prestige"]))
+            fact("Campaigns you could run", str(len(self.available_award_categories())))
+        elif self.ambition_key == "fortune":
+            money = self.money_status()
+            fact("What you have", f"${money['net_worth_millions']:.1f}M")
+            fact("What a year costs you", f"${money['lifestyle_floor_millions']:.1f}M")
+        elif self.ambition_key == "run":
+            fact("Years in", str(max(0, self.age() - self._start_age)))
+            fact("Credits", str(len(films) + len(directed)))
+        elif self.ambition_key == "franchise":
+            live = [f for f in self.franchise_status() if f.get("live", True)]
+            fact("Things with your name on a number", str(len(live)))
+            fact("Still earning off one", str(len(self.merchandising_status())))
+        else:  # voice
+            fact("How legible you are", persona["legibility_band"])
+            fact("What they think you are", persona["top_archetype"] or "nothing in particular")
+
+        return {"ambition": self.ambition, "key": self.ambition_key, "facts": facts}
+
     # ---- the obituary -----------------------------------------------------------------------
     def obituary_summary(self) -> dict:
         ob = obituary(self.state)

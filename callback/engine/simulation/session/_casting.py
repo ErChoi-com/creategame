@@ -95,6 +95,9 @@ class CastingMixin:
         default) is exactly today's background-driven behavior."""
         name, _, attrs, money = BACKGROUND_TABLE.get(background_key, BACKGROUND_TABLE["conservatory"])
         start_age = REGIONAL_STAGE_START_AGE if background_key == "regional_stage" else 22
+        # Kept because a career's LENGTH is not derivable from age alone: regional stage starts at
+        # thirty-three, so "years in" and "how old are you" are different questions.
+        self._start_age = start_age
 
         state = new_full_state(self.rng, start_age=start_age)
         attrs = _with_attr_overrides(attrs, actor_attrs)
@@ -102,7 +105,11 @@ class CastingMixin:
         if money is not None:
             state = replace(state, life=replace(state.life, money=money))
         self.state = state
-        self.ambition = dict(self.ambition_options()).get(ambition_key, "The Work")
+        # The key as well as the label: design/part-03's Ambition is the one explicit "what do you
+        # want" the game asks, and ambition_status() reads a career back against it. A display
+        # string alone cannot be keyed on.
+        self.ambition_key = ambition_key if ambition_key in dict(self.ambition_options()) else "work"
+        self.ambition = dict(self.ambition_options())[self.ambition_key]
         return f"You are, at heart, {name}. You're chasing {self.ambition}."
 
     # ---- the offer board ------------------------------------------------------------------

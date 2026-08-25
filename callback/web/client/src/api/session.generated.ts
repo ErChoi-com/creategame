@@ -51,6 +51,12 @@ export type AmbitionOptions = z.infer<typeof zAmbitionOptions>;
 export const ambitionOptions = () =>
   call(zAmbitionOptions, 'ambition_options', []);
 
+/** design/part-03 — the Ambition, read back against the career that actually happened. */
+export const zAmbitionStatus = z.record(z.string(), z.unknown());
+export type AmbitionStatus = z.infer<typeof zAmbitionStatus>;
+export const ambitionStatus = () =>
+  call(zAmbitionStatus, 'ambition_status', []);
+
 /** leverage.catalogue's agent boost/fatigue, made visible — the same "never a silently */
 export const zApplicationStatus = z.record(z.string(), z.unknown());
 export type ApplicationStatus = z.infer<typeof zApplicationStatus>;

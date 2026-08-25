@@ -147,12 +147,27 @@ Verified across a real 22-year career: demand diverges properly (4 genres "on fi
 "steady") and the trades say something earned — "Scifi is booming", "Horror scripts are dead on
 arrival" — rather than something structural.
 
-### A4. The Ambition you chose is never mentioned again
+### A4. The Ambition you chose is never mentioned again — DONE
 
-Six Ambitions are picked at the Origin (03) and referenced nowhere afterward. That is the game's
-one explicit "what do you want", and it is inert. Make it a live read: *you wanted The Work; here
-is what that has looked like.* Not a score — a mirror. This is the cheapest possible way to support
-player-set goals, which is the thing a sandbox most needs and this game currently has none of.
+It was worse than "never mentioned". `Session.ambition` was a display string set once by `start()`,
+used in that method's own return sentence, and **read by nothing else in the engine**. Six choices
+at the Origin that changed nothing and were never referred to again.
+
+`Session.ambition_status()` makes it live: the ambition, plus the two or three facts that speak to
+THAT ambition, chosen by the engine rather than the client. The Work counts films the critics went
+for; The Prize reads prestige and how many campaigns you could actually run; The Fortune sets what
+you have against what a year costs; The Run counts years in (from the background's own start age —
+regional stage begins at thirty-three, so age and career length are different questions); The
+Franchise counts things with your name on a number; The Voice reads legibility and what they think
+you are.
+
+**A mirror, not a score,** and that is enforced rather than intended: tests assert no verdict words
+appear in any fact, and that no fact implies a target or progress toward one (no `/`, no `%`). 01's
+rule is that the game reports and the player decides how to feel — a player chasing The Work who
+ended up with money and no reviews should be able to read that as a betrayal or as a happy
+accident, and the game does not get a say.
+
+On the hub as *"You said you wanted The Prize."* above its own two facts.
 
 ---
 

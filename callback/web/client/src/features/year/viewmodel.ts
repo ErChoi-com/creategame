@@ -96,6 +96,30 @@ export function resumeVm(raw: unknown): ResumeVm {
   };
 }
 
+/* ---- what you said you wanted (part-03) ---------------------------------------------------------
+ * Facts chosen by the engine to speak to THIS ambition, rendered as-is. The client does not decide
+ * which facts matter — that would put a judgement in the layer least able to justify one. */
+
+export interface AmbitionVm {
+  ambition: string;
+  key: string;
+  facts: { label: string; value: string }[];
+  known: boolean;
+}
+
+export function ambitionVm(raw: unknown): AmbitionVm {
+  const d = asDict(raw);
+  const ambition = asStr(d["ambition"]);
+  return {
+    ambition,
+    key: asStr(d["key"]),
+    facts: asDictList(d["facts"])
+      .map((f) => ({ label: asStr(f["label"]), value: asStr(f["value"]) }))
+      .filter((f) => f.label),
+    known: Boolean(ambition),
+  };
+}
+
 /* ---- what's live (07 §The hub) ------------------------------------------------------------------
  * Not a status table — a short list of things currently in flight, each said as a sentence. */
 

@@ -121,10 +121,17 @@ export function delta(value: number, unit = ""): { text: string; tone: Tone } {
   return { text: `${sign}${Math.abs(value).toFixed(2)}${unit}`, tone };
 }
 
-/** $M, written the way the game talks about money rather than as a raw float. */
+/** $M, written the way the game talks about money rather than as a raw float.
+ *
+ *  The sign goes OUTSIDE the currency: an actor in the red reads "−$470K", not "$-470K". Being
+ *  underwater is the normal end state of an acting career here (see 06-SANDBOX-FINDINGS §5), so
+ *  this is the main hub's money line, not an edge case — and it uses the same minus sign delta()
+ *  already does rather than a hyphen. */
 export function money(millions: number | null | undefined): string {
   if (millions === null || millions === undefined || !Number.isFinite(millions)) return "—";
-  if (Math.abs(millions) >= 1000) return `$${(millions / 1000).toFixed(1)}B`;
-  if (Math.abs(millions) >= 1) return `$${millions.toFixed(1)}M`;
-  return `$${Math.round(millions * 1000)}K`;
+  const sign = millions < 0 ? "−" : "";
+  const m = Math.abs(millions);
+  if (m >= 1000) return `${sign}$${(m / 1000).toFixed(1)}B`;
+  if (m >= 1) return `${sign}$${m.toFixed(1)}M`;
+  return `${sign}$${Math.round(m * 1000)}K`;
 }

@@ -11,6 +11,8 @@
 // are here to catch.
 import { describe, expect, it } from "vitest";
 
+import { money } from "../../ui/bands";
+
 import {
   ESCALATION,
   INSTINCT_READ,
@@ -223,5 +225,28 @@ describe("06 §The Cut — the rating stances are keyed, not positional", () => 
     // …and the reads follow their labels: one spends standing, the other spends nothing.
     expect(RATING.stances["release_as_shot"]!.read).toContain("standing");
     expect(RATING.stances["cut"]!.read).toContain("nothing");
+  });
+});
+
+describe("16 — money reads as money, in both directions", () => {
+  // Every acting line in the game ends the career insolvent (06-SANDBOX-FINDINGS §5), so the
+  // negative case is the hub's normal money line rather than an edge case. It used to render the
+  // sign inside the currency: "$-470K".
+  it("puts the sign outside the currency", () => {
+    expect(money(-0.47)).toBe("−$470K");
+    expect(money(-2.4)).toBe("−$2.4M");
+    expect(money(-1500)).toBe("−$1.5B");
+  });
+
+  it("leaves positive money exactly as it was", () => {
+    expect(money(0.47)).toBe("$470K");
+    expect(money(2.4)).toBe("$2.4M");
+    expect(money(1500)).toBe("$1.5B");
+  });
+
+  it("states a fallback rather than rendering NaN where a number should be", () => {
+    for (const nothing of [null, undefined, NaN, Infinity]) {
+      expect(money(nothing as number)).toBe("—");
+    }
   });
 });

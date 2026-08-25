@@ -32,6 +32,7 @@ import {
 } from "../../ui/controls";
 import { asPairs, type Ctx, type Feature } from "../contract";
 import {
+  ambitionVm,
   budgetVm,
   liveVm,
   moneyVm,
@@ -97,12 +98,14 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
     festival: await ctx.read(() => api.pendingFestivalSaleStatus()),
     strike: await ctx.read(() => api.strikeStatus()),
     project: await ctx.read(() => api.projectStatus()),
+    ambition: await ctx.read(() => api.ambitionStatus()),
   }));
   if (loaded === null) return <Loading eyebrow={HUB.eyebrow} lede={HUB.lede} />;
 
   const budget = budgetVm(loaded.actorQuarters, loaded.directorQuarters, ctx.chrome.isDirecting);
   const cash = moneyVm(loaded.money);
   const resume = resumeVm(loaded.project);
+  const want = ambitionVm(loaded.ambition);
   const live = liveVm({
     directorProjects: loaded.director,
     pendingFestivalSales: loaded.festival,
@@ -162,6 +165,16 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
               onClick={() => ctx.resetTo(resume.screenId, { index: resume.sceneIndex })}
             />
           </ButtonRow>
+        </Stack>
+      ) : null}
+
+      {/* part-03 — the one thing the game ever asked you to want, read back against what
+          happened. A mirror, not a score: the engine picks the facts that speak to this ambition
+          and none of them carry a verdict. */}
+      {want.known ? (
+        <Stack tight>
+          <ReadBlock line={HUB.ambition(want.ambition)} />
+          <AttributionCard lines={want.facts.map((f) => ({ label: f.label, value: f.value }))} />
         </Stack>
       ) : null}
 

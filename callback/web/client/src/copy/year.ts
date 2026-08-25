@@ -29,6 +29,11 @@ export const HUB = {
   // 11 — the floor ratchets up and does not come down on its own. Show the trend; never nag.
   floorLine: (floor: string, worth: string) => `${worth} to your name. ${floor} a year to stay you.`,
   floorTight: "The floor is most of what comes in now.",
+  // part-03 — the Ambition is the one explicit "what do you want" the game asks, and it was
+  // answered once at twenty-two and never mentioned again. This is it read back: a mirror, never
+  // a score. 01's rule holds — the game reports and the player decides how to feel about it, so
+  // there is no verdict here and deliberately no progress toward anything.
+  ambition: (want: string) => `You said you wanted ${want}.`,
   live: "In flight",
   nothingLive: "Nothing in production. That is a position, not a gap.",
   worldLine: "The town, this week",
