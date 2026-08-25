@@ -45,7 +45,11 @@ Short version: `core/` (Meter, StandingModel, Stage protocol), `actor/` and `dir
 careers), `rolodex`/`leverage`/`life`/`world`/`genre`/`studio`/`awards` (subsystems),
 `simulation/` (wiring: `career.py`, `full_career.py`, `session/`, `cli.py`, `_*.py` glue).
 
-`simulation/session.py` is the player-facing façade — the one class a UI may import.
+`simulation/session/` is the player-facing façade — a thin `Session` composed of seven domain
+mixins (`_casting`, `_project`, `_release`, `_leverage`, `_directing`, `_life`, `_year`), with
+shared constants in `_base.py`. Add a player-facing method to the mixin that owns the domain.
+`callback/tools/gen_api_schemas.py` regenerates the web client's typed binding from that surface —
+rerun it after changing any public method signature.
 
 ## Conventions
 

@@ -1715,7 +1715,7 @@ class TestFranchiseOwnershipBuyout(unittest.TestCase):
         # it breaks random.Random.lognormvariate's own rejection-sampling loop (used by budget
         # sampling) into a genuine infinite loop. This test is about the buyout PRICE, not the
         # separate protectiveness-scaled refusal roll (see TestFranchiseBuyoutRefusalGate for that).
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=0.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
             self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
         self.assertAlmostEqual(session.state.life.money.net_worth, before - expected_cost, places=6)
         self.assertFalse(session.state.franchises["fr_buy"].owned_by_studio)
@@ -1725,7 +1725,7 @@ class TestFranchiseOwnershipBuyout(unittest.TestCase):
         # buyout at 0.0 -- there's no real earning power to be buying, regardless of Indispensability.
         session = self._session_with_franchise(net_worth=1000.0, trailing_gross=0.0)
         before = session.state.life.money.net_worth
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=0.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
             self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
         self.assertEqual(session.state.life.money.net_worth, before)
 
@@ -1739,7 +1739,7 @@ class TestFranchiseOwnershipBuyout(unittest.TestCase):
 
     def test_a_second_self_financed_pitch_of_an_already_bought_franchise_is_free(self):
         session = self._session_with_franchise(net_worth=1000.0, trailing_gross=100.0)
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=0.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
             self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
         after_first_buyout = session.state.life.money.net_worth
         session.scrap_directing_project(0)  # free the slot so the SAME franchise can be re-pitched
@@ -1809,7 +1809,7 @@ class TestFranchiseBuyoutRefusalGate(unittest.TestCase):
         # forces "always"/"never" refused without touching the RNG at all.
         session = self._session_with_hit_franchise()
         before_nw = session.state.life.money.net_worth
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=1.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=1.0):
             self.assertFalse(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
         self.assertEqual(session.state.life.money.net_worth, before_nw)
         self.assertTrue(session.state.franchises["fr_hit"].owned_by_studio)
@@ -1817,9 +1817,9 @@ class TestFranchiseBuyoutRefusalGate(unittest.TestCase):
 
     def test_a_refusal_never_blocks_a_later_retry(self):
         session = self._session_with_hit_franchise()
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=1.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=1.0):
             self.assertFalse(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
-        with patch("callback.engine.simulation.session.franchise_buyout_refusal_probability", return_value=0.0):
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
             self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
         self.assertFalse(session.state.franchises["fr_hit"].owned_by_studio)
 
