@@ -79,9 +79,12 @@ export const STRIKE = {
       : `They're saying ${quarters} quarters. Nobody believes the number.`,
   stakes: "It's about what a residual is worth when nobody can tell you how many people watched.",
   choose: "Where are you on this?",
-  // The three postures, with their real weight said before the click (01 rule 10).
+  // The three postures, with their real weight said before the click (01 rule 10). Keyed by
+  // world/strikes.py's OWN constants — HOLD is "hold_the_line", not "hold", and a near-miss here
+  // is silent: the card renders with no consequence line at all, on the one choice 07 says has to
+  // carry weight.
   reads: {
-    hold: "You lose the year and keep the room. They remember who stood there.",
+    hold_the_line: "You lose the year and keep the room. They remember who stood there.",
     interim: "You work, quietly, on terms nobody has to defend. No mark either way.",
     cross: "You work. Everybody sees you do it, and nobody forgets it.",
   } as Record<string, string>,
