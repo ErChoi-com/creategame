@@ -1,6 +1,6 @@
 # Phase 4: Research-Informed Tuning — Research Note (RSCH-01)
 
-No external web research tools are enabled in this environment (`.planning/config.json` has all research providers disabled). This note is reasoned from established career/RPG progression-sim design patterns rather than live sources — flagged honestly rather than fabricating citations.
+No external web research tools are enabled in this environment (research providers were disabled for this pass). This note is reasoned from established career/RPG progression-sim design patterns rather than live sources — flagged honestly rather than fabricating citations.
 
 ## Comparable-game patterns applied
 

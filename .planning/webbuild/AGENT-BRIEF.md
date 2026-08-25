@@ -10,7 +10,7 @@ before writing code.
 - Your copy module: `src/copy/<name>.ts`
 - Design docs: `C:\Users\warfr\callbackgame\callback\docs\web-design\`
 - Distilled build specs (READ YOURS): `C:\Users\warfr\callbackgame\.planning\webbuild\spec-0*.md`
-- Engine façade: `C:\Users\warfr\callbackgame\callback\engine\simulation\session.py`
+- Engine façade: `C:\Users\warfr\callbackgame\callback\engine\simulation\session\` (domain mixins)
 
 ## THE REFERENCE IMPLEMENTATION — read these three files first, and match them exactly
 
@@ -74,5 +74,6 @@ From `C:\Users\warfr\callbackgame\callback\web\client`:
 that is a peer agent's file, not yours; ignore errors in `src/features/<other>/**` and
 `src/features/registry.ts`, but ALL errors in your own files must be zero.
 
-Check the engine method signatures you rely on by reading `session.py` directly — do not guess a
+Check the engine method signatures you rely on by reading the relevant `session/_*.py` mixin
+directly (or `src/api/session.generated.ts`, generated from it) — do not guess a
 return shape. If a method you need does not exist, do NOT invent it: note it in your final report.

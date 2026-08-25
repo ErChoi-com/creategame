@@ -7,7 +7,7 @@
 - `PRESTIGE_SPOTLIGHT_COEF`: 0.26 → 0.35
 - `AFFECTION_AUD_COEF`: 0.10 → 0.14
 
-**Traced to:** Phase 3 findings 1-5 (Standing ceiling, downstream Approvals/first-dollar-gross/merchandising/spin-off unreachability) — `.planning/phases/03-balance-analysis/03-FINDINGS.md`. Grounded in `design/part-14-tuning-targets.md` §14.9's own validated target ("careers reaching Heat > 80 at any point: ~18%") — verified a maximally-engaged naive policy peaked at Heat 79.5/100 across 59 seeds (0% crossing 80) before the fix, and above 80 after.
+**Traced to:** Phase 3 findings 1-5 (Standing ceiling, downstream Approvals/first-dollar-gross/merchandising/spin-off unreachability) — `.planning/milestones/v1.0-phases/03-balance-analysis/03-FINDINGS.md`. Grounded in `design/part-14-tuning-targets.md` §14.9's own validated target ("careers reaching Heat > 80 at any point: ~18%") — verified a maximally-engaged naive policy peaked at Heat 79.5/100 across 59 seeds (0% crossing 80) before the fix, and above 80 after.
 
 **Verified effect:** re-running the full 8-archetype sweep (15 seeds/policy, years=60) after the fix: dead-end findings dropped from 4 to 3 (the Heat-ceiling finding resolved), low-variance net-worth cluster shrank from 7 to 6 archetypes.
 

@@ -60,7 +60,7 @@ HEAT_KEEP = {"idle": 0.87, "bit": 0.865, "supporting": 0.888, "lead": 0.925}
 # 59-seed sweep, landing 0/59 above the design doc's own §14.9 validated target ("careers reaching
 # Heat > 80 at any point": ~18%, n=3,000). This is the minimal nudge that puts the achievable
 # ceiling back above 80 without materially changing the shape of the curve below it — see
-# design/part-14-tuning-targets.md §14.9 and .planning/phases/03-balance-analysis/03-FINDINGS.md.
+# design/part-14-tuning-targets.md §14.9 and .planning/milestones/v1.0-phases/03-balance-analysis/03-FINDINGS.md.
 HEAT_BASE = 8.6  # working at all is worth something
 HEAT_ROI_COEF = 9.0
 HEAT_ROI_CENTRE = 0.90  # below the median outcome

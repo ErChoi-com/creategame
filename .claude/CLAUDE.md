@@ -66,13 +66,9 @@ Errors: `ValueError` for invalid domain input at API boundaries; otherwise prefe
 
 `main.js` / `index.html` at the repo root are an unrelated Three.js scaffold. Ignore them.
 
-## GSD Workflow Enforcement
+## Planning notes
 
-Route work through a GSD command so planning artifacts stay in sync: `/gsd-quick` for small fixes
-and docs, `/gsd-debug` for investigation, `/gsd-execute-phase` for planned phase work. Do not make
-direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
-
-## Developer Profile
-
-> Not yet configured. Run `/gsd-profile-user`.
-> Managed by `generate-claude-profile` — do not edit manually.
+`.planning/` holds the milestone record, not a workflow: `PROJECT.md`, `ROADMAP.md`,
+`REQUIREMENTS.md`, the per-phase findings (`03-FINDINGS`, `04-CHANGELOG`, `05-REPORT`), and
+`webbuild/` — the live specs and agent brief for the web client build. Read them as reference;
+they are plain markdown with no tooling behind them. Edit repo files directly.

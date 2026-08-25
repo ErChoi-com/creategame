@@ -1,7 +1,7 @@
 # 02 — ENGINE SURFACE LEDGER
 
 **This is the completeness artifact.** Every public `Session` method, grouped by domain, with where
-the redesigned client surfaces it. Built by walking `engine/simulation/session.py` end to end
+the redesigned client surfaces it. Built by walking `engine/simulation/session/` end to end
 (141 public methods) rather than from memory.
 
 Use this as the rebuild's checklist: a method with no home is either a deliberate cut (marked) or
