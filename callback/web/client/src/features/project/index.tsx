@@ -41,6 +41,7 @@ import {
   TAKE,
   WIN_BONUS_LINE,
 } from "../../copy/project";
+import { personName } from "../../copy/names";
 import { money } from "../../ui/bands";
 import {
   AttributionCard,
@@ -199,7 +200,7 @@ function RequestDirector(_props: Record<string, unknown>, ctx: Ctx): VNode {
         {directors.map((d) => (
           <Card
             key={d.id}
-            title={d.id}
+            title={personName(d.id)}
             sub={d.trustLine}
             meta={DIRECTOR.cost(d.cost)}
             lockedReason={d.affordable ? null : DIRECTOR.notEnough(d.favourBalance, d.cost)}

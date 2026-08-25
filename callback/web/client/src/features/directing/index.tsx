@@ -34,6 +34,7 @@ import {
   SIGNATURE,
   SLATE,
 } from "../../copy/directing";
+import { personName } from "../../copy/names";
 import { money } from "../../ui/bands";
 import {
   AttributionCard,
@@ -698,7 +699,8 @@ function ActionModifiers(props: Record<string, unknown>, ctx: Ctx): VNode {
             {attachTargets(opts.targets).map((t) => (
               <Card
                 key={t.id ?? "cold"}
-                title={t.label}
+                // A null id IS the cold approach, and its label is real prose, not a slug.
+                title={t.id ? personName(t.id) : t.label}
                 sub={t.relationship}
                 selected={act.attachNpcId === t.id}
                 onClick={() => set({ attachNpcId: t.id })}
@@ -827,9 +829,9 @@ function ActionResult(props: Record<string, unknown>, ctx: Ctx): VNode {
   if (vm.adaptationCostMillions > 0)
     lines.push(ACTION.result.adaptationCost(millions(vm.adaptationCostMillions)));
   if (vm.favourSpent > 0) lines.push(ACTION.result.favourSpent(vm.favourSpent));
-  if (vm.attachmentAccepted) lines.push(ACTION.result.joined(vm.attachmentAccepted));
+  if (vm.attachmentAccepted) lines.push(ACTION.result.joined(personName(vm.attachmentAccepted)));
   if (vm.droppedAttachments.length > 0)
-    lines.push(ACTION.result.walked(vm.droppedAttachments.join(", ")));
+    lines.push(ACTION.result.walked(vm.droppedAttachments.map(personName).join(", ")));
   if (vm.selfFinanceAcquired) lines.push(ACTION.result.acquired);
   if (vm.selfFinanceReleasedFree) lines.push(ACTION.result.releasedFree);
   if (vm.selfFinanceCouldNotAfford) lines.push(ACTION.result.couldNotAfford);

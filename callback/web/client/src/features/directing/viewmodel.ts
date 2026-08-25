@@ -18,6 +18,7 @@ import {
 } from "../contract";
 import { MOMENTUM_ORDER, momentumRank } from "../../ui/bands";
 import { CARD, FINAL_CUT } from "../../copy/directing";
+import { personName } from "../../copy/names";
 
 /* ---- flow state (17 §1.3) --------------------------------------------------------------------- */
 
@@ -206,13 +207,15 @@ function bankabilityLine(raw: unknown, selfFinanced: boolean): string {
 
 function attachmentVm(d: Record<string, unknown>): AttachmentVm {
   const id = asStr(d["id"], "Someone");
+  // The engine sends the npc id; 02's ledger puts the id -> name lift on this side of the seam.
+  const name = personName(id);
   const quarters = asNum(d["quarters_attached"], 0);
   const aging = quarters >= ATTACHMENT_AGING_QUARTERS;
   return {
     id,
     type: asStr(d["type"], "attached"),
     quartersAttached: quarters,
-    line: aging ? CARD.attachmentAging(id, quarters) : CARD.attachmentAge(id, quarters),
+    line: aging ? CARD.attachmentAging(name, quarters) : CARD.attachmentAge(name, quarters),
     aging,
   };
 }

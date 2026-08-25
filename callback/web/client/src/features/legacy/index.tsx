@@ -15,6 +15,7 @@ import { useState } from "preact/hooks";
 
 import * as api from "../../api/session.generated";
 import { FILMOGRAPHY, OBITUARY } from "../../copy/legacy";
+import { personName } from "../../copy/names";
 import { money } from "../../ui/bands";
 import {
   Button,
@@ -170,7 +171,7 @@ function Obituary(props: Record<string, unknown>, ctx: Ctx): VNode {
         <Speaks>{OBITUARY.collaboratorsNone}</Speaks>
       ) : (
         vm.collaborators.map((c) => (
-          <Speaks key={c.id}>{OBITUARY.collaborator(c.id, c.sharedProjects)}</Speaks>
+          <Speaks key={c.id}>{OBITUARY.collaborator(personName(c.id), c.sharedProjects)}</Speaks>
         ))
       )}
 

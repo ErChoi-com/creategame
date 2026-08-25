@@ -26,6 +26,7 @@ import {
   TRADES,
   VERBS,
 } from "../../copy/pull";
+import { personName } from "../../copy/names";
 import { money } from "../../ui/bands";
 import {
   AttributionCard,
@@ -96,7 +97,7 @@ function Rolodex(_props: Record<string, unknown>, ctx: Ctx): VNode {
         {everyone.map((p) => (
           <Card
             key={p.id}
-            title={p.id}
+            title={personName(p.id)}
             sub={p.type.replace(/_/g, " ")}
             meta={ROLODEX.sharedProjects(p.sharedProjects)}
             onClick={() => ctx.go("pull/person", { id: p.id })}
@@ -120,7 +121,8 @@ function Person(props: Record<string, unknown>, ctx: Ctx): VNode {
     everyone: await ctx.read(() => api.rolodexSummary()),
     directors: await ctx.read(() => api.directorRelationshipStatus()),
   }));
-  if (loaded === null) return <Loading eyebrow={NPC.eyebrow} title={id} lede={ROLODEX.lede} />;
+  if (loaded === null)
+    return <Loading eyebrow={NPC.eyebrow} title={personName(id)} lede={ROLODEX.lede} />;
   const person = personAt(people(loaded.everyone), id);
   const asDirector = directorRelationshipFor(directorRelationships(loaded.directors), id);
   const noTime = ctx.chrome.quartersActor <= 0;
@@ -135,7 +137,7 @@ function Person(props: Record<string, unknown>, ctx: Ctx): VNode {
   };
 
   return (
-    <Screen eyebrow={NPC.eyebrow} title={id}>
+    <Screen eyebrow={NPC.eyebrow} title={personName(id)}>
       {person ? (
         <AttributionCard
           lines={[
@@ -207,7 +209,7 @@ function Blacklist(props: Record<string, unknown>, ctx: Ctx): VNode {
   };
 
   return (
-    <Screen eyebrow={ROLODEX.eyebrow} title={VERBS.blacklist}>
+    <Screen eyebrow={ROLODEX.eyebrow} title={`${VERBS.blacklist.replace(" them", "")} ${personName(id)}`}>
       <Speaks>{VERBS.blacklistRead}</Speaks>
       <Speaks>{VERBS.blacklistConfirm}</Speaks>
       {done ? <Speaks>{done}</Speaks> : null}
