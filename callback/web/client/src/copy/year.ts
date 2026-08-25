@@ -94,6 +94,24 @@ export const STRIKE = {
 } as const;
 
 /** The year's live state, said as things in flight rather than as a status table. */
+/** 17 §1.6 — the client's screen stack lives in memory, so a reload lands on the hub with a
+ *  half-shot film still open in the engine. `project_status()` is how the hub finds it again. */
+export const RESUME = {
+  heading: "You're in the middle of something",
+  film: (genre: string, billing: string) => `A ${genre}. You're ${billing.replace(/_/g, " ")}.`,
+  series: (genre: string) => `A ${genre} season.`,
+  beforeShoot: "You haven't started shooting.",
+  midShoot: (played: number, total: number) =>
+    played === 0
+      ? `Nothing shot yet. ${total} scenes waiting.`
+      : `${played} of ${total} scenes in the can.`,
+  wrapped: "It's shot. They're waiting on you about the cut.",
+  cta: "Back to it",
+  // 01 rule 2 — the board is not a real option while a film is open; say why rather than
+  // letting a second role be accepted on top of the first.
+  boardLocked: "You're already on something. Finish it first.",
+} as const;
+
 export const LIVE = {
   project: (genre: string) => `A ${genre} picture, in progress.`,
   series: "A season, shooting.",

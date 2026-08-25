@@ -112,6 +112,13 @@ class Session(
         self._merch_negotiated: bool = False
         self._merch_share: float = 0.0
         self._prep_choice: str | None = None
+        # web-design/17 §1.6 — whether there is a role actually being worked right now, as
+        # opposed to one merely remembered. `_role` outlives its own project (choose_release()
+        # deliberately keeps it for the franchise/billing reads that run after resolution), so it
+        # cannot answer "is the player mid-film" on its own. A client that reloads mid-project
+        # has no other way to find its way back, and without this it can accept a second role on
+        # top of the first. Set by accept(), cleared the moment the project resolves.
+        self._project_in_progress: bool = False
         self._scenes: list[dict[str, str]] = []
         # 15 §2 / §A.4 (E4) — the beats of this project, built once per role at accept(). Parallel
         # to _scenes: index i of one is the scene index i of the other.

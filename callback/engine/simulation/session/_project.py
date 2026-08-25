@@ -144,6 +144,36 @@ class ProjectMixin:
         else:
             self._orientation_effect = None
 
+    # ---- resuming a project in progress -------------------------------------------------------
+    def project_status(self) -> dict | None:
+        """web-design/17 §1.6 — where the player is inside the project they are actually working,
+        or None when there isn't one.
+
+        A caller that goes away and comes back (a browser reload; the web client holds its screen
+        stack in memory, not on disk) otherwise has no way to find its way back into a half-shot
+        film — and, worse, nothing stopping it accepting a second role on top of the first. Every
+        field here is a plain number, string or bool that some other Session method already
+        reports; this method's only new information is WHERE IN THE CHAIN you are.
+
+        `scenes_played`/`scenes_total` are the real counts play_scene() works against — a film is
+        one pass through scene_names(), a season is two (see episode_labels()). Together with
+        `prep_chosen` they locate the project exactly: nothing played and no prep is the top of the
+        chain, part-way through is that scene, and all of them played is the cut. No separate
+        "which screen" field, because a stored screen name is a second source of truth about a
+        position the counts already fix."""
+        if not self._project_in_progress or self._role is None:
+            return None
+        per_pass = len(self.scene_names())
+        passes = len(self.episode_labels()) if self.is_series() else 1
+        return {
+            "genre": self._role.genre,
+            "billing": self._role.billing,
+            "is_series": self.is_series(),
+            "prep_chosen": self._prep_choice is not None,
+            "scenes_played": len(self._scenes),
+            "scenes_total": per_pass * passes,
+        }
+
     # ---- prep -----------------------------------------------------------------------------
     @staticmethod
     def prep_options() -> list[tuple[str, str]]:

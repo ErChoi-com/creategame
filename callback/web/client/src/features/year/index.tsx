@@ -14,7 +14,7 @@ import type { VNode } from "preact";
 import { useState } from "preact/hooks";
 
 import * as api from "../../api/session.generated";
-import { HUB, RECKONING, STRIKE } from "../../copy/year";
+import { HUB, RECKONING, RESUME, STRIKE } from "../../copy/year";
 import { money } from "../../ui/bands";
 import {
   AttributionCard,
@@ -36,6 +36,7 @@ import {
   liveVm,
   moneyVm,
   reckoningVm,
+  resumeVm,
   strikeVm,
   worldLine,
   type BudgetVm,
@@ -94,17 +95,18 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
     trades: await ctx.read(() => api.trades()),
     director: ctx.chrome.isDirecting ? await ctx.read(() => api.directorStatus()) : {},
     festival: await ctx.read(() => api.pendingFestivalSaleStatus()),
-    series: await ctx.read(() => api.isSeries()),
     strike: await ctx.read(() => api.strikeStatus()),
+    project: await ctx.read(() => api.projectStatus()),
   }));
   if (loaded === null) return <Loading eyebrow={HUB.eyebrow} lede={HUB.lede} />;
 
   const budget = budgetVm(loaded.actorQuarters, loaded.directorQuarters, ctx.chrome.isDirecting);
   const cash = moneyVm(loaded.money);
+  const resume = resumeVm(loaded.project);
   const live = liveVm({
     directorProjects: loaded.director,
     pendingFestivalSales: loaded.festival,
-    isSeries: loaded.series,
+    project: resume,
   });
   const strike = strikeVm(loaded.strike);
   const world = worldLine(loaded.trades);
@@ -137,6 +139,32 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
       />
       {cash.tight ? <Speaks>{HUB.floorTight}</Speaks> : null}
 
+      {/* 17 §1.6 — the screen stack lives in memory, so a reload lands here with a half-shot film
+          still open in the engine. Before project_status() the client could not see it, which
+          stranded the player AND let them accept a second role on top of the first. */}
+      {resume.active ? (
+        <Stack>
+          <p class="eyebrow">{RESUME.heading}</p>
+          <ReadBlock
+            line={resume.isSeries ? RESUME.series(resume.genre) : RESUME.film(resume.genre, resume.billing)}
+            source={
+              !resume.prepChosen
+                ? RESUME.beforeShoot
+                : resume.scenesPlayed >= resume.scenesTotal
+                  ? RESUME.wrapped
+                  : RESUME.midShoot(resume.scenesPlayed, resume.scenesTotal)
+            }
+          />
+          <ButtonRow>
+            <Button
+              label={RESUME.cta}
+              primary
+              onClick={() => ctx.resetTo(resume.screenId, { index: resume.sceneIndex })}
+            />
+          </ButtonRow>
+        </Stack>
+      ) : null}
+
       <p class="eyebrow">{HUB.live}</p>
       {live.isEmpty ? (
         <Speaks>{HUB.nothingLive}</Speaks>
@@ -154,7 +182,13 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
         <Card
           title={HUB.actions.board}
           sub={HUB.actions.boardMeta}
-          lockedReason={budget.actorLeft > 0 ? null : HUB.quartersLine(0, budget.actorTotal)}
+          lockedReason={
+            resume.active
+              ? RESUME.boardLocked
+              : budget.actorLeft > 0
+                ? null
+                : HUB.quartersLine(0, budget.actorTotal)
+          }
           onClick={() => ctx.go("casting/board")}
         />
         {ctx.chrome.isDirecting ? (

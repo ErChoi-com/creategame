@@ -395,6 +395,7 @@ class CastingMixin:
             role = replace(role, budget_for_role=scale_fee(role.budget_for_role))
             self._board[index] = role
         self._role = role
+        self._project_in_progress = True
         # actor.offers.quarters_for_role — a role's own real scale (animation, budget, episode
         # count) decides how much of the year it actually costs, not a flat "the whole year" every
         # time. Accumulates across every role accepted this year rather than overwriting, so a

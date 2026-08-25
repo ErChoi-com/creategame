@@ -228,6 +228,7 @@ class ReleaseMixin:
         self._pending_bonus_income += bonus + extra_role_income
         self._last_result = result
         self._scenes = []
+        self._project_in_progress = False  # the project is finished; _role outlives it
 
         return {
             "requested_release": RELEASE_LABELS[strategy],
@@ -320,6 +321,7 @@ class ReleaseMixin:
         self._pending_bonus_income += extra_role_income
         self._last_result = result
         self._scenes = []
+        self._project_in_progress = False  # the project is finished; _role outlives it
 
         return {
             "n_episodes": self._role.n_episodes,

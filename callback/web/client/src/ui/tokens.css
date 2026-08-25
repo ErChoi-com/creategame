@@ -210,6 +210,10 @@ strong { color: var(--ink); font-weight: 600; }
   border-radius: 999px;
   padding: 1px var(--space-3);
 }
+/* Two chips in one line (a person's relationship AND their standing; a project's momentum AND its
+   register) rendered edge to edge with no gap at all, reading as one run-on word. Scoped to
+   adjacent chips so a chip sitting next to prose keeps its existing spacing. */
+.band-chip + .band-chip { margin-left: var(--space-2); }
 .band-chip.good { color: var(--good); border-color: var(--good); }
 .band-chip.bad { color: var(--bad); border-color: var(--bad); }
 .band-chip.warm { color: var(--accent); border-color: var(--accent-dim); }

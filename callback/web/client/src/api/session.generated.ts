@@ -643,6 +643,12 @@ export type PrepOptions = z.infer<typeof zPrepOptions>;
 export const prepOptions = () =>
   call(zPrepOptions, 'prep_options', []);
 
+/** web-design/17 §1.6 — where the player is inside the project they are actually working, */
+export const zProjectStatus = z.record(z.string(), z.unknown()).nullable();
+export type ProjectStatus = z.infer<typeof zProjectStatus>;
+export const projectStatus = () =>
+  call(zProjectStatus, 'project_status', []);
+
 /** Trades this project's negotiated fee down to the studio range's own floor for a real */
 export const zPushDirectorDealForBackend = z.record(z.string(), z.unknown());
 export type PushDirectorDealForBackend = z.infer<typeof zPushDirectorDealForBackend>;

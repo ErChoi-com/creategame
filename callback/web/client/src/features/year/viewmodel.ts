@@ -38,6 +38,55 @@ export function budgetVm(actorLeft: number, directorLeft: number, isDirecting: b
   };
 }
 
+/* ---- resuming a project in progress (17 §1.6) --------------------------------------------------
+ * `project_status()` returns None when there is no film being worked. When there is, the counts
+ * locate it exactly — no stored screen name, because that would be a second source of truth about
+ * a position the counts already fix. */
+
+export interface ResumeVm {
+  active: boolean;
+  genre: string;
+  billing: string;
+  isSeries: boolean;
+  prepChosen: boolean;
+  scenesPlayed: number;
+  scenesTotal: number;
+  /** The screen this project should reopen at. */
+  screenId: string;
+  /** …and the props it needs, which for a scene is which scene. */
+  sceneIndex: number;
+}
+
+export function resumeVm(raw: unknown): ResumeVm {
+  const none: ResumeVm = {
+    active: false, genre: "", billing: "", isSeries: false, prepChosen: false,
+    scenesPlayed: 0, scenesTotal: 0, screenId: "", sceneIndex: 0,
+  };
+  if (raw === null || raw === undefined) return none;
+  const d = asDict(raw);
+  if (Object.keys(d).length === 0) return none;
+
+  const played = asNum(d["scenes_played"], 0);
+  const total = asNum(d["scenes_total"], 0);
+  const prep = asBool(d["prep_chosen"]);
+  // The chain, in order: prep -> the scenes -> the cut. Everything between prep and the first
+  // scene (script notes, the chair, marketing) is optional and reachable forward from prep, so a
+  // resume that has prep already chosen goes to the shoot rather than back through them.
+  const screenId = !prep ? "project/prep" : played < total ? "project/scene" : "project/rating";
+
+  return {
+    active: true,
+    genre: asStr(d["genre"], "film"),
+    billing: asStr(d["billing"], "in it"),
+    isSeries: asBool(d["is_series"]),
+    prepChosen: prep,
+    scenesPlayed: played,
+    scenesTotal: total,
+    screenId,
+    sceneIndex: Math.min(played, Math.max(0, total - 1)),
+  };
+}
+
 /* ---- what's live (07 §The hub) ------------------------------------------------------------------
  * Not a status table — a short list of things currently in flight, each said as a sentence. */
 
@@ -49,13 +98,17 @@ export interface LiveVm {
 export function liveVm(input: {
   directorProjects: unknown;
   pendingFestivalSales: unknown;
-  /** `Session.is_series()` — the only in-flight ACTING signal the engine exposes today. There is
-   *  no "a role is in progress" read, so a film in flight cannot be reported here; a season can,
-   *  because is_series() is exactly that boolean. Stated rather than faked. */
-  isSeries: boolean;
+  /** The acting project actually being worked, from `project_status()`. Reported here as well as
+   *  in the resume block, because "Nothing in production" is flatly wrong while a film is being
+   *  shot — and that is exactly what the hub said before project_status() existed. */
+  project: ResumeVm;
 }): LiveVm {
   const lines: string[] = [];
-  if (input.isSeries) lines.push(LIVE.series);
+  if (input.project.active) {
+    lines.push(
+      input.project.isSeries ? LIVE.series : LIVE.project(input.project.genre),
+    );
+  }
 
   const projects = asDictList(asDict(input.directorProjects)["projects"]);
   const shooting = projects.filter((p) => asBool(p["shooting"])).length;

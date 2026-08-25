@@ -236,7 +236,14 @@ class LeverageMixin:
         part out from under you (the project doesn't happen this year, and you lose the
         franchise), or call your bluff and proceed at the original terms. posture (see
         holdout_posture_options()) is the real ask behind that same roll — see leverage.
-        indispensability.resolve_holdout's own docstring for exactly what it trades."""
+        indispensability.resolve_holdout's own docstring for exactly what it trades.
+
+        Raises if there is nothing to hold out for — check holdout_available() first, the same way
+        audition() asks a caller to check can_audition. Without this the two failure modes were a
+        bare KeyError (a role with no franchise) and an AttributeError (no role at all), neither of
+        which names the check that was skipped."""
+        if not self.holdout_available():
+            raise ValueError("nothing to hold out for on this role — check holdout_available() first")
         f = self.state.franchises[self._role.franchise_id]
         outcome = resolve_holdout(f.indispensability, f.prior_holdouts, self.rng, studio_protectiveness(f), posture)
 
@@ -276,6 +283,7 @@ class LeverageMixin:
         self.state = replace(self.state, franchises=franchises, merchandising_deals=merchandising_deals)
         if not proceeds:
             self._role = None  # no project this year — the year still advances via end_year()
+            self._project_in_progress = False
 
         return {
             "paid": outcome.they_paid,
