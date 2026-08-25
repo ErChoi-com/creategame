@@ -51,6 +51,7 @@ from callback.engine.simulation.session._base import STANDING_WEIGHTS
 class LeverageMixin:
     """design/part-06-leverage.md §6.3-6.6 — approvals, indispensability, and franchise influence."""
 
+    # ---- franchises (design §9.5's sequel-value curve + §6.4-6.5's Indispensability holdout) --
     def franchise_status(self) -> list[dict]:
         return [
             {
@@ -126,6 +127,8 @@ class LeverageMixin:
             if current_year - f.last_installment_year <= SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS
         ]
 
+    # ---- directing: reboots (compartmentalized from directing_franchise_options' ordinary
+    # sequel pitch above — a retired property, not an active one) --------------------------------
     def directing_reboot_options(self) -> list[dict]:
         """Retired franchises (simulation.full_career's own retired_franchises archive —
         decay_dormant_franchises' one-way "fades to nothing" arc) real enough to pitch a comeback
@@ -168,6 +171,8 @@ class LeverageMixin:
         )
         return True
 
+    # ---- directing: spin-offs (compartmentalized from the actor track's own spinoff_options/
+    # launch_spinoff above — a director's own pitch, not gated on who's still playing the lead) ---
     def directing_spinoff_options(self) -> list[dict]:
         """Same SPINOFF_INDISPENSABILITY_THRESHOLD bar the actor path's spinoff_available() uses,
         deliberately WITHOUT that path's you_are_current_lead gate — spinning off a popular side
@@ -283,6 +288,7 @@ class LeverageMixin:
             "exit_type": exit_type,
         }
 
+    # ---- spin-offs — a franchise character indispensable enough earns its own new property ----
     def spinoff_options(self) -> list[dict]:
         """Franchises real enough to spin off — indispensability alone gates it (see genre.
         franchise/leverage.indispensability): a character the audience can't imagine the franchise
@@ -308,6 +314,7 @@ class LeverageMixin:
         self._pending_spinoff_franchise_id = new_id
         return f"You pitch a spin-off out of {parent.genre} — {STUDIOS[parent.studio_id].name} bites."
 
+    # ---- multi-picture deals — future terms, not just this project's --------------------------
     def multi_picture_deal_available(self) -> bool:
         """Only offerable right after accepting a role — the deal is with that role's own
         financing studio — and only once, not stacked on top of an already-signed deal."""
@@ -367,6 +374,7 @@ class LeverageMixin:
         return (f"You walk away from {STUDIOS[deal.studio_id].name}'s deal early — word gets "
                 f"around (Notoriety +{BREAK_NOTORIETY_PENALTY:.0f}).")
 
+    # ---- the deal -----------------------------------------------------------------------------
     def approvals_available(self) -> bool:
         sc = self.state.actor.standing.weighted_score(STANDING_WEIGHTS)
         return can_negotiate_approvals(sc)

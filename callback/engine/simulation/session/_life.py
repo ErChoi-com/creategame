@@ -43,6 +43,7 @@ from callback.engine.simulation.session._base import (
 class LifeMixin:
     """design/part-04-the-actor.md §4.12 and part-11-the-life.md §11.6 — the Rolodex, money,"""
 
+    # ---- the pull menu: Rolodex, Leverage, Trades -----------------------------------------
     def trades(self) -> list[str]:
         from callback.engine.world.trades import generate_digest
         return generate_digest(self.state.genre_heat, self.state.rolodex, GENRES)
@@ -218,6 +219,7 @@ class LifeMixin:
         self.state = replace(self.state, leverage=leverage_recommend(self.state.leverage, npc_id, boost))
         return f"You put in a word for {npc_id}."
 
+    # ---- lifestyle floor (§11.6) — the correct move almost nobody makes in time -----------------
     def cut_lifestyle_floor(self, new_floor_millions: float) -> dict:
         """Available any time, not gated behind a bad year — deliberately drops your own spending
         floor below where the going-broke ratchet would otherwise hold it. Costs real Affection
@@ -237,6 +239,7 @@ class LifeMixin:
             "affection_cost": CUT_THE_FLOOR_AFFECTION_COST,
         }
 
+    # ---- platform expansion (§7.12 v10) — a director's Limited/Festival hit can earn wider -----
     def platform_expansion_available(self) -> bool:
         return expansion_available(self._last_directed_release)
 
@@ -256,6 +259,7 @@ class LifeMixin:
             "extra_marketing_millions": round(outcome.extra_marketing_millions, 1),
         }
 
+    # ---- director-for-hire (§7.13 v10) — the studio comes to you, rarely, by construction -------
     def check_for_hire_offer(self) -> dict | None:
         """Call once per year, before the normal directing menu — a real, pushed notification only
         when the roll actually lands (rare by construction), never a forced yearly prompt. None if

@@ -62,6 +62,7 @@ from callback.engine.simulation.session._base import AWARDS_SPOTLIGHT_THRESHOLD,
 class ReleaseMixin:
     """design/part-04-the-actor.md §4.10-4.11 — reception, the release, and awards as a campaign."""
 
+    # ---- release --------------------------------------------------------------------------
     @staticmethod
     def release_options() -> list[tuple[str, str]]:
         return [(s, RELEASE_LABELS[s]) for s in RELEASE_STRATEGIES]
@@ -353,6 +354,11 @@ class ReleaseMixin:
             return None
         return [round(w, 1) for w in weekly_gross_curve(result.opening, result.legs, weeks=5)]
 
+    # ---- awards (§4.11) — six distinct categories, researched against how real ceremonies
+    # actually differ (Academy: Lead/Supporting, no genre split; Globes: Lead splits Drama vs.
+    # Musical/Comedy, Supporting doesn't; SAG: Ensemble judges the cast, not one performance;
+    # Gotham/Spirit-style bodies: a genuinely easier Breakthrough lane) — see awards/awards.py's
+    # own module-level note. -------------------------------------------------------------------
     def awards_campaign_available(self) -> bool:
         return self._last_result is not None and self._last_result.spotlight >= AWARDS_SPOTLIGHT_THRESHOLD
 
@@ -469,6 +475,8 @@ class ReleaseMixin:
             "win_bonus_meter": win_bonus_meter, "win_bonus_delta": round(win_bonus_delta, 1),
         }
 
+    # ---- director awards — same six-category system, judged on director inputs instead of an
+    # actor's own Spotlight/Persona, competing against other directors. --------------------------
     def director_awards_campaign_available(self) -> bool:
         return self._last_directed_release is not None and self._last_directed_release.film_critic_score >= AWARDS_SPOTLIGHT_THRESHOLD
 

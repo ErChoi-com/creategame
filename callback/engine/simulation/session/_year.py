@@ -25,6 +25,7 @@ from callback.engine.simulation.session._base import BILLING_RANK, MAX_AGE, STAN
 class YearMixin:
     """design/part-04-the-actor.md §4.8 and part-10-the-world.md §10.1-10.2 — the year boundary,"""
 
+    # ---- the hub ------------------------------------------------------------------------------
     def age(self) -> int:
         return self.state.actor.age
 
@@ -35,6 +36,7 @@ class YearMixin:
         sc = self.state.actor.standing.weighted_score(STANDING_WEIGHTS)
         return standing_band(sc)
 
+    # ---- the calendar — advances exactly once per year, however much you did in it -----------
     def end_year(self) -> list[dict]:
         """The one point the shared calendar actually moves: aging, Standing decay, Life, the
         Guild, Rolodex re-ranking, franchise dormancy. Call this once per year after resolving
@@ -106,6 +108,7 @@ class YearMixin:
         self._actor_quarters_this_year = 0
         return resolved_films
 
+    # ---- strikes (§10.2) — accumulated industry grievance, checked once per end_year() ---------
     @staticmethod
     def strike_choice_options() -> list[tuple[str, str]]:
         return [
@@ -131,6 +134,7 @@ class YearMixin:
         self.state = replace(self.state, rolodex=resolve_strike_choice(self.state.rolodex, choice, self.rng))
         self._pending_strike = False
 
+    # ---- filmography — reachable any time, not just at the obituary -------------------------
     def filmography_status(self) -> list[dict]:
         """Every acted role resolved so far, most recent first — a real answer to "what have I
         actually done," reachable any time rather than only surfacing at the very end of a run
@@ -160,6 +164,7 @@ class YearMixin:
             for f in reversed(self._directed_filmography)
         ]
 
+    # ---- the obituary -----------------------------------------------------------------------
     def obituary_summary(self) -> dict:
         ob = obituary(self.state)
         return {

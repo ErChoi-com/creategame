@@ -75,6 +75,7 @@ from callback.engine.simulation.session._base import (
 class CastingMixin:
     """design/part-04-the-actor.md §4.4-4.5 — the Offer Board, casting, auditions, and the Deal."""
 
+    # ---- character creation ----------------------------------------------------------------
     @staticmethod
     def background_options() -> list[tuple[str, str, str]]:
         """(key, name, tagline)."""
@@ -104,6 +105,7 @@ class CastingMixin:
         self.ambition = dict(self.ambition_options()).get(ambition_key, "The Work")
         return f"You are, at heart, {name}. You're chasing {self.ambition}."
 
+    # ---- the offer board ------------------------------------------------------------------
     def offer_board(self, size: int | None = None) -> list[dict]:
         """A real multi-listing board (§4.4's own vision) rather than a single yearly roll — the
         engine's role generator (actor/offers.sample_role) isn't Standing-aware yet, so procedurally

@@ -39,6 +39,7 @@ from callback.engine.simulation.bands import band, relationship_band
 class ProjectMixin:
     """design/part-04-the-actor.md §4.6-4.7 and part-05-the-work.md §5.12-5.19 — prep, the"""
 
+    # ---- script notes (§5.15) — only if the Deal secured script approval --------------------
     def script_notes_available(self) -> bool:
         return "script" in self._approvals
 
@@ -54,6 +55,7 @@ class ProjectMixin:
     def choose_script_note(self, key: str) -> None:
         self._script_note = apply_script_note(key) if key in SCRIPT_NOTE_OPTIONS else None
 
+    # ---- the rating (§5.19) — read off the palette the moment it's generated in accept() -----
     def rating_preview(self) -> dict:
         """The film's own RatingScore/band, fixed since accept() and untouched by anything you do
         between now and release — callable any time mid-project, not just at Post & Release.
@@ -93,6 +95,7 @@ class ProjectMixin:
             return None
         return {"projects_together": rel.projects_together, "trust_band": trust_band(rel.trust)}
 
+    # ---- studio and director relationships — profit and loss, remembered -------------------
     def studio_relations_status(self) -> list[dict]:
         return [
             {"studio_name": STUDIOS[rel.subject_id].name, "projects_together": rel.projects_together,
@@ -117,6 +120,7 @@ class ProjectMixin:
         self._requested_director_npc_id = npc_id
         return "They're directing this one."
 
+    # ---- your scene partner — how you play toward them this project ------------------------
     def costar_options(self) -> list[dict]:
         return [
             {"id": n.npc_id, "relationship": relationship_band(n.relationship_state)}
@@ -140,6 +144,7 @@ class ProjectMixin:
         else:
             self._orientation_effect = None
 
+    # ---- prep -----------------------------------------------------------------------------
     @staticmethod
     def prep_options() -> list[tuple[str, str]]:
         return [(o, o.replace("_", " ")) for o in PREP_OPTIONS if o != WING_IT]
@@ -147,6 +152,7 @@ class ProjectMixin:
     def choose_prep(self, key: str) -> None:
         self._prep_choice = key
 
+    # ---- the shoot ----------------------------------------------------------------------------
     def is_series(self) -> bool:
         return self._role is not None and self._role.project_type == "series"
 

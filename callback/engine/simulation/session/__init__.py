@@ -59,6 +59,8 @@ class Session(
 ):
     """One player's run, start to obituary. Owns all engine state; exposes none of it directly."""
 
+    # ---- request your director — pull a tracked Rolodex director onto the project ----------
+
     DIRECTOR_REQUEST_FAVOUR_COST = 2
 
     def __init__(self, seed: int | None = None):

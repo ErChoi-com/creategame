@@ -107,6 +107,7 @@ from callback.engine.simulation.session._base import (
 class DirectingMixin:
     """design/part-07-the-director.md — the second career, sharing one calendar with the acting track."""
 
+    # ---- directing — a second career fused into this same Session/FullState ------------------
     def directing_unlocked(self) -> bool:
         """Directing is reachable at any point — no Prestige/credits gate. Whether you actually
         get films made and how good they are comes entirely from your own DirectorAttributes
@@ -329,6 +330,7 @@ class DirectingMixin:
         """§7.4 v16 — real permission to just walk away and free the slot, no cost, no roll."""
         self.state = replace(self.state, director=scrap_project(self.state.director, project_index))
 
+    # ---- attach someone (§7.4 v11) — not necessarily a star, read from the real Rolodex ---------
     def attach_star_target_options(self) -> list[dict]:
         """Every tracked Rolodex NPC (any type — doesn't have to be a costar you've already worked
         with) plus the always-available cold/untracked option. Bankability reads their own Heat (a
@@ -433,6 +435,7 @@ class DirectingMixin:
         intensity/choose_self_finance_stance above."""
         self._director_favour_size = {"small": 1.0, "medium": 3.0, "large": 5.0}.get(size, 3.0)
 
+    # ---- casting (§7.5) and the shoot's style (§7.6) — set once per project, like script notes --
     @staticmethod
     def director_casting_options() -> list[tuple[str, str]]:
         labels = {
@@ -451,6 +454,11 @@ class DirectingMixin:
     def choose_director_casting_action(self, project_index: int, choice: str) -> None:
         self.state = replace(self.state, director=choose_director_casting(self.state.director, project_index, choice))
 
+    # ---- the director's own Deal (§7.4 v25) — the actor's choose_deal()/box_office_bonus_
+    # available() mirrored onto directing: start_development() already auto-negotiates this
+    # project's base fee and, for a high-Standing director, a box-office bonus for free; this is
+    # the deliberate ask that trades a lower guaranteed fee for real backend upside instead of
+    # waiting on that automatic roll. -------------------------------------------------------------
     def director_deal_available(self, project_index: int) -> bool:
         return director_deal_still_open(self.state.director, project_index)
 
@@ -537,6 +545,10 @@ class DirectingMixin:
     def choose_director_shoot_style_action(self, project_index: int, style: str) -> None:
         self.state = replace(self.state, director=choose_director_shoot_style(self.state.director, project_index, style))
 
+    # ---- final cut and the score (web-design/09 §7.2-7.3, Appendix B.1/B.2) ---------------------
+    # Two capabilities that were fully implemented in director/edit.py and director/composer.py and
+    # never reached Session at all — final cut was a hidden derived boolean the player never chose,
+    # and no caller anywhere passed a composer. These seven methods are the wiring, not new math.
     def _director_slot(self, project_index: int):
         if self.state is None or self.state.director is None:
             raise ValueError("not directing — call become_director() first")
@@ -749,6 +761,10 @@ class DirectingMixin:
             }
         return None
 
+    # ---- Signature (§7.8) — Visual/Tonal/Thematic register, set once per project, same pattern
+    # as casting/shoot style. Each defaults (director_status()'s own per-project read) to the
+    # director's own current top affinity — never engaging with these keeps making the same kind
+    # of film; picking something else is the deliberate register-break gamble. --------------------
     @staticmethod
     def director_visual_style_options() -> list[tuple[str, str]]:
         labels = {
@@ -798,6 +814,14 @@ class DirectingMixin:
     def choose_director_thematic_focus_action(self, project_index: int, focus: str) -> None:
         self.state = replace(self.state, director=choose_director_thematic_focus(self.state.director, project_index, focus))
 
+    # ---- a director's own script notes, release request, and marketing push ------------------
+    # Reuses the same underlying formulas as the acting side: script notes (core.script_notes),
+    # the release-strategy request (studios.decide_release_strategy), and the marketing push
+    # (studios.decide_marketing_spend) — but weighed by director_influence_on_studio_decision()
+    # instead of the actor curve, since it's the director's own film either way. On a directed
+    # project the director's script note IS the film's primary note (core.script_notes.DIRECTOR_
+    # NOTE_WEIGHT, full strength) — there's no separate NPC director sampling one on top, unlike an
+    # actor's own film (simulation/career.py's resolve_shoot/resolve_quality).
     @staticmethod
     def director_script_note_options() -> list[tuple[str, str]]:
         labels = {
