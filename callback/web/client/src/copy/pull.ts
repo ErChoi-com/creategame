@@ -18,6 +18,10 @@ export const ROLODEX = {
   sharedProjects: (n: number) =>
     n === 0 ? "Never worked together." : n === 1 ? "One film together." : `${n} films together.`,
   loyalty: "On your roster. They take your calls.",
+  // §10.0 — careers end. Someone you knew is eventually someone you knew.
+  retired: "Retired. Whatever you had with them is what you have.",
+  // Their age belongs with what they do, not floating under the bands as a bare number.
+  who: (type: string, age: number) => (age > 0 ? `${type}, ${age}` : type),
   noTime: "No quarters left. Everyone waits until next year.",
   open: "Open",
 } as const;

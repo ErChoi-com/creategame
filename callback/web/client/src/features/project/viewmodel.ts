@@ -176,10 +176,13 @@ export interface ShootProgressVm {
   crossedIntoNewPass: boolean;
 }
 
+/** Falls back only when the engine's own `episode_labels()` wasn't fetched. §5.18 owns these two
+ *  words; a client constant is a second place they can be wrong. */
 export const PASS_LABELS = ["premiere", "finale"];
 
-export function shootProgress(raw: unknown): ShootProgressVm {
+export function shootProgress(raw: unknown, labels: unknown = null): ShootProgressVm {
   const d = asDict(raw);
+  const passNames = asList(labels).map((v) => asStr(v)).filter(Boolean);
   const played = asNum(d["scenes_played"], 0);
   const total = asNum(d["scenes_total"], 0);
   const perPass = Math.max(1, asNum(d["scenes_per_pass"], total || 1));
@@ -189,7 +192,7 @@ export function shootProgress(raw: unknown): ShootProgressVm {
     total,
     perPass,
     nextIndex: played % perPass,
-    passLabel: PASS_LABELS[pass] ?? "",
+    passLabel: (passNames.length > 0 ? passNames : PASS_LABELS)[pass] ?? "",
     // Only a season ever crosses; a film has a single pass and never reports one.
     crossedIntoNewPass: total > perPass && played > 0 && played % perPass === 0 && played < total,
   };

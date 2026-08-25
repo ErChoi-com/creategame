@@ -107,15 +107,23 @@ def resolve_scene_positions(
     from WITH, which position_distance_cost() reproduces exactly as POSITION_COST. So a caller
     with no note is unchanged, and a caller whose director asked for WITH everywhere gets the
     same numbers either way."""
+    # A dial the caller left out is one they did not answer, and an unanswered dial is a real
+    # answer: it means "whatever was asked for". `note` is already read that way one line down, and
+    # Session.play_scene() accepts a partial dict without complaint — so indexing `choices[d]`
+    # directly turned a partial scene into a KeyError at choose_release(), a whole shoot later,
+    # rather than a defaulted position at the call that was actually incomplete.
+    def _chosen(dial: str) -> str:
+        return choices.get(dial, (note or {}).get(dial, WITH))
+
     total_cost = sum(
-        position_distance_cost((note or {}).get(d, WITH), choices[d]) for d in DIALS
+        position_distance_cost((note or {}).get(d, WITH), _chosen(d)) for d in DIALS
     )
     overspend = max(0.0, total_cost - budget)
 
     for_you = 0.0
     for_film = 0.0
     for d in DIALS:
-        position = choices[d]
+        position = _chosen(d)
         base_you, base_film = READ_TABLE[d][position]
         w = _reweight(genre, d, position)
         for_you += base_you * w

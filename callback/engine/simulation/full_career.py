@@ -25,6 +25,7 @@ from callback.engine.life.money import MoneyState
 from callback.engine.life.obituary import DeclinedRoleRecord, Obituary, generate_obituary
 from callback.engine.life.state import LifeState, advance_year as advance_life_year
 from callback.engine.core.util import clamp
+from callback.engine.rolodex.careers import advance_careers
 from callback.engine.rolodex.casting import resolve_declined_role
 from callback.engine.rolodex.rolodex import Rolodex, new_rolodex, recompute_tracked, register_contact
 from callback.engine.simulation.career import ActorState, BILLING_WEIGHT, ProjectResult, new_actor, simulate_project
@@ -528,7 +529,14 @@ def advance_between_years(
 
     guild = advance_guild_year(state.guild, gross_income)
     genre_heat = decay_all(state.genre_heat)
-    rolodex = recompute_tracked(state.rolodex, current_year(state))
+    # §10.0 — the people you know have careers of their own, and they run whether or not you are
+    # in them. Before this, NPC standing was generated once and never moved, and nobody ever
+    # retired: the Ally/Loyal -> Legacy transition the doc specifies could not fire, which is why
+    # the obituary's `kept` was structurally empty.
+    # new_age, not current_year(state): the year being advanced INTO is the one the player will be
+    # in when they read the trades, and a retirement reported a year late reads as a bug.
+    rolodex, _retired_this_year = advance_careers(state.rolodex, rng, new_age)
+    rolodex = recompute_tracked(rolodex, current_year(state))
     strikes = advance_grievance(state.strikes, rng)
     director = decay_director_standing(state.director) if state.director is not None else None
 

@@ -70,6 +70,13 @@ class NPC:
     shared_projects: int = 0
     last_contact_year: int | None = None
     relationship_state: str = STRANGER
+    # §10.0 — "a director you haven't worked with in fifteen years has not been standing still".
+    # Careers need an age to end on; see rolodex/careers.py for the yearly pass that uses it.
+    age: int = 40
+    # The year their career ended, or None while it hasn't. Carried on the NPC rather than in a
+    # separate ledger so the trades can report a retirement without anything having to remember it
+    # for them — §10.0 lists "a retirement" among the things the digest exists to say.
+    retired_year: int | None = None
     active: bool = True  # False once retired/dead — becomes "legacy" and stops taking interactions
     standing: StandingModel | None = None  # only populated for tracked NPCs (rolodex.py)
 
@@ -130,4 +137,11 @@ def generate_npc(rng: random.Random, npc_id: str, npc_type: str | None = None) -
             "affection": Meter("affection", clamp(rng.gauss(30, 20), 0, 100)),
             "notoriety": Meter("notoriety", clamp(rng.gauss(10, 12), 0, 100)),
         })
-    return NPC(npc_id=npc_id, name=name, npc_type=npc_type, agenda=agenda, standing=standing)
+    from callback.engine.rolodex.careers import sample_start_age
+
+    return NPC(
+        npc_id=npc_id, name=name, npc_type=npc_type, agenda=agenda, standing=standing,
+        # The cast is a working population, not a cohort — agents in their thirties and character
+        # actors in their seventies are at the same party.
+        age=sample_start_age(npc_id),
+    )

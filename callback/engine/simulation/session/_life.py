@@ -46,7 +46,7 @@ class LifeMixin:
     # ---- the pull menu: Rolodex, Leverage, Trades -----------------------------------------
     def trades(self) -> list[str]:
         from callback.engine.world.trades import generate_digest
-        return generate_digest(self.state.genre_heat, self.state.rolodex, GENRES)
+        return generate_digest(self.state.genre_heat, self.state.rolodex, GENRES, self.age())
 
     def genre_demand_status(self) -> list[dict]:
         """web-design/07 §The hub — what the town currently wants, per genre.
@@ -83,6 +83,11 @@ class LifeMixin:
                 # what the guess actually was).
                 "shared_projects": n.shared_projects,
                 "on_loyalty_roster": n.on_loyalty_roster,
+                # §10.0 — careers end now (rolodex/careers.py), so "are they still working" is a
+                # real question about a person rather than a constant True. A relationship you can
+                # lose to time is the clock the Rolodex never had.
+                "active": n.active,
+                "age": n.age,
                 "standing_band": standing_band(n.standing.weighted_score(STANDING_WEIGHTS)) if n.standing is not None else None,
             }
             for n in self.state.rolodex.tracked()

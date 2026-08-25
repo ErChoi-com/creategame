@@ -19,6 +19,7 @@ import * as api from "../../api/session.generated";
 import {
   AFTERMATH_FILM,
   AFTERMATH_SERIES,
+  LEAVE,
   AWARDS,
   AWARD_CATEGORY,
   DIRECTOR,
@@ -100,6 +101,14 @@ function useAsync<T>(load: () => Promise<T>): T | null {
   return value;
 }
 
+/** The door out of the project chain. `project_status()` is what makes it safe: the hub sees the
+ *  half-made film and reopens it at the right screen, so leaving costs nothing. */
+function LeaveForNow(props: { ctx: Ctx }): VNode {
+  return (
+    <Button label={LEAVE.label} disabled={props.ctx.busy} onClick={() => props.ctx.resetTo("year/hub")} />
+  );
+}
+
 function Loading(props: { eyebrow: string; title?: string; lede?: string }): VNode {
   return (
     <Screen eyebrow={props.eyebrow} title={props.title}>
@@ -139,6 +148,10 @@ function Prep(_props: Record<string, unknown>, ctx: Ctx): VNode {
           );
         })}
       </CardGrid>
+      <ButtonRow>
+        <LeaveForNow ctx={ctx} />
+      </ButtonRow>
+      <Speaks>{LEAVE.read}</Speaks>
     </Screen>
   );
 }
@@ -178,6 +191,7 @@ function ScriptNotes(_props: Record<string, unknown>, ctx: Ctx): VNode {
       </CardGrid>
       <ButtonRow>
         <Button label={SCRIPT_NOTES.skip} onClick={() => ctx.replace("project/director")} />
+        <LeaveForNow ctx={ctx} />
       </ButtonRow>
     </Screen>
   );
@@ -213,6 +227,7 @@ function RequestDirector(_props: Record<string, unknown>, ctx: Ctx): VNode {
       </CardGrid>
       <ButtonRow>
         <Button label={DIRECTOR.skip} primary onClick={() => ctx.replace("project/marketing")} />
+        <LeaveForNow ctx={ctx} />
       </ButtonRow>
     </Screen>
   );
@@ -241,6 +256,7 @@ function Marketing(_props: Record<string, unknown>, ctx: Ctx): VNode {
             ctx.replace("project/scene", { index: 0 });
           }}
         />
+        <LeaveForNow ctx={ctx} />
       </ButtonRow>
     </Screen>
   );
@@ -432,6 +448,7 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
           disabled={ctx.busy}
           onClick={() => ctx.go("project/take", { index })}
         />
+        <LeaveForNow ctx={ctx} />
       </ButtonRow>
     </Screen>
   );
@@ -480,9 +497,13 @@ function SceneOutcome(_props: Record<string, unknown>, ctx: Ctx): VNode {
   // is one pass through those three, a season is two (premiere, then finale). Counting off
   // scene_names() alone shot three scenes and released, so every season's finale was padded with
   // neutral positions by _choose_release_series() and half the season was never played.
-  const status = useAsync(() => ctx.read(() => api.projectStatus()));
-  if (status === null) return <Loading eyebrow={SHOOT.eyebrow} />;
-  const st = shootProgress(status);
+  const loaded = useAsync(async () => ({
+    status: await ctx.read(() => api.projectStatus()),
+    // §5.18 names the two passes; the client had them as a constant of its own.
+    labels: await ctx.read(() => api.episodeLabels()),
+  }));
+  if (loaded === null) return <Loading eyebrow={SHOOT.eyebrow} />;
+  const st = shootProgress(loaded.status, loaded.labels);
   const more = st.played < st.total;
 
   return (
@@ -530,6 +551,7 @@ function Rating(_props: Record<string, unknown>, ctx: Ctx): VNode {
         <Speaks>{RATING.noPressure}</Speaks>
         <ButtonRow>
           <Button label={RELEASE.title} primary onClick={() => ctx.replace("project/release")} />
+          <LeaveForNow ctx={ctx} />
         </ButtonRow>
       </Screen>
     );

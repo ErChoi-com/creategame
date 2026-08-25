@@ -209,6 +209,18 @@ export const SCENE_OUTCOME: Record<string, string> = {
 // durable consequence the engine actually applies (career.py's craft_delta / resilience_delta), in
 // the register 06 asks for: "you'll be better at this for the rest of your life."
 
+/* ---- stepping out (07 / the sandbox rule) ------------------------------------------------------
+ * Accepting a role used to enter a corridor: twelve screens with no exit, so a film was a MODE you
+ * entered rather than a thing you were doing. Every screen up to and including the cut can now be
+ * left, and the hub brings you back — a film keeps its place while you go and be a person. */
+
+export const LEAVE = {
+  label: "Leave it for now",
+  // 01's Connection rule — say what leaving does, because a player who fears losing a half-shot
+  // film will never use the door.
+  read: "Nothing is lost. It's waiting where you left it.",
+} as const;
+
 export const PREP = {
   eyebrow: "Before the shoot",
   title: "How do you get ready?",

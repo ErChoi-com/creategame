@@ -12,6 +12,10 @@ export interface PersonVm {
   relationshipBand: string;
   sharedProjects: number;
   onLoyaltyRoster: boolean;
+  /** §10.0 — false once their career has ended. They stay in the Rolodex; they stop being someone
+   *  you can still do something about. */
+  active: boolean;
+  age: number;
   /** null for anyone the engine tracks no Standing model for — most people, most of the time. */
   standingBand: string | null;
 }
@@ -23,6 +27,10 @@ export function people(raw: unknown): PersonVm[] {
     relationshipBand: asStr(d["relationship"], "a stranger"),
     sharedProjects: asNum(d["shared_projects"], 0),
     onLoyaltyRoster: asBool(d["on_loyalty_roster"]),
+    // Defaults to still working, so a payload without the key reads as a live person rather than
+    // silently retiring the whole cast.
+    active: asBool(d["active"], true),
+    age: asNum(d["age"], 0),
     standingBand: asNullableStr(d["standing_band"]),
   }));
 }

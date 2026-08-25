@@ -98,8 +98,11 @@ function Rolodex(_props: Record<string, unknown>, ctx: Ctx): VNode {
           <Card
             key={p.id}
             title={personName(p.id)}
-            sub={p.type.replace(/_/g, " ")}
+            sub={ROLODEX.who(p.type.replace(/_/g, " "), p.age)}
             meta={ROLODEX.sharedProjects(p.sharedProjects)}
+            // 01's Ability rule — a career that has ended is a real, stated reason you cannot do
+            // anything with them, not a dead card.
+            lockedReason={p.active ? null : ROLODEX.retired}
             onClick={() => ctx.go("pull/person", { id: p.id })}
           >
             <div class="card-meta">
