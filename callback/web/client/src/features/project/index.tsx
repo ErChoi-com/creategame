@@ -27,6 +27,8 @@ import {
   FRAUD_CAUGHT_LINE,
   LANDMARK,
   MARKETING,
+  DIAL_LABELS,
+  DIAL_ORDER,
   NARRATIVE_BONUS_LINE,
   POSITION_LABELS,
   PREP,
@@ -153,8 +155,11 @@ function ScriptNotes(_props: Record<string, unknown>, ctx: Ctx): VNode {
   };
 
   return (
-    <Screen eyebrow={SCRIPT_NOTES.eyebrow} title={SCRIPT_NOTES.title}>
-      <Speaks>{SCRIPT_NOTES.lede}</Speaks>
+    <Screen
+      eyebrow={loaded.available ? SCRIPT_NOTES.eyebrow : SCRIPT_NOTES.eyebrowWithout}
+      title={SCRIPT_NOTES.title}
+    >
+      <Speaks>{loaded.available ? SCRIPT_NOTES.lede : SCRIPT_NOTES.ledeWithout}</Speaks>
       <CardGrid>
         {labelledOptions(loaded.options).map((o) => (
           // 12 Class C — without approval the options stay VISIBLE with the bar named. An option
@@ -168,7 +173,7 @@ function ScriptNotes(_props: Record<string, unknown>, ctx: Ctx): VNode {
         ))}
       </CardGrid>
       <ButtonRow>
-        <Button label={SHOOT.commit} onClick={() => ctx.replace("project/director")} />
+        <Button label={SCRIPT_NOTES.skip} onClick={() => ctx.replace("project/director")} />
       </ButtonRow>
     </Screen>
   );
@@ -244,10 +249,17 @@ function noteAttribution(vm: SceneVm): { label: string; value: string }[] {
   // What was asked for, per dial, in the player's vocabulary. The note is four positions, not one,
   // and only the pivot's is dramatised in prose — the rest are stated plainly so the longhand
   // editor and the plays can never disagree about the baseline.
-  return Object.entries(vm.noteKeys).map(([dial, position]) => ({
-    label: dial,
-    value: POSITION_LABELS[position] ?? position,
-  }));
+  //
+  // Both halves go through the copy tables. `volume` is the engine's key and "Size" is the word
+  // the player has for it (18 §1 — never name a stat): rendering the key here would put the
+  // engine's own vocabulary on screen, in the one place the note is supposed to be legible.
+  return DIAL_ORDER.map((dial) => {
+    const position = vm.noteKeys[dial] ?? "with";
+    return {
+      label: DIAL_LABELS[dial] ?? dial,
+      value: POSITION_LABELS[position] ?? position,
+    };
+  });
 }
 
 function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
@@ -301,7 +313,7 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
             <Stack key={row.dial} tight>
               <p class="eyebrow">
                 {row.label}
-                {row.isPivot ? ` — ${SHOOT.pivotSource(row.label)}` : ""}
+                {row.isPivot ? ` — ${SHOOT.pivotMark}` : ""}
               </p>
               <CardGrid>
                 {row.options.map((o) => (

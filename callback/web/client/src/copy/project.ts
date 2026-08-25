@@ -54,6 +54,10 @@ export const SHOOT = {
   // 18 §7 — not authored upstream; written here in voice.
   noteSource: "The director",
   pivotSource: (dial: string) => `This one lives or dies on ${dial.toLowerCase()}.`,
+  // The longhand editor already prints pivotSource above the rows, so the row itself only needs
+  // to be marked as the one that matters — repeating the whole sentence in the heading reads as
+  // a template that forgot what it had already said.
+  pivotMark: "the one this turns on",
   commit: "Print it.",
   takeLink: "That wasn't it.",
 } as const;
@@ -211,10 +215,17 @@ export const PREP_OPTIONS: Record<string, PrepCopy> = {
 /* ---- script notes (§5.15) --------------------------------------------------------------------- */
 
 export const SCRIPT_NOTES = {
+  // The eyebrow is a claim about the deal you actually signed, so it cannot be a constant: the
+  // screen renders the same four options either way (12 Class C — locked is not hidden), and an
+  // eyebrow reading "You have script approval" over four options that say you'd need it is the
+  // screen contradicting itself in the player's own deal terms.
   eyebrow: "You have script approval",
+  eyebrowWithout: "Notes you can't give",
   title: "What do you push for?",
   lede: "They have to listen. That is different from agreeing.",
+  ledeWithout: "You didn't get approval on this one. This is what it would have bought.",
   lockedReason: "You'd need script approval in the deal for this.",
+  skip: "Nothing to say",
 } as const;
 
 /* ---- requesting a director -------------------------------------------------------------------- */
