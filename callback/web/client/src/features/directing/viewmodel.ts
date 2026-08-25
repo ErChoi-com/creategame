@@ -431,6 +431,17 @@ export function rebootOptions(
   });
 }
 
+/** `genre_demand_status()` — genre to its banded demand, as a lookup the genre grid can index.
+ *  A map rather than a list because the caller already has the genre order it wants. */
+export function genreDemand(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const d of asDictList(raw)) {
+    const genre = asStr(d["genre"]);
+    if (genre) out[genre] = asStr(d["demand_band"]);
+  }
+  return out;
+}
+
 export interface LabelledOption {
   key: string;
   label: string;

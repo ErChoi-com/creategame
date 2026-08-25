@@ -2,6 +2,7 @@
 //
 // 08 §5.2 — explicit and total. Pure functions; no fetching (17 §4), nothing from api/ or state/.
 import { asBool, asDict, asDictList, asList, asNullableStr, asNum, asStr } from "../contract";
+import { nameInText } from "../../copy/names";
 
 /* ---- the Rolodex ---------------------------------------------------------------------------------- */
 
@@ -200,6 +201,6 @@ export function studioRelations(raw: unknown): StudioRelationVm[] {
 
 export function tradeLines(raw: unknown): string[] {
   return asList(raw)
-    .map((v) => asStr(v))
+    .map((v) => nameInText(asStr(v)))
     .filter(Boolean);
 }

@@ -469,6 +469,12 @@ export type GenerateMoreListings = z.infer<typeof zGenerateMoreListings>;
 export const generateMoreListings = (count?: number) =>
   call(zGenerateMoreListings, 'generate_more_listings', [count]);
 
+/** web-design/07 §The hub — what the town currently wants, per genre. */
+export const zGenreDemandStatus = z.array(z.record(z.string(), z.unknown()));
+export type GenreDemandStatus = z.infer<typeof zGenreDemandStatus>;
+export const genreDemandStatus = () =>
+  call(zGenreDemandStatus, 'genre_demand_status', []);
+
 /** §B.1 (R2) — the hire. Sets the project's score genre and composer so */
 export const zHireComposer = z.record(z.string(), z.unknown());
 export type HireComposer = z.infer<typeof zHireComposer>;

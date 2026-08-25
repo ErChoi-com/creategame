@@ -66,6 +66,7 @@ import {
   expansionVm,
   finalCutVm,
   franchiseOptions,
+  genreDemand,
   greenlightFactors,
   hireComposerVm,
   hireOfferVm,
@@ -480,10 +481,15 @@ function RebootRefused(_props: Record<string, unknown>, ctx: Ctx): VNode {
 
 function PitchKind(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const [, bump] = useState(0);
-  const raw = useAsync(() => ctx.read(() => api.directorGenreOptions()));
-  if (raw === null)
+  const loaded = useAsync(async () => ({
+    genres: await ctx.read(() => api.directorGenreOptions()),
+    // 07 — the trades say what the town wants; this puts that read next to the choice it prices.
+    demand: await ctx.read(() => api.genreDemandStatus()),
+  }));
+  if (loaded === null)
     return <Loading eyebrow={PITCH.kind.eyebrow} title={PITCH.kind.title} lede={PITCH.kind.lede} />;
-  const genres = labelledOptions(raw);
+  const genres = labelledOptions(loaded.genres);
+  const demand = genreDemand(loaded.demand);
   const set = (patch: Partial<PitchFlow>) => {
     pitch = { ...pitch, ...patch };
     bump((n) => n + 1);
@@ -498,6 +504,7 @@ function PitchKind(_props: Record<string, unknown>, ctx: Ctx): VNode {
           <Card
             key={g.key}
             title={g.label}
+            sub={demand[g.key] ? PITCH.kind.demand(demand[g.key]!) : undefined}
             selected={pitch.genre === g.key}
             onClick={() => set({ genre: g.key })}
           />

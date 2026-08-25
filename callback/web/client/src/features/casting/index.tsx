@@ -161,7 +161,7 @@ function Board(_props: Record<string, unknown>, ctx: Ctx): VNode {
               sub={`${l.studioName}. ${LISTING_FEE_PREFIX} ${money(l.feeMillions)}, ${l.quartersRequired} of 4 quarters.`}
               meta={
                 vm.attempted.includes(l.index)
-                  ? "You've already been in for this one."
+                  ? CASTING.listing.alreadyAttempted
                   : l.available
                     ? "They're offering. No audition."
                     : undefined
@@ -170,7 +170,16 @@ function Board(_props: Record<string, unknown>, ctx: Ctx): VNode {
               // WITH the reason. Never hidden, never a dead toggle.
               lockedReason={l.isLocked ? l.gateName : null}
               onClick={() => ctx.go("casting/listing", { index: l.index })}
-            />
+            >
+              {/* 07 — the board has always carried demand_band and it only surfaced on the DETAIL
+                  screen, i.e. after you had already picked something to look at. What the town
+                  wants is exactly a scanning read, so it belongs on the card being scanned. */}
+              {l.demandBand ? (
+                <div class="card-meta">
+                  <BandChip band={l.demandBand} />
+                </div>
+              ) : null}
+            </Card>
           ))}
         </CardGrid>
       )}

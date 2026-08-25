@@ -6,6 +6,7 @@
 // This module is pure: it takes already-fetched data as parameters and imports nothing from api/
 // or state/.
 import { asBool, asDict, asDictList, asList, asNum, asStr } from "../contract";
+import { nameInText } from "../../copy/names";
 import { LIVE, RECKONING } from "../../copy/year";
 
 /* ---- the year's budget (07 §The central fix) ---------------------------------------------------
@@ -215,14 +216,14 @@ export function reckoningVm(raw: unknown): ReckoningVm {
 
 export function worldLine(raw: unknown): string {
   const lines = asList(raw)
-    .map((v) => asStr(v))
+    .map((v) => nameInText(asStr(v)))
     .filter(Boolean);
   return lines[0] ?? "";
 }
 
 export function tradeLines(raw: unknown): string[] {
   return asList(raw)
-    .map((v) => asStr(v))
+    .map((v) => nameInText(asStr(v)))
     .filter(Boolean);
 }
 

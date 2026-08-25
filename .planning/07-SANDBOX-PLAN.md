@@ -115,12 +115,37 @@ Supplying it means inventing a balance constant that does not exist anywhere in 
 it is left as a decision rather than guessed at. It is a small one, and it is what would make
 §4.12's "earned through 2+ good collaborations" true.
 
-### A3. Genre heat you can act on
+### A3. Genre heat you can act on — DONE, and it was lying
 
-`trades()` says "drama is dead on arrival this year" and the world's genre cycle is real. But the
-only way to act on it is to notice a listing's genre. Put the heat **on the board and on the
-directing slate**, next to the thing it prices. A sandbox rewards reading the world; right now the
-world talks and nothing listens.
+The plan said "the world talks and nothing listens". Half right. `demand_band` was already on every
+board listing — but only visible on the LISTING DETAIL, i.e. after you had picked something to look
+at, and a director choosing what to pitch had no read at all because the pitch lists bare genre
+names and `advance_directing()` computes demand privately.
+
+Worse, the one line the world does say was **false on day one**. `busting_genres()` read
+`heat.get(g, 0.0) <= BUST_THRESHOLD`, and `genre_heat` starts EMPTY and only accumulates when a
+film in that genre resolves — so every genre was "busting" on a brand-new run and the trades opened
+every game by telling a twenty-two-year-old with no credits that "Drama scripts are dead on arrival
+this year".
+
+The asymmetry that produced it: `booming_genres()` iterates `heat.items()` and so never fires on a
+genre it knows nothing about, and `genre_demand()` reads an absent genre as the neutral 50.0
+baseline. Only `busting` treated absence as coldness.
+
+**Done:**
+
+- `busting_genres()` now requires the market to have an opinion. A fresh run's trades read "A quiet
+  year. Nothing much moved." — the digest's own fallback, and the truthful line.
+- New `Session.genre_demand_status()` — what the town wants per genre, banded, hottest first. The
+  read the pitch needed and nothing exposed.
+- The directing pitch's genre step carries it ("Drama — The town: steady."), and the board card
+  carries the demand chip it was already computing.
+- Trades prose now goes through the naming layer: the digest bakes `NPC-n_014` into a finished
+  sentence, so `nameInText()` recovers the id from the engine's own stub format and substitutes.
+
+Verified across a real 22-year career: demand diverges properly (4 genres "on fire", 1 "hot", 10
+"steady") and the trades say something earned — "Scifi is booming", "Horror scripts are dead on
+arrival" — rather than something structural.
 
 ### A4. The Ambition you chose is never mentioned again
 

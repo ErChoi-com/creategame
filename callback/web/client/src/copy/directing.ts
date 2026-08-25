@@ -132,6 +132,9 @@ export const PITCH = {
     title: "What kind of film?",
     lede: "A primary genre, and a second one if you want the hybrid.",
     primary: "Primary",
+    // 07 §The hub — the trades already say what the town wants; this is that read put next to the
+    // choice it prices, instead of only in a digest you read somewhere else.
+    demand: (band: string) => `The town: ${band}.`,
     secondary: "Second genre — optional",
     secondaryNone: "Just the one",
     animation: "Animated",

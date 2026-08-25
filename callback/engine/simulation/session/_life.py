@@ -31,7 +31,7 @@ from callback.engine.simulation._director import (
     resolve_expansion,
     roll_hire_offer,
 )
-from callback.engine.simulation.bands import relationship_band, standing_band
+from callback.engine.simulation.bands import demand_band, relationship_band, standing_band
 from callback.engine.studio.slate import TIER_BUDGETS
 from callback.engine.world.genre_cycle import genre_demand as world_genre_demand
 
@@ -47,6 +47,27 @@ class LifeMixin:
     def trades(self) -> list[str]:
         from callback.engine.world.trades import generate_digest
         return generate_digest(self.state.genre_heat, self.state.rolodex, GENRES)
+
+    def genre_demand_status(self) -> list[dict]:
+        """web-design/07 §The hub — what the town currently wants, per genre.
+
+        `trades()` has always SAID this ("drama scripts are dead on arrival this year") and the
+        genre cycle behind it is real, but the only place the number surfaced was `demand_band` on
+        an individual board listing — i.e. after you had already picked something to look at. A
+        director choosing what to pitch had no read on it at all, because the pitch's genre step
+        lists bare genre names and `advance_directing()` computes the demand privately.
+
+        Banded, never numeric (00 pillar 2), and ordered hottest first so the shape of the market
+        is the first thing the ordering says.
+        """
+        rows = [
+            {"genre": g, "demand_band": demand_band(world_genre_demand(self.state.genre_heat, g))}
+            for g in GENRES
+        ]
+        return sorted(
+            rows,
+            key=lambda r: (-world_genre_demand(self.state.genre_heat, r["genre"]), r["genre"]),
+        )
 
     def rolodex_summary(self) -> list[dict]:
         return [

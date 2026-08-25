@@ -61,6 +61,20 @@ export function personName(id: string | null | undefined): string {
   return `${first} ${last}`;
 }
 
+/**
+ * The same substitution, applied to a string the ENGINE already assembled.
+ *
+ * `trades()` returns finished sentences with a person baked in ("NPC-n_014 is having a moment —
+ * and it isn't yours"), so there is no id for a screen to pass through personName(). The engine's
+ * own placeholder is exactly `NPC-{npc_id}` (rolodex/npc.py's stub, sitting under the comment that
+ * calls naming a UI concern), which makes it recoverable: match the placeholder, recover the id,
+ * and substitute. That is this layer doing its job on the one surface that hands it prose instead
+ * of data — not a hack, but it does depend on that stub format, so it is asserted in the tests.
+ */
+export function nameInText(text: string): string {
+  return text.replace(/NPC-(n_\d+)/g, (_match, id: string) => personName(id));
+}
+
 /** How many distinct names this layer can produce. A run tracks far fewer people than this, but
  *  the number is worth stating: it is the ceiling on "two people with the same name". */
 export const NAME_SPACE = FIRST.length * LAST.length;
