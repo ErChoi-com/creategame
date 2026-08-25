@@ -56,8 +56,34 @@ Median credits over 38 years, 10 seeds, identical otherwise:
 | act | 14 | 0 | 2 |
 | **act + `try_advance_agent_tier()` every year** | **28** | **2–3** | **4–5** |
 
-Twice the career. It costs no quarters and carries no risk. That is the "strictly best path" the
-project's core value forbids.
+Twice the career. That is the "strictly best path" the project's core value forbids.
+
+**Located precisely (v2).** The cause is `agent_application_boost`, which subtracts from a
+listing's Difficulty before the offer roll:
+
+| agent tier | mean difficulty reduction | audition odds | vs unrepresented |
+|---|---|---|---|
+| unrepresented | 0.0 | 16.1% | 1.00× |
+| regional | 10.0 | 36.7% | 2.28× |
+| boutique | 19.0 | 60.9% | 3.78× |
+| major | 28.0 | 80.7% | 5.01× |
+| powerhouse | **38.0** | **92.6%** | **5.75×** |
+
+Set that against §2 above: maxing EVERY attribute from a starting spread to 92 moved audition
+success 2.5% → 4.1%, about **1.6×**. So representation is roughly three and a half times more
+powerful than every attribute in the game combined.
+
+The weights say the same thing. `UTILITY_ATTR_WEIGHT = 0.15` caps what attributes can contribute
+at 15 points and `UTILITY_STANDING_WEIGHT = 0.40` caps Standing at 40 — and the agent boost alone
+reaches 38. Representation is on par with the whole Standing term, and it is a free ask gated only
+on Standing clearing a bar.
+
+That is also why §2's "attributes are nearly inert" reads the way it does: they are not weak in
+isolation, they are competing against a 38-point swing on the same number.
+
+Whether 38 is too high is a design call and the number traces to no target in part-14, so it is
+left stated rather than changed. It is the single biggest remaining threat to "no path strictly
+best".
 
 ### 4. Scene play does not reach the career layer
 
