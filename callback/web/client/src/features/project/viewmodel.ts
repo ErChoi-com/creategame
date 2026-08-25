@@ -250,6 +250,32 @@ export function dialRows(scene: SceneVm, flow: SceneFlow): DialRowVm[] {
   });
 }
 
+/* ---- who you play it toward (§A.4 E6) ----------------------------------------------------------
+ * `scene_orientation_options(index)` returns each stance with the SAME partner list attached to
+ * every entry, so the partners are narrowed once here rather than three identical times. */
+
+export interface OrientationPartnerVm {
+  id: string;
+  relationshipBand: string;
+}
+
+export interface OrientationOptionsVm {
+  options: LabelledOption[];
+  partners: OrientationPartnerVm[];
+}
+
+export function orientationOptions(raw: unknown): OrientationOptionsVm {
+  const rows = asDictList(raw);
+  const options = rows
+    .map((d) => ({ key: asStr(d["key"]), label: asStr(d["label"]) }))
+    .filter((o) => o.key);
+  const partners = asDictList(rows[0]?.["partners"]).map((p) => ({
+    id: asStr(p["id"], "someone"),
+    relationshipBand: asStr(p["relationship"], "a stranger"),
+  }));
+  return { options, partners };
+}
+
 /* ---- the contrast budget, as a sentence (16) ---------------------------------------------------
  * 16's one genuinely new visual idea, and its one prohibition: this must never become a progress
  * bar. The escalation ladder is four sentences; which one shows is the whole readout. */

@@ -30,6 +30,7 @@ import {
   DIAL_LABELS,
   DIAL_ORDER,
   NARRATIVE_BONUS_LINE,
+  ORIENTATION,
   POSITION_LABELS,
   PREP,
   PREP_OPTIONS,
@@ -74,6 +75,7 @@ import {
   playsFor,
   ratingVm,
   resolvedDials,
+  orientationOptions,
   sceneOutcomeLine,
   sceneVm,
   shootProgress,
@@ -268,9 +270,14 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", 0);
   const [, bump] = useState(0);
   const [cost, setCost] = useState<CostVm | null>(null);
-  const raw = useAsync(() => ctx.read(() => api.sceneBrief(index)));
-  if (raw === null) return <Loading eyebrow={SHOOT.eyebrow} />;
-  const vm = sceneVm(raw, index);
+  const loaded = useAsync(async () => ({
+    brief: await ctx.read(() => api.sceneBrief(index)),
+    // §A.4 (E6) — the shoot's second axis, asked per scene.
+    orientations: await ctx.read(() => api.sceneOrientationOptions(index)),
+  }));
+  if (loaded === null) return <Loading eyebrow={SHOOT.eyebrow} />;
+  const vm = sceneVm(loaded.brief, index);
+  const orientations = orientationOptions(loaded.orientations);
   if (scene.index !== index) scene = emptySceneFlow(index);
 
   // The preview is a pure read that changes nothing (§A.4), so it goes through read() and is safe
@@ -288,6 +295,12 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
 
   const playIt = (position: string) => {
     setDial(vm.pivotDial, position);
+  };
+
+  const setOrientation = async (choice: string) => {
+    await ctx.act(() => api.chooseSceneOrientation(index, choice));
+    scene = { ...scene, orientation: choice };
+    bump((n) => n + 1);
   };
 
   const commit = async () => {
@@ -347,6 +360,25 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
           ))}
         </CardGrid>
       )}
+
+      {/* §A.4 (E6) — the second axis. The dials are HOW you play it; this is WHO you play it at,
+          and it is the one place the Rolodex reaches into the shoot: generosity puts a scene
+          partner in your debt, upstaging spends them. */}
+      <Stack tight>
+        <p class="eyebrow">{ORIENTATION.heading}</p>
+        {orientations.partners.length === 0 ? <Speaks>{ORIENTATION.none}</Speaks> : null}
+        <CardGrid>
+          {orientations.options.map((o) => (
+            <Card
+              key={o.key}
+              title={o.label}
+              sub={ORIENTATION.reads[o.key]}
+              selected={scene.orientation === o.key}
+              onClick={ctx.busy ? undefined : () => void setOrientation(o.key)}
+            />
+          ))}
+        </CardGrid>
+      </Stack>
 
       {/* 16's one genuinely new visual idea — and its one prohibition. This must never become a
           progress bar; it is a sentence that rewords as you deviate. */}

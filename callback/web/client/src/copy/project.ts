@@ -143,6 +143,30 @@ export const PLAYS: Record<string, Record<string, PlayCopy>> = {
   },
 };
 
+/* ---- who you play it toward (§A.4 E6) ----------------------------------------------------------
+ * The shoot's SECOND axis, and the one that connects it to the Rolodex. The four dials are how you
+ * play the scene; this is who you play it at. Generosity costs you the moment, makes the FILM
+ * better, and puts a scene partner in your debt. Upstaging takes the moment, costs the film, and
+ * costs you them.
+ *
+ * Asked per scene, because that is where the decision lives — the same actor is generous in one
+ * scene and takes the next one outright, and a stance chosen once for a whole film is not a
+ * decision, it is a setting. */
+
+export const ORIENTATION = {
+  heading: "And who are you playing it toward?",
+  nobody: "Nobody in particular",
+  nobodyRead: "You play the scene, not the room.",
+  // Keyed by Session.orientation_options()'s own keys.
+  reads: {
+    neutral: "You play the scene, not the room.",
+    generous: "You give them the moment. The film is better for it, and they owe you one.",
+    upstage: "You take the moment. It is yours, the film is worse, and they were there.",
+  } as Record<string, string>,
+  partner: (name: string, band: string) => `${name} — ${band}.`,
+  none: "Nobody you know is in this one.",
+} as const;
+
 /** The read shown when a play is exactly what was asked for — free, whatever was asked (15 §3.3). */
 export const PLAY_AS_ASKED_READ = "It's what he asked for. It'll cut fine.";
 

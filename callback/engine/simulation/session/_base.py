@@ -15,7 +15,24 @@ QUARTERS_PER_YEAR = 4  # §7.4 v16 — directing spends its one real action per 
 
 MAX_AGE = 90
 
-AWARDS_SPOTLIGHT_THRESHOLD = 68.0  # a project has to be genuinely well-received to be buzz-worthy
+# design/part-14 §14.9 — the gate on whether a finished role can campaign at all.
+#
+# Was 68.0, which sat ABOVE THE ENTIRE SPOTLIGHT DISTRIBUTION: sampling 716 films played on the
+# strongest line available (agent worked every year, `live_it` prep, the pivot shaped rather than
+# matched) gave median 36.8, p99 55.7, max 62.0 — and the engine's own verify harness independently
+# reports allocation means of 30.5 / 44.3 / 40.2. Nothing could reach 68, so
+# awards_campaign_available() returned True zero times in 24 full careers and the entire awards
+# pillar — six categories, campaign spend, category fraud, the narrative bonus, the win-bonus
+# meters — was unreachable. §14.9 states the intent as "careers with zero award nominations ~55%",
+# which is not a thing 100% can be an approximation of.
+#
+# Measured, n=90 careers to 60, campaigning on every eligible role (an upper bound on opportunity):
+#   threshold  52.0 -> 70% zero-nomination | 51.0 -> 67% | 50.0 -> 61% | 49.0 -> 54%
+# 50.0 sits inside the band that reproduces §14.9's figure. It governs ELIGIBILITY only; how often
+# a campaign then WINS is awards/ own resolution and is deliberately untouched here (the same runs
+# put wins/100 well above §14.9's 21, but an always-campaign harness is not evidence about a real
+# player's rate — see .planning/06-SANDBOX-FINDINGS.md).
+AWARDS_SPOTLIGHT_THRESHOLD = 50.0
 
 FAVOUR_GAIN_ON_SERVED_AGENDA = 1
 

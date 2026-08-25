@@ -349,6 +349,38 @@ class ProjectMixin:
             self._scene_orientations.append("neutral")
         self._scene_orientations[index] = choice
 
+    def _resolved_orientation_effect(self):
+        """§A.4 (E6) — the orientation actually applied at resolution.
+
+        E6 moved orientation from one project-level stance to a per-scene one, and
+        choose_scene_orientation() has stored those choices since. Nothing ever read them back:
+        only the project-level `_orientation_effect` reached resolve_shoot(), so a caller playing
+        scene by scene — which is the interface E6 exists to provide — got no effect at all.
+
+        The per-scene stances are combined as a MEAN, not a sum. positions.generosity() and
+        upstaging() were tuned as a single project-level application, so summing three of them
+        would silently triple a balance constant under cover of a UI change. Averaging keeps the
+        tuned magnitude exactly: every scene generous is identical to project-level generous, and a
+        mixed shoot lands proportionally between them, which is what a per-scene decision should
+        mean.
+
+        Falls back to the project-level effect when no scene ever set its own, so a caller that
+        doesn't play scene by scene is unchanged.
+        """
+        stances = [st for st in self._scene_orientations if st in ("generous", "upstage")]
+        if not stances:
+            return self._orientation_effect
+        played = max(len(self._scene_orientations), 1)
+        effects = [generosity() if st == "generous" else upstaging() for st in stances]
+        return replace(
+            effects[0],
+            you_spotlight=sum(e.you_spotlight for e in effects) / played,
+            them_spotlight=sum(e.them_spotlight for e in effects) / played,
+            film_craft_contribution=sum(e.film_craft_contribution for e in effects) / played,
+            you_favour=sum(e.you_favour for e in effects) / played,
+            affinity_delta=sum(e.affinity_delta for e in effects) / played,
+        )
+
     def play_scene(self, choices: dict[str, str]) -> None:
         """Call once per scene, in order (3 calls total per project — see scene_names())."""
         self._ensure_project_scenes()

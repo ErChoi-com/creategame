@@ -119,6 +119,45 @@ Three further claims, verified alongside the table above, that don't come from t
 ---
 
 
+## Balance verification — v41: the awards gate was above its own distribution
+
+Recorded per the traceability rule: a tuning change either restores something these docs state, or
+the docs are updated to state the new intent. This is the first kind.
+
+§14.9 above states **"careers with zero award nominations: ~55%"** and **"award wins per 100
+careers: 21"**. Both were, in fact, **0** through the player-facing façade, and had been for as long
+as `Session` has gated campaigns on Spotlight.
+
+`AWARDS_SPOTLIGHT_THRESHOLD` was 68.0. The Spotlight distribution does not reach it:
+
+| measurement | value |
+|---|---|
+| 716 films, strongest available line (agent worked yearly, `live_it` prep, pivot shaped) | median 36.8, p90 47.9, p99 55.7, **max 62.0** |
+| films at or above 68 | **0.0%** |
+| `verify all`'s own allocation means (steady / shaped / showy) | 30.5 / **44.3** / 40.2 |
+| `awards_campaign_available()` true, across 24 full careers | **0 times** |
+
+So six categories, campaign spend, category fraud, the narrative bonus and the win-bonus meters
+were all built, all wired, and all unreachable — a dead end of exactly the kind part-00's core value
+forbids.
+
+**Change: 68.0 → 50.0**, measured against §14.9's own figure (n=90 careers to 60, campaigning on
+every eligible role, which is an upper bound on opportunity):
+
+| threshold | careers with zero nominations | campaigns per career |
+|---|---|---|
+| 68.0 | 100% | 0.0 |
+| 55.0 | 92% | 0.2 |
+| 52.0 | 70% | 1.0 |
+| **50.0** | **61%** | **1.6** |
+| 49.0 | 54% | 1.8 |
+| 45.0 | 22% | 4.0 |
+
+The threshold governs **eligibility only**. How often a campaign then wins is `awards/`'s own
+resolution and is deliberately not touched here: the same runs put wins per 100 careers well above
+§14.9's 21, but a harness that campaigns on every eligible role at a flat $2M spend is not evidence
+about a real player's rate. That figure needs its own pass, against a policy that chooses.
+
 ## Balance verification — v40 (the web-design engine change set)
 
 Recorded per the project's traceability rule: every tuning change either restores something these
