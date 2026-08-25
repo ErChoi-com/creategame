@@ -429,7 +429,7 @@ function SceneOutcome(props: Record<string, unknown>, ctx: Ctx): VNode {
       <Speaks>{sceneOutcomeLine(propStr(props, "outcome") || null)}</Speaks>
       <ButtonRow>
         <Button
-          label={more ? SHOOT.commit : RATING.prompt}
+          label={more ? SHOOT.nextScene : SHOOT.lastScene}
           primary
           onClick={() => {
             if (more) {
@@ -482,15 +482,19 @@ function Rating(_props: Record<string, unknown>, ctx: Ctx): VNode {
       <ReadBlock line={RATING.band(vm.band)} />
       <Speaks>{RATING.prompt}</Speaks>
       <CardGrid>
-        {options.map((o, i) => (
-          <Card
-            key={o.key}
-            title={i === 0 ? RATING.keepLabel : RATING.letGoLabel}
-            sub={i === 0 ? RATING.keepRead : RATING.letGoRead}
-            meta={o.label}
-            onClick={ctx.busy ? undefined : () => void choose(o.key)}
-          />
-        ))}
+        {options.map((o) => {
+          // By KEY, never by position — see the note in copy/project.ts.
+          const copy = RATING.stances[o.key];
+          return (
+            <Card
+              key={o.key}
+              title={copy?.label ?? o.label}
+              sub={copy?.read}
+              meta={o.label}
+              onClick={ctx.busy ? undefined : () => void choose(o.key)}
+            />
+          );
+        })}
       </CardGrid>
     </Screen>
   );

@@ -60,6 +60,10 @@ export const SHOOT = {
   pivotMark: "the one this turns on",
   commit: "Print it.",
   takeLink: "That wasn't it.",
+  // After a printed scene. "Print it." is the COMMIT line and belongs to the scene itself; reusing
+  // it to mean "go to the next setup" says the wrong thing twice.
+  nextScene: "Next setup",
+  lastScene: "That's the shoot",
 } as const;
 
 /** 18 §2.2 — the note, as what they want plus their reason. Keyed by the position the note asks
@@ -267,10 +271,20 @@ export const RATING = {
     "The rating was decided the day you signed, off the film this was always going to be. Nothing you did on set moved it.",
   band: (band: string) => `As shot, it lands at ${band}.`,
   prompt: "Push to keep it as shot?",
-  keepLabel: "Make the case. Keep it as shot.",
-  keepRead: "You spend what standing you have. Mostly, an actor doesn't win this one.",
-  letGoLabel: "Let it go.",
-  letGoRead: "You agree, and you spend nothing, and it's a slightly softer film.",
+  // Keyed by actor/rating.py's own RATING_CUT / RATING_RELEASE_AS_SHOT, NOT by the order
+  // rating_cut_options() happens to return them in. Reading these off the list position had the
+  // two cards showing each other's engine label, so the card that said "keep it as shot" sent the
+  // cut — the player getting the opposite of what they picked, silently.
+  stances: {
+    release_as_shot: {
+      label: "Make the case. Keep it as shot.",
+      read: "You spend what standing you have. Mostly, an actor doesn't win this one.",
+    },
+    cut: {
+      label: "Let it go.",
+      read: "You agree, and you spend nothing, and it's a slightly softer film.",
+    },
+  } as Record<string, { label: string; read: string }>,
   noPressure: "Nobody's asking for a trim. It goes out the way you shot it.",
 } as const;
 

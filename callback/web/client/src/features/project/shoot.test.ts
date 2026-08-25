@@ -11,7 +11,13 @@
 // are here to catch.
 import { describe, expect, it } from "vitest";
 
-import { ESCALATION, INSTINCT_READ, PLAY_AS_ASKED_READ, SCENE_OUTCOME } from "../../copy/project";
+import {
+  ESCALATION,
+  INSTINCT_READ,
+  PLAY_AS_ASKED_READ,
+  RATING,
+  SCENE_OUTCOME,
+} from "../../copy/project";
 import {
   allDialsSet,
   costVm,
@@ -192,5 +198,30 @@ describe("the scene outcome", () => {
     ]) {
       expect(sceneOutcomeLine(kind)).toBe(SCENE_OUTCOME[kind]);
     }
+  });
+});
+
+describe("06 §The Cut — the rating stances are keyed, not positional", () => {
+  // Session.rating_cut_options() returns [cut, release_as_shot] in THAT order. Reading the copy
+  // off the list position put each card's prose against the other card's engine label, so the one
+  // that said "Make the case. Keep it as shot." sent the cut — the player silently getting the
+  // opposite of what they picked. These are actor/rating.py's own key values.
+  const ENGINE_KEYS = ["cut", "release_as_shot"];
+
+  it("has copy for every stance the engine offers", () => {
+    for (const key of ENGINE_KEYS) {
+      expect(RATING.stances[key], `no copy for rating stance "${key}"`).toBeDefined();
+      expect(RATING.stances[key]!.label).toBeTruthy();
+      expect(RATING.stances[key]!.read).toBeTruthy();
+    }
+  });
+
+  it("binds keeping the film to release_as_shot and giving in to cut", () => {
+    // The one assertion that actually catches the inversion: which key carries which promise.
+    expect(RATING.stances["release_as_shot"]!.label).toContain("Keep it as shot");
+    expect(RATING.stances["cut"]!.label).toBe("Let it go.");
+    // …and the reads follow their labels: one spends standing, the other spends nothing.
+    expect(RATING.stances["release_as_shot"]!.read).toContain("standing");
+    expect(RATING.stances["cut"]!.read).toContain("nothing");
   });
 });
