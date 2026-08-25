@@ -189,10 +189,11 @@ function Slate(_props: Record<string, unknown>, ctx: Ctx): VNode {
             ? SLATE.quartersLine(slate.quartersLeft, slate.quartersPerYear)
             : SLATE.quartersSpent}
         </div>
+        {/* A bare band chip reads as a floating word ("low") with nothing to attach it to, and 09
+            §6 already has the sentence. The sentence is also what satisfies 16's "never colour
+            alone" here — it states the band in words, so a chip repeating it adds nothing. */}
         {slate.legibilityBand ? (
-          <div class="card-meta">
-            <BandChip band={slate.legibilityBand} />
-          </div>
+          <div class="card-meta">{SIGNATURE.current(slate.legibilityBand)}</div>
         ) : null}
         {slate.topVisual && slate.topTonal && slate.topThematic ? (
           <div class="card-sub">
@@ -598,8 +599,14 @@ function PitchRefused(_props: Record<string, unknown>, ctx: Ctx): VNode {
 function Action(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", act.projectIndex);
   const raw = useAsync(() => ctx.read(() => api.directorDevActionOptions()));
-  if (raw === null) return <Loading eyebrow={ACTION.eyebrow} title={ACTION.title} lede={ACTION.lede} />;
+  const slate = useSlate(ctx);
+  if (raw === null || slate === null)
+    return <Loading eyebrow={ACTION.eyebrow} title={ACTION.title} lede={ACTION.lede} />;
   const actions = labelledOptions(raw);
+  // 09 §5 — "reassure talent" is the one action that buys nothing visible: its value is a risk
+  // that doesn't happen. So the note has to make the risk real, and it has to be honest when there
+  // is no risk to buy down yet, which is a fact about THIS project's attachments.
+  const attached = projectAt(slate, index)?.attachments.length ?? 0;
 
   const pick = (key: string) => {
     act = { ...emptyActionFlow(index), action: key };
@@ -617,13 +624,21 @@ function Action(props: Record<string, unknown>, ctx: Ctx): VNode {
             key={a.key}
             title={a.label}
             sub={ACTION_TRADES[a.key]}
+            meta={
+              a.key === "reassure_talent"
+                ? attached > 0
+                  ? ACTION.reassureNote
+                  : ACTION.reassureNobody
+                : a.key === "drawer"
+                  ? ACTION.drawerNote
+                  : a.key === "take_to_market"
+                    ? ACTION.marketNote
+                    : undefined
+            }
             onClick={ctx.busy ? undefined : () => pick(a.key)}
           />
         ))}
       </CardGrid>
-      {/* 09 §5 — the one action that buys nothing visible. Its value is a risk that does not
-          happen, so the note has to make the risk real rather than leave the card looking empty. */}
-      <Speaks>{ctx.chrome.isDirecting ? ACTION.reassureNote : ACTION.reassureNobody}</Speaks>
       <ButtonRow>
         <Button label={PITCH.back} onClick={() => ctx.back()} />
       </ButtonRow>
