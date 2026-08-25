@@ -311,3 +311,16 @@ Run this when adding anything to the client:
 8. Does it import upward (`ui/` → `features/`)? → Invert it.
 9. Does a new `Session` method have a Python test? → Write it.
 10. Can this feature be deleted with one `rm -r`? → If not, it's in the wrong place.
+11. Does a view model serve both a film and a series? → Split it. See below.
+12. Is every screen you declared reachable, and does every screen you navigate to exist? → The
+    screen graph is strings, so the type checker cannot see either mistake.
+
+### Film and series never share a view model
+
+Stated in 17 §4 as part of the view model contract, and repeated here because it is the single
+decision that prevents the worst bug the old client had — and because this checklist is where
+somebody in a hurry actually looks.
+
+Two types, two screens, no optional fields. A view model carrying both `gross?` and
+`licenseValue?` on one interface is a shared renderer waiting to drop a field in one call context,
+which is the bug class the whole of §4 and §5 exists to close.
