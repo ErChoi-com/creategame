@@ -139,3 +139,42 @@ A sandbox wants a film to be *a thing you are doing*. This is a mode you enter.
 The sandbox exists in the structure and in the world simulation. It does not yet exist in the
 *consequences*: four systems that should make playstyles diverge are either unreachable (awards,
 prestige-by-acting), dominant (the agent), or inert at the scale that matters (the shoot).
+
+## F9 — staleness penalized variety (fixed)
+
+Surfaced by a full 54-film playthrough (seed 7, conservatory, `live_it` prep every film). Two
+numbers in the same status dict contradicted each other: `consecutive_same_lane: 35` alongside
+`legibility_band: 'mid'`. An actor 35 years deep in one lane cannot have a mid Legibility.
+
+`Persona.update()` incremented the counter whenever billing weight was >= 0.55 and never compared
+the project's genre/archetype to the previous one — it counted consecutive *credits*, not
+consecutive *same-lane* credits. Since it drives `staleness_penalty()`, every varied career was
+paying the full −12 FilmCriticScore penalty (part-04 §4.2) for repetition it never committed.
+
+Same seed, same choices, after the fix: `consecutive_same_lane: 1`, and the career's top genre
+and archetype both changed (war/comic_relief → superhero/authority) — the penalty had been
+distorting reception hard enough to reshape which lane the industry read her as.
+
+## F10 — attribute growth: decay shipped, growth didn't (open, needs a number)
+
+Part-04 §4.1 gives every attribute a "How it grows" column. Only Craft and Resilience move
+(`prep_result.craft_delta` / `resilience_delta`, career.py:649). The decay column is fully
+implemented.
+
+Measured over 54 films, ages 22→90:
+
+| attribute | §4.1 growth source | start | end | implemented |
+|---|---|---|---|---|
+| craft | coaching, theatre, repetition | 62.0 | 100.0 | yes |
+| resilience | therapy, time off, choices under pressure | 50.0 | 8.0 | yes |
+| instinct | "barely trainable (+1/yr max)" | 45.0 | 45.0 | **no** |
+| presence | "screen work, on-camera hours" | 35.0 | 17.5 | **no** — decay only |
+| physicality | "training, stunt work" | 50.0 | 0.0 | **no** — decay only |
+
+Instinct is the only one the doc supplies a magnitude for (+1/yr max); it also gates
+`instinct_read_level`, which part-05 says should make "the game literally become clearer to play"
+as it grows — currently it never can. Presence and Physicality have named sources but no rate, and
+Physicality's source ("training, stunt work") is a player action that does not exist yet.
+
+Blocked on: the growth rate for Presence per screen credit, and whether Physicality gets a training
+action at all. Not inventing either.
