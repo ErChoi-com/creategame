@@ -53,6 +53,12 @@ export function Card(props: CardProps): VNode {
       class={cls}
       disabled={locked || !props.onClick}
       aria-disabled={locked ? "true" : undefined}
+      // 16 §"never colour alone" applies to assistive tech too: `selected` was carried by a CSS
+      // class and nothing else, so which genre you had picked — which prep, which stance, which
+      // release — was invisible to a screen reader on every card-grid choice in the game.
+      // `undefined` rather than "false" when the card isn't a selectable one, so a plain
+      // navigation card is not announced as an unpressed toggle.
+      aria-pressed={props.selected === undefined ? undefined : props.selected}
       onClick={locked ? undefined : props.onClick}
     >
       <span class="card-title">{props.title}</span>

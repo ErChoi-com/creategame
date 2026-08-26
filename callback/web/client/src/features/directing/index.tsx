@@ -197,7 +197,12 @@ function Slate(_props: Record<string, unknown>, ctx: Ctx): VNode {
         {slate.legibilityBand ? (
           <div class="card-meta">{SIGNATURE.current(slate.legibilityBand)}</div>
         ) : null}
-        {slate.topVisual && slate.topTonal && slate.topThematic ? (
+        {/* `signature_top_*` is an argmax over the signature vectors, so at zero credits it
+            returns the first key of each tie — a director who has never shot a frame was being
+            told "You keep making naturalist, bleak, family films." Legibility is 0.0 there, which
+            is the engine correctly saying there is no pattern yet; the sentence has to wait for
+            something to have a pattern ABOUT. */}
+        {slate.credits > 0 && slate.topVisual && slate.topTonal && slate.topThematic ? (
           <div class="card-sub">
             {SLATE.signature(slate.topVisual, slate.topTonal, slate.topThematic)}
           </div>
