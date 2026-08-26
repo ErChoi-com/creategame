@@ -18,8 +18,10 @@ export const FILMOGRAPHY = {
   eyebrow: "The work",
   title: "Everything you made.",
   empty: "Nothing yet. That is also a career, so far.",
-  actedHeading: "In front of the camera",
-  directedHeading: "Behind it",
+  // Grouping the whole career by era means acted and directed credits sit together, so which one
+  // a film was is a fact about the CREDIT — marked on it the way 10 already asks series and
+  // animated work to be marked.
+  directed: "You directed it.",
   // Grouped by era, so the SHAPE of a career is visible at a glance — the run of hits, the
   // wilderness years, the late-career pivot (10 §Filmography).
   era: (from: number, to: number) => (from === to ? `At ${from}` : `${from} to ${to}`),

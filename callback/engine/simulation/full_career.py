@@ -379,6 +379,9 @@ def accept_and_play_season(
         heat_delta=heat_delta, prestige_delta=prestige_delta, affection_delta=affection_delta,
         npc_affinity_delta=npc_affinity_delta, favour_gain=favour_gain,
         studio_id=role.studio,
+        # A season lands the year it finishes, same as a film — both halves are played in one year.
+        # `state` here is the FullState, not the ActorState career.py's own path holds.
+        year=state.actor.age,
         marketing_push_requested=finale.marketing_push_requested, marketing_push_honored=finale.marketing_push_honored,
         # §5.19 — the finale is the real, played rating decision for the whole season (the same
         # "the finale is the number that matters" reasoning renewal already applies), not a second

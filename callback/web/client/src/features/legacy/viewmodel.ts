@@ -25,7 +25,8 @@ export interface CreditVm {
   isAnimation: boolean;
   isSeries: boolean;
   selfFinanced: boolean;
-  /** Present on directed credits; the acted feed carries no year, so it stays null there. */
+  /** The year it came out. Directed credits have always carried one; acted credits now do too,
+   *  which is what lets 10's "grouped by era" apply to a whole career rather than half of it. */
   year: number | null;
 }
 
@@ -58,8 +59,9 @@ export interface EraVm {
 export interface FilmographyVm {
   acted: CreditVm[];
   directed: CreditVm[];
-  /** Directed credits grouped into decades, which is the only feed carrying a real year. */
-  directedEras: EraVm[];
+  /** Every credit, acted and directed, grouped into decades — the run of hits, the wilderness
+   *  years, the late pivot. */
+  eras: EraVm[];
   isEmpty: boolean;
 }
 
@@ -70,21 +72,23 @@ export function filmographyVm(actedRaw: unknown, directedRaw: unknown): Filmogra
   const directed = asDictList(directedRaw).map((d, i) => creditVm(d, true, i));
 
   const byEra = new Map<number, CreditVm[]>();
-  for (const credit of directed) {
+  // 10 §Filmography — "presented as a career, not a table… grouped by era". Both feeds now carry a
+  // year, so the shape of a whole career is visible rather than only the directing half.
+  for (const credit of [...acted, ...directed]) {
     if (credit.year === null) continue;
     const bucket = Math.floor(credit.year / ERA_YEARS) * ERA_YEARS;
     const list = byEra.get(bucket);
     if (list) list.push(credit);
     else byEra.set(bucket, [credit]);
   }
-  const directedEras: EraVm[] = [...byEra.entries()]
+  const eras: EraVm[] = [...byEra.entries()]
     .sort((a, b) => b[0] - a[0])
     .map(([from, credits]) => ({ from, to: from + ERA_YEARS - 1, credits }));
 
   return {
     acted,
     directed,
-    directedEras,
+    eras,
     isEmpty: acted.length === 0 && directed.length === 0,
   };
 }

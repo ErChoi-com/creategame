@@ -175,6 +175,11 @@ class ProjectResult:
     # feeds simulation.session.Session.run_awards_campaign's own award-narrative bonus.
     is_landmark: bool = False  # design/part-05 §5.4 / §A.7 (R4) — the film diverged from its
     # genre archetype and the team was good enough to land it. Rare, and named rather than scored.
+    # The actor's age when this film resolved — i.e. WHEN it came out. Directed films have recorded
+    # a year since they existed; acted ones never did, which meant the filmography could not be
+    # grouped by era (design/part-10 §Filmography asks for exactly that: "presented as a career,
+    # not a table… grouped by era"), and nothing could ask how long ago a film was.
+    year: int = 0
     festival_sale_pending: bool = False  # design/part-03 §3.4 v35 — sold to an outside festival
     # buyer, but not yet released: roi/gross/opening/legs above are the TRUE, quality-locked
     # projection (shown to the player now, since quality itself is already fixed), but
@@ -780,6 +785,7 @@ def simulate_project(
         break_even=reception.break_even,
         transformation=update.transformation,
         is_landmark=is_landmark,
+        year=state.age,
         festival_sale_pending=festival_sale_buyer_studio_id is not None,
         festival_sale_buyer_studio_id=festival_sale_buyer_studio_id,
         shoot=shoot if festival_sale_buyer_studio_id is not None else None,

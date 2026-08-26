@@ -59,6 +59,7 @@ function Credit(props: { credit: CreditVm }): VNode {
       <div class="card-sub">{FILMOGRAPHY.bands(c.criticBand, c.audienceBand, c.roiBand)}</div>
       <div class="card-meta">{FILMOGRAPHY.gross(money(c.grossMillions))}</div>
       {/* Series and animated work are marked as what they are (10 §Filmography). */}
+      {c.directed ? <div class="card-meta">{FILMOGRAPHY.directed}</div> : null}
       {c.isSeries ? <div class="card-meta">{FILMOGRAPHY.series}</div> : null}
       {c.isAnimation ? <div class="card-meta">{FILMOGRAPHY.animation}</div> : null}
       {c.selfFinanced ? <div class="card-meta">{FILMOGRAPHY.selfFinanced}</div> : null}
@@ -95,28 +96,17 @@ function Filmography(_props: Record<string, unknown>, ctx: Ctx): VNode {
         </Stack>
       ))}
 
-      {vm.acted.length > 0 ? (
-        <Stack>
-          <p class="eyebrow">{FILMOGRAPHY.actedHeading}</p>
-          {vm.acted.map((c) => (
+      {/* 10 §Filmography — "presented as a career, not a table". Acted credits carry a year now,
+          so the whole career groups by decade rather than only the directing half, and the SHAPE
+          is visible at a glance: the run of hits, the wilderness years, the late pivot. */}
+      {vm.eras.map((era) => (
+        <Stack key={era.from}>
+          <p class="eyebrow">{FILMOGRAPHY.era(era.from, era.to)}</p>
+          {era.credits.map((c) => (
             <Credit key={c.key} credit={c} />
           ))}
         </Stack>
-      ) : null}
-
-      {vm.directedEras.length > 0 ? (
-        <Stack>
-          <p class="eyebrow">{FILMOGRAPHY.directedHeading}</p>
-          {vm.directedEras.map((era) => (
-            <Stack key={era.from} tight>
-              <p class="eyebrow">{FILMOGRAPHY.era(era.from, era.to)}</p>
-              {era.credits.map((c) => (
-                <Credit key={c.key} credit={c} />
-              ))}
-            </Stack>
-          ))}
-        </Stack>
-      ) : null}
+      ))}
 
       <ButtonRow>
         <Button label={FILMOGRAPHY.continueLabel} onClick={() => ctx.back()} />

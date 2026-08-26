@@ -267,6 +267,10 @@ class ReleaseMixin:
             # the caller none of it has landed on Standing/credits/franchise/genre-heat/studio-
             # trust/box-office-bonus yet — that happens for real at expected_release_year's own
             # end_year() call, against whatever the actor's state is by then.
+            # §5.4 / §A.7 (R4) — career.py has computed this since landmarks existed and the
+            # summary dropped it, so the one genuinely rare, NAMED outcome in the game never
+            # reached the player. Nothing else changes: it is reported, not scored.
+            "is_landmark": result.is_landmark,
             "festival_sale_pending": result.festival_sale_pending,
             "expected_release_year": self.age() + 1 if result.festival_sale_pending else None,
         }

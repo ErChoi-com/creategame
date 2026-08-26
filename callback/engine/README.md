@@ -120,8 +120,13 @@ actually making rather than life/politics side systems:
 
 - **Script notes** (`actor/script_notes.py`, design §5.15) — if the Deal secured script approval,
   you get a real say before the shoot: push for clarity (audience up, critics down), ambiguity
-  (critics up, audience down, a shot at a cult-classic bonus), your part (you read better, the
-  script reads worse), or the whole film (no personal upside, but the film itself gets better).
+  (critics up, audience down), your part (you read better, the script reads worse), or the whole
+  film (no personal upside, but the film itself gets better).
+  *(This used to promise ambiguity "a shot at a cult-classic bonus". It does not: design/part-09
+  §9.9's cult film is unbuilt, and `ScriptNoteEffect.cult_chance_bonus` — which IS computed,
+  weighted per author, and summed — reaches resolution and is dropped. The claim is removed rather
+  than the field, because the field is the right hook for §9.9 when it gets built; see
+  .planning/09-CULT-FILMS-PLAN.md.)*
   `Session.script_notes_available()` / `script_note_options()` / `choose_script_note()`.
 - **Scene-partner orientation** — `actor/positions.py`'s `generosity()`/`upstaging()` formulas
   existed but were never called from anywhere; picking a tracked Rolodex co-star and choosing to

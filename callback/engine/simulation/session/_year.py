@@ -142,6 +142,10 @@ class YearMixin:
         return [
             {
                 "genre": r.role.genre, "billing": r.role.billing, "studio_id": r.studio_id,
+                # design/part-10 §Filmography — "presented as a career, not a table… grouped by
+                # era". Acted films never carried a year, so the client's era grouping could only
+                # ever apply to directed ones.
+                "year": r.year,
                 "critic_band": critic_band(r.film_critic_score), "audience_band": audience_band(r.audience_score),
                 "roi_band": roi_band(r.roi), "gross_millions": round(r.gross, 1),
                 "franchise_id": r.role.franchise_id, "installment_number": r.role.installment_number,
