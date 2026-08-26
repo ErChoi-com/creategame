@@ -102,8 +102,15 @@ export const PROJECT = {
 /* ---- the pitch (09 §3) ----------------------------------------------------------------------- */
 
 export const PITCH = {
+  /** The pitch is four steps for an original and five for a franchise sequel — the returning-cast
+   *  question only exists when there is a cast to return. Every screen used to be labelled "of
+   *  five" unconditionally, so on the common path the player was promised a step that never came
+   *  and the flow ended one early. Step one omits the total because that is the answer that
+   *  decides it. */
+  step: (n: 2 | 3 | 4 | 5, isFranchise: boolean) =>
+    `Step ${["two", "three", "four", "five"][n - 2]} of ${isFranchise ? "five" : "four"}`,
   what: {
-    eyebrow: "Step one of five",
+    eyebrow: "Step one",
     title: "What is it?",
     lede: "Everything downstream is easier or harder because of this answer.",
     original: "An original",
@@ -131,7 +138,8 @@ export const PITCH = {
     rebootGranted: "They'll put it back on the schedule. It's yours to pitch.",
   },
   kind: {
-    eyebrow: "Step two of five",
+    // Set at the call site via PITCH.step() — the total depends on the branch.
+    eyebrow: "",
     title: "What kind of film?",
     lede: "A primary genre, and a second one if you want the hybrid.",
     primary: "Primary",
@@ -147,14 +155,14 @@ export const PITCH = {
     next: "Budget",
   },
   budget: {
-    eyebrow: "Step three of five",
+    eyebrow: "",
     title: "How big?",
     // 09 §3 — a tier is a real sampled range, not a fixed number. Say so.
     lede: "A tier is a range, not a price. What you actually get is sampled inside it.",
     range: "You land somewhere in there. You don't pick the number.",
   },
   financing: {
-    eyebrow: "Step four of five",
+    eyebrow: "",
     title: "Who pays?",
     // 09 §3 / spec §9 — VERBATIM. Both halves of the cliff, stated before the choice.
     cliff:
@@ -170,7 +178,7 @@ export const PITCH = {
       "Self-financing it means buying it out at a price set by what it has earned them, and they can simply say no.",
   },
   cast: {
-    eyebrow: "Step five of five",
+    eyebrow: "",
     title: "The returning cast?",
     lede: "They made the last one work. That is not the same as being free.",
     keep: "Keep them",

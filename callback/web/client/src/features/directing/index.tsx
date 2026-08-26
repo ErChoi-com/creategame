@@ -488,7 +488,7 @@ function PitchKind(_props: Record<string, unknown>, ctx: Ctx): VNode {
     demand: await ctx.read(() => api.genreDemandStatus()),
   }));
   if (loaded === null)
-    return <Loading eyebrow={PITCH.kind.eyebrow} title={PITCH.kind.title} lede={PITCH.kind.lede} />;
+    return <Loading eyebrow={PITCH.step(2, pitch.what === "franchise")} title={PITCH.kind.title} lede={PITCH.kind.lede} />;
   const genres = labelledOptions(loaded.genres);
   const demand = genreDemand(loaded.demand);
   const set = (patch: Partial<PitchFlow>) => {
@@ -497,7 +497,7 @@ function PitchKind(_props: Record<string, unknown>, ctx: Ctx): VNode {
   };
 
   return (
-    <Screen eyebrow={PITCH.kind.eyebrow} title={PITCH.kind.title}>
+    <Screen eyebrow={PITCH.step(2, pitch.what === "franchise")} title={PITCH.kind.title}>
       <Speaks>{PITCH.kind.lede}</Speaks>
       <p class="eyebrow">{PITCH.kind.primary}</p>
       <CardGrid>
@@ -563,12 +563,12 @@ function PitchBudget(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const raw = useAsync(() => ctx.read(() => api.directorBudgetTierOptions()));
   if (raw === null)
     return (
-      <Loading eyebrow={PITCH.budget.eyebrow} title={PITCH.budget.title} lede={PITCH.budget.lede} />
+      <Loading eyebrow={PITCH.step(3, pitch.what === "franchise")} title={PITCH.budget.title} lede={PITCH.budget.lede} />
     );
   const tiers = budgetTiers(raw, PITCH.budget.range);
 
   return (
-    <Screen eyebrow={PITCH.budget.eyebrow} title={PITCH.budget.title}>
+    <Screen eyebrow={PITCH.step(3, pitch.what === "franchise")} title={PITCH.budget.title}>
       {/* 09 §3 — a tier is a sampled range. The label carries the engine's own "~$40M", and the
           lede says outright that you don't pick the number. */}
       <Speaks>{PITCH.budget.lede}</Speaks>
@@ -600,7 +600,7 @@ function PitchFinancing(_props: Record<string, unknown>, ctx: Ctx): VNode {
     else void submitPitch(ctx);
   };
   return (
-    <Screen eyebrow={PITCH.financing.eyebrow} title={PITCH.financing.title}>
+    <Screen eyebrow={PITCH.step(4, pitch.what === "franchise")} title={PITCH.financing.title}>
       {/* 09 §3 / spec §9 — VERBATIM, and stated BEFORE the choice. Both halves of the cliff: the
           whole budget leaves your net worth, and the very next action resolves the film. */}
       <Speaks>{PITCH.financing.cliff}</Speaks>
@@ -632,7 +632,7 @@ function PitchCast(_props: Record<string, unknown>, ctx: Ctx): VNode {
     void submitPitch(ctx);
   };
   return (
-    <Screen eyebrow={PITCH.cast.eyebrow} title={PITCH.cast.title}>
+    <Screen eyebrow={PITCH.step(5, true)} title={PITCH.cast.title}>
       <Speaks>{PITCH.cast.lede}</Speaks>
       <CardGrid>
         <Card title={PITCH.cast.keep} sub={PITCH.cast.keepSub} onClick={() => choose(null)} />
