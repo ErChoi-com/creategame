@@ -126,6 +126,11 @@ function Become(_props: Record<string, unknown>, ctx: Ctx): VNode {
         ) : (
           <Button label={BECOME.cta} primary disabled={ctx.busy} onClick={() => void step()} />
         )}
+        {/* becomeDirector() is permanent and it resets you to the bottom of a second career. A
+            screen that says "you start again, at the bottom" and then offers exactly one button
+            reads as a corridor, not a choice — the only way out was the top bar's home control,
+            which is not where anyone looks when they are deciding something. */}
+        <Button label={BECOME.decline} disabled={ctx.busy} onClick={() => ctx.resetTo("year/hub")} />
       </ButtonRow>
       {ctx.chrome.isDirecting ? <Speaks>{BECOME.already}</Speaks> : null}
     </Screen>

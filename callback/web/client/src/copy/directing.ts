@@ -15,6 +15,9 @@ export const BECOME = {
   lede: "Nobody has to let you. You need a script, a budget, and somebody to say yes — in that order, and the last one takes years.",
   meta: "What you can do in front of a camera counts for nothing here. You start again, at the bottom, with your own name on it.",
   cta: "Step behind the camera",
+  // 09 §2's restraint, made clickable: "without shoving anyone through it" needs a door that goes
+  // the other way, and the year is the right frame for it — this is a decision you can make later.
+  decline: "Not this year",
   already: "You're already directing.",
 } as const;
 
