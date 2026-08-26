@@ -66,6 +66,13 @@ class Persona:
     genre_affinity: dict[str, float] = field(default_factory=lambda: {g: 20.0 for g in GENRES})
     archetype_affinity: dict[str, float] = field(default_factory=lambda: {a: 20.0 for a in ARCHETYPES})
     consecutive_same_lane: int = 0
+    # What the last project actually was. §4.2's staleness penalty is for *repetition* — without
+    # remembering the previous lane, `consecutive_same_lane` can only count consecutive credits,
+    # which is what it was doing: an actor alternating war/comedy/horror leads accrued the full
+    # -12 critic penalty for repetition they never committed. These two fields are what make the
+    # counter mean its own name.
+    last_genre: str | None = None
+    last_archetype: str | None = None
 
     def legibility(self) -> float:
         """100 × (max(v) − mean(v)) / max(v), averaged across both vectors."""
@@ -122,10 +129,24 @@ class Persona:
             a: clamp(v + gain if a == archetype else v - bleed, 0.0, 100.0)
             for a, v in self.archetype_affinity.items()
         }
-        same_lane = self.consecutive_same_lane + 1 if bw >= 0.55 else 0
+        # A bit part still doesn't read as you repeating yourself (the original rule, kept), and
+        # neither does moving on: the run only continues while this project shares a lane with the
+        # last one. "Shares a lane" is either axis, not both — critics say "he's doing that bit
+        # again" about an archetype worn across genres just as readily as about a genre worked over
+        # and over, and §4.2 ties staleness to the same concentration Legibility averages across
+        # both vectors.
+        repeats = genre == self.last_genre or archetype == self.last_archetype
+        if bw < 0.55:
+            same_lane = 0
+        elif repeats:
+            same_lane = self.consecutive_same_lane + 1
+        else:
+            same_lane = 1  # this credit starts a new run; it is not itself a repetition
         return replace(
             self,
             genre_affinity=new_genre,
             archetype_affinity=new_archetype,
             consecutive_same_lane=same_lane,
+            last_genre=genre,
+            last_archetype=archetype,
         )
