@@ -60,6 +60,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { asNumberPairs, propBool, propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   aftermathVm,
   allDialsSet,
@@ -91,16 +92,6 @@ import {
  *  at once. Bounded by construction (see ./viewmodel.ts); replaced at every scene boundary. */
 let scene: SceneFlow = emptySceneFlow(0);
 
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
-
 /** The door out of the project chain. `project_status()` is what makes it safe: the hub sees the
  *  half-made film and reopens it at the right screen, so leaving costs nothing. */
 function LeaveForNow(props: { ctx: Ctx }): VNode {
@@ -123,7 +114,7 @@ function Loading(props: { eyebrow: string; title?: string; lede?: string }): VNo
  * offered it as five unexplained words. */
 
 function Prep(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const raw = useAsync(() => ctx.read(() => api.prepOptions()));
+  const raw = useAsync(() => ctx.read(() => api.prepOptions()), ctx.revision);
   if (raw === null) return <Loading eyebrow={PREP.eyebrow} title={PREP.title} lede={PREP.lede} />;
 
   const choose = async (key: string) => {
@@ -162,7 +153,7 @@ function ScriptNotes(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     available: await ctx.read(() => api.scriptNotesAvailable()),
     options: await ctx.read(() => api.scriptNoteOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={SCRIPT_NOTES.eyebrow} title={SCRIPT_NOTES.title} lede={SCRIPT_NOTES.lede} />;
 
@@ -200,7 +191,7 @@ function ScriptNotes(_props: Record<string, unknown>, ctx: Ctx): VNode {
 /* ---- the chair ------------------------------------------------------------------------------------ */
 
 function RequestDirector(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const raw = useAsync(() => ctx.read(() => api.availableDirectors()));
+  const raw = useAsync(() => ctx.read(() => api.availableDirectors()), ctx.revision);
   if (raw === null) return <Loading eyebrow={DIRECTOR.eyebrow} title={DIRECTOR.title} lede={DIRECTOR.lede} />;
   const directors = directorOptions(raw, DIRECTOR.trustLine);
 
@@ -290,7 +281,7 @@ function SceneScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
     brief: await ctx.read(() => api.sceneBrief(index)),
     // §A.4 (E6) — the shoot's second axis, asked per scene.
     orientations: await ctx.read(() => api.sceneOrientationOptions(index)),
-  }));
+  }), ctx.revision);
   if (loaded === null) return <Loading eyebrow={SHOOT.eyebrow} />;
   const vm = sceneVm(loaded.brief, index);
   const orientations = orientationOptions(loaded.orientations);
@@ -460,7 +451,7 @@ const PLAY_ASKED_META = "What he asked for.";
 function Take(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", 0);
   const [result, setResult] = useState<ReturnType<typeof takeVm> | null>(null);
-  const available = useAsync(() => ctx.read(() => api.takeAvailable()));
+  const available = useAsync(() => ctx.read(() => api.takeAvailable()), ctx.revision);
   if (available === null) return <Loading eyebrow={TAKE.eyebrow} />;
 
   const ask = async () => {
@@ -534,7 +525,7 @@ function Rating(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     preview: await ctx.read(() => api.ratingPreview()),
     options: await ctx.read(() => api.ratingCutOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null) return <Loading eyebrow={RATING.eyebrow} title={RATING.title} />;
   const vm = ratingVm(loaded.preview);
 
@@ -587,7 +578,7 @@ function Rating(_props: Record<string, unknown>, ctx: Ctx): VNode {
 /* ---- release (06) ------------------------------------------------------------------------------------ */
 
 function Release(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const raw = useAsync(() => ctx.read(() => api.releaseOptions()));
+  const raw = useAsync(() => ctx.read(() => api.releaseOptions()), ctx.revision);
   if (raw === null) return <Loading eyebrow={RELEASE.eyebrow} title={RELEASE.title} lede={RELEASE.lede} />;
 
   const choose = async (strategy: string) => {
@@ -834,7 +825,7 @@ function AwardsCampaign(_props: Record<string, unknown>, ctx: Ctx): VNode {
     // The engine owns what a campaign costs (awards.CAMPAIGN_COST_LO/HI) and actually deducts it.
     // The client used to invent four numbers of its own, which is a silent disagreement waiting.
     spends: await ctx.read(() => api.campaignSpendOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={AWARDS.campaign.eyebrow} title={AWARDS.campaign.title} lede={AWARDS.campaign.lede} />;
   const categories = awardCategories(loaded.categories, AWARD_CATEGORY);

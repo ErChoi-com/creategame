@@ -11,7 +11,6 @@
 //
 // 08 §3 — composition root: the ONE file in features/legacy/ that may call the generated api.
 import type { VNode } from "preact";
-import { useState } from "preact/hooks";
 
 import * as api from "../../api/session.generated";
 import { FILMOGRAPHY, OBITUARY } from "../../copy/legacy";
@@ -27,6 +26,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { propStr, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   declinedHighlights,
   filmographyVm,
@@ -34,16 +34,6 @@ import {
   obituaryVm,
   type CreditVm,
 } from "./viewmodel";
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
 
 /* ---- the filmography ----------------------------------------------------------------------------- */
 

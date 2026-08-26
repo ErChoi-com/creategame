@@ -27,6 +27,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { asPairs, propNum, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   OUTCOME_SCREENS,
   buildBoardVm,
@@ -52,16 +53,6 @@ import {
 // it is rebuilt from the engine whenever the year turns over. Every collection on it declares its
 // own ceiling in viewmodel.ts; none of them can outgrow `listings`.
 let flow: BoardFlow = emptyFlow();
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
 
 function readFor(index: number): ReadSignals | null {
   return flow.reads.get(index) ?? null;
@@ -126,7 +117,7 @@ function Board(_props: Record<string, unknown>, ctx: Ctx): VNode {
       flow = { ...emptyFlow(), listings: toListings(raw, ctx.chrome.quartersActor) };
     }
     return ctx.read(() => api.applicationStatus());
-  });
+  }, ctx.revision);
   const vm = buildBoardVm(flow, status, ctx.chrome.quartersActor);
 
   const keepLooking = async () => {
@@ -325,7 +316,7 @@ function Read(props: Record<string, unknown>, ctx: Ctx): VNode {
 function Room(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const listing = findListing(flow, index);
-  const approaches = useAsync(async () => asPairs(await ctx.read(() => api.auditionApproachOptions())));
+  const approaches = useAsync(async () => asPairs(await ctx.read(() => api.auditionApproachOptions())), ctx.revision);
   const vm = buildRoomVm(listing, readFor(index), approaches ?? []);
 
   const goIn = async (approach: string) => {
@@ -392,8 +383,8 @@ function OutcomeOffer(props: Record<string, unknown>, ctx: Ctx): VNode {
 function OutcomeCallback(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const listing = findListing(flow, index);
-  const approaches = useAsync(async () => asPairs(await ctx.read(() => api.auditionApproachOptions())));
-  const available = useAsync(() => ctx.read(() => api.callbackAvailable(index)));
+  const approaches = useAsync(async () => asPairs(await ctx.read(() => api.auditionApproachOptions())), ctx.revision);
+  const available = useAsync(() => ctx.read(() => api.callbackAvailable(index)), ctx.revision);
   const vm = buildCallbackVm(
     listing,
     readFor(index),
@@ -482,7 +473,7 @@ function Declined(_props: Record<string, unknown>, ctx: Ctx): VNode {
     // The engine's board is gone after decline_board(); so is the flow that described it.
     flow = emptyFlow();
     return results;
-  });
+  }, ctx.revision);
   const vm = buildDeclinedVm(raw);
 
   return (

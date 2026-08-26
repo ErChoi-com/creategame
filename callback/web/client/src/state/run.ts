@@ -130,6 +130,9 @@ export function peek(): RunCache | null {
   return cache;
 }
 
+/** Ticks once per completed mutation. Screens re-run their own reads when it changes. */
+export const revision = signal(0);
+
 export function invalidate(): void {
   cache = null;
 }
@@ -157,6 +160,11 @@ export async function act<T>(fn: () => Promise<T>): Promise<T> {
       const result = await fn();
       invalidate();
       await hydrate();
+      // 17 §1.2's "call -> clear cache -> re-read" covered the SHELL's cache but not a screen's own
+      // reads. A screen that mutates and then displays read data kept rendering its pre-mutation
+      // load: pull/leverage showed "Signed with a regional agency." directly above "Representation:
+      // unrepresented." Bumping a revision here gives every screen one number to reload against.
+      revision.value += 1;
       return result;
     } finally {
       inFlight = null;

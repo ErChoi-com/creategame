@@ -53,6 +53,7 @@ function emptyCtx(overrides: Partial<Chrome> = {}): Ctx {
     resetTo: noop,
     back: () => false,
     busy: false,
+    revision: 0,
     setOriginLine: noop,
     // The screen under test is rendered synchronously; these resolve on a later tick, so the
     // assertion covers the LOADING render as well as the loaded one. Both have to be real.

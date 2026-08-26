@@ -52,6 +52,10 @@ export interface Ctx {
   read<T>(fn: () => Promise<T>): Promise<T>;
   /** True while a mutation is in flight — bind it to `disabled` rather than tracking your own. */
   busy: boolean;
+  /** Ticks once per completed mutation. Pass it to `useAsync` on any screen whose displayed data
+   *  an action on that same screen can change, so the read re-runs instead of showing a
+   *  pre-mutation snapshot. */
+  revision: number;
   /**
    * 03 §5 / 10 — record the Origin's understated summary line, which the obituary echoes back
    * decades later.

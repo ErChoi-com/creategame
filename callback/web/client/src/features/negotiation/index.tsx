@@ -34,6 +34,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   emptyDealFlow,
   dealIssues,
@@ -54,16 +55,6 @@ const MULTI_PICTURE_MAX_FILMS = 5;
  *  until choose_deal(). One flow at a time, reset on entry, dead at signature. */
 let deal: DealFlow = emptyDealFlow();
 
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
-
 /* ---- beat 1: the money ----------------------------------------------------------------------- */
 
 function Money(props: Record<string, unknown>, ctx: Ctx): VNode {
@@ -71,7 +62,7 @@ function Money(props: Record<string, unknown>, ctx: Ctx): VNode {
   const raw = useAsync(async () => ({
     context: await ctx.read(() => api.negotiationContext(index)),
     stances: await ctx.read(() => api.negotiationStanceOptions()),
-  }));
+  }), ctx.revision);
   const vm = raw ? moneyVm(raw.context, raw.stances, index) : null;
   if (!vm)
     return (
@@ -199,7 +190,7 @@ function IssueCard(props: {
 function Terms(props: Record<string, unknown>, ctx: Ctx): VNode {
   const feeOnTable = propNum(props, "fee");
   const [, bump] = useState(0);
-  const raw = useAsync(() => ctx.read(() => api.dealIssueOptions()));
+  const raw = useAsync(() => ctx.read(() => api.dealIssueOptions()), ctx.revision);
   const issues = raw ? dealIssues(raw) : [];
   const vm = termsVm(feeOnTable, issues, deal, money);
 
@@ -385,7 +376,7 @@ function Holdout(props: Record<string, unknown>, ctx: Ctx): VNode {
   const raw = useAsync(async () => ({
     franchises: await ctx.read(() => api.franchiseStatus()),
     postures: await ctx.read(() => api.holdoutPostureOptions()),
-  }));
+  }), ctx.revision);
   const vm = raw ? holdoutVm(raw.franchises, raw.postures, franchiseId || undefined) : null;
   if (!vm)
     return (

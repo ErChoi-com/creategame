@@ -53,6 +53,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { asNumberPairs, propNum, propObj, propStr, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   actionResultVm,
   askOutcomeVm,
@@ -92,16 +93,6 @@ import {
  * and both die the moment the engine call they were assembling returns. */
 let pitch: PitchFlow = emptyPitchFlow();
 let act: ActionFlow = emptyActionFlow(0);
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
 
 /** Every screen here reads the same slate. One helper so no two screens can disagree about what
  *  "the project at index 2" is. */
@@ -370,7 +361,7 @@ function PitchWhat(_props: Record<string, unknown>, ctx: Ctx): VNode {
     // 09 §9 — the two verbs that make your own back catalogue an input rather than a record.
     spinoffs: await ctx.read(() => api.directingSpinoffOptions()),
     reboots: await ctx.read(() => api.directingRebootOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={PITCH.what.eyebrow} title={PITCH.what.title} lede={PITCH.what.lede} />;
   const franchises = franchiseOptions(loaded.franchises, PITCH.what.sequelSub);
@@ -751,7 +742,7 @@ function ActionModifiers(props: Record<string, unknown>, ctx: Ctx): VNode {
       ? await ctx.read(() => api.selfFinanceStanceOptions())
       : [],
     favours: axes.includes("favour_size") ? await ctx.read(() => api.favourSizeOptions()) : [],
-  }));
+  }), ctx.revision);
   if (opts === null)
     return <Loading eyebrow={ACTION.eyebrow} title={ACTION.modifierTitle} lede={ACTION.modifierLede} />;
 
@@ -989,7 +980,7 @@ function SignatureScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
     visual: await ctx.read(() => api.directorVisualStyleOptions()),
     tonal: await ctx.read(() => api.directorTonalRegisterOptions()),
     thematic: await ctx.read(() => api.directorThematicFocusOptions()),
-  }));
+  }), ctx.revision);
   const slate = useSlate(ctx);
   if (opts === null || slate === null)
     return <Loading eyebrow={SIGNATURE.eyebrow} title={SIGNATURE.title} lede={SIGNATURE.lede} />;
@@ -1055,7 +1046,7 @@ function SignatureScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
 function DirectorScriptNote(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [chosen, setChosen] = useState<string | null>(null);
-  const raw = useAsync(() => ctx.read(() => api.directorScriptNoteOptions()));
+  const raw = useAsync(() => ctx.read(() => api.directorScriptNoteOptions()), ctx.revision);
   if (raw === null)
     return (
       <Loading
@@ -1094,7 +1085,7 @@ function DirectorRelease(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [chosen, setChosen] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
-  const raw = useAsync(() => ctx.read(() => api.directorReleaseOptions()));
+  const raw = useAsync(() => ctx.read(() => api.directorReleaseOptions()), ctx.revision);
   if (raw === null)
     return <Loading eyebrow={DIR_RELEASE.eyebrow} title={DIR_RELEASE.title} lede={DIR_RELEASE.lede} />;
 
@@ -1143,7 +1134,7 @@ function Deal(props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     available: await ctx.read(() => api.directorDealAvailable(index)),
     backend: await ctx.read(() => api.directorBoxOfficeBonusAvailable()),
-  }));
+  }), ctx.revision);
   const slate = useSlate(ctx);
   if (loaded === null || slate === null)
     return <Loading eyebrow={DEAL.eyebrow} title={DEAL.title} lede={DEAL.lede} />;
@@ -1225,7 +1216,7 @@ function DealOutcome(props: Record<string, unknown>, ctx: Ctx): VNode {
 function DirectorCasting(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [chosen, setChosen] = useState<string | null>(null);
-  const raw = useAsync(() => ctx.read(() => api.directorCastingOptions()));
+  const raw = useAsync(() => ctx.read(() => api.directorCastingOptions()), ctx.revision);
   if (raw === null)
     return <Loading eyebrow={CASTING.eyebrow} title={CASTING.title} lede={CASTING.lede} />;
   const options = labelledOptions(raw);
@@ -1261,7 +1252,7 @@ function DirectorCasting(props: Record<string, unknown>, ctx: Ctx): VNode {
 function ShootStyle(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [chosen, setChosen] = useState<string | null>(null);
-  const raw = useAsync(() => ctx.read(() => api.directorShootStyleOptions()));
+  const raw = useAsync(() => ctx.read(() => api.directorShootStyleOptions()), ctx.revision);
   if (raw === null)
     return <Loading eyebrow={SHOOT_STYLE.eyebrow} title={SHOOT_STYLE.title} lede={SHOOT_STYLE.lede} />;
 
@@ -1295,7 +1286,7 @@ function ShootStyle(props: Record<string, unknown>, ctx: Ctx): VNode {
 function FinalCut(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [taken, setTaken] = useState(false);
-  const raw = useAsync(() => ctx.read(() => api.finalCutStatus(index)));
+  const raw = useAsync(() => ctx.read(() => api.finalCutStatus(index)), ctx.revision);
   if (raw === null) return <Loading eyebrow={FINAL_CUT.eyebrow} title={FINAL_CUT.title} />;
   const vm = finalCutVm(raw, index);
 
@@ -1344,7 +1335,7 @@ function ScoreScreen(props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     genres: await ctx.read(() => api.scoreGenreOptions()),
     composers: await ctx.read(() => api.composerOptions(index)),
-  }));
+  }), ctx.revision);
   if (loaded === null) return <Loading eyebrow={SCORE.eyebrow} title={SCORE.title} lede={SCORE.lede} />;
   const composers = composerOptions(loaded.composers, SCORE.salary);
 
@@ -1430,7 +1421,7 @@ function ScoreHired(props: Record<string, unknown>, ctx: Ctx): VNode {
 function NeedleDrops(props: Record<string, unknown>, ctx: Ctx): VNode {
   const index = propNum(props, "index", -1);
   const [spent, setSpent] = useState(0);
-  const raw = useAsync(() => ctx.read(() => api.needleDropStatus(index)));
+  const raw = useAsync(() => ctx.read(() => api.needleDropStatus(index)), ctx.revision);
   if (raw === null)
     return <Loading eyebrow={NEEDLE_DROPS.eyebrow} title={NEEDLE_DROPS.title} lede={NEEDLE_DROPS.lede} />;
   const vm = needleDropVm(raw, NEEDLE_DROPS.none, index);
@@ -1495,7 +1486,7 @@ function EditOutcome(_props: Record<string, unknown>, ctx: Ctx): VNode {
 /* ---- 09 §9: they call you --------------------------------------------------------------------------- */
 
 function HireOffer(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const raw = useAsync(() => ctx.read(() => api.checkForHireOffer()));
+  const raw = useAsync(() => ctx.read(() => api.checkForHireOffer()), ctx.revision);
   if (raw === null)
     return <Loading eyebrow={HIRE_OFFER.eyebrow} title={HIRE_OFFER.title} lede={HIRE_OFFER.lede} />;
   const vm = hireOfferVm(raw, HIRE_OFFER.terms);
@@ -1552,7 +1543,7 @@ function HireDeclined(_props: Record<string, unknown>, ctx: Ctx): VNode {
 /* ---- the release tail: expansion and the season ------------------------------------------------------ */
 
 function Expansion(_props: Record<string, unknown>, ctx: Ctx): VNode {
-  const available = useAsync(() => ctx.read(() => api.platformExpansionAvailable()));
+  const available = useAsync(() => ctx.read(() => api.platformExpansionAvailable()), ctx.revision);
   if (available === null)
     return <Loading eyebrow={EXPANSION.eyebrow} title={EXPANSION.title} lede={EXPANSION.lede} />;
 
@@ -1603,7 +1594,7 @@ function Awards(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     available: await ctx.read(() => api.directorAwardsCampaignAvailable()),
     spends: await ctx.read(() => api.campaignSpendOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={AWARDS.eyebrow} title={AWARDS.title} lede={AWARDS.lede} />;
   const available = loaded.available;

@@ -42,6 +42,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { propStr, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   dealTerms,
   dealVm,
@@ -59,16 +60,6 @@ import {
   studioRelations,
   tradeLines,
 } from "./viewmodel";
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
 
 function Loading(props: { eyebrow: string; title: string; lede: string }): VNode {
   return (
@@ -123,7 +114,7 @@ function Person(props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     everyone: await ctx.read(() => api.rolodexSummary()),
     directors: await ctx.read(() => api.directorRelationshipStatus()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={NPC.eyebrow} title={personName(id)} lede={ROLODEX.lede} />;
   const person = personAt(people(loaded.everyone), id);
@@ -236,7 +227,7 @@ function Leverage(_props: Record<string, unknown>, ctx: Ctx): VNode {
     leverage: await ctx.read(() => api.leverageStatus()),
     applications: await ctx.read(() => api.applicationStatus()),
     theatre: await ctx.read(() => api.theatreSeasonAvailable()),
-  }));
+  }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={LEVERAGE.eyebrow} title={LEVERAGE.title} lede={LEVERAGE.lede} />;
   const vm = leverageVm(loaded.leverage, loaded.applications);
@@ -316,7 +307,7 @@ function Business(_props: Record<string, unknown>, ctx: Ctx): VNode {
       festival: await ctx.read(() => api.pendingFestivalSaleStatus()),
       studios: await ctx.read(() => api.studioRelationsStatus()),
     };
-  });
+  }, ctx.revision);
   if (loaded === null) return <Loading eyebrow={BUSINESS.eyebrow} title={BUSINESS.title} lede="" />;
 
   const cash = moneyVm(loaded.money);

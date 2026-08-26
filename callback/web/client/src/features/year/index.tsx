@@ -11,7 +11,6 @@
 //
 // 08 §3 — composition root: the ONE file in features/year/ that may call the generated api.
 import type { VNode } from "preact";
-import { useState } from "preact/hooks";
 
 import * as api from "../../api/session.generated";
 import { HUB, RECKONING, RESUME, STRIKE } from "../../copy/year";
@@ -31,6 +30,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import { asPairs, type Ctx, type Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   ambitionVm,
   budgetVm,
@@ -42,16 +42,6 @@ import {
   worldLine,
   type BudgetVm,
 } from "./viewmodel";
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
-}
 
 function Loading(props: { eyebrow: string; title?: string; lede?: string }): VNode {
   return (
@@ -99,7 +89,7 @@ function Hub(_props: Record<string, unknown>, ctx: Ctx): VNode {
     strike: await ctx.read(() => api.strikeStatus()),
     project: await ctx.read(() => api.projectStatus()),
     ambition: await ctx.read(() => api.ambitionStatus()),
-  }));
+  }), ctx.revision);
   if (loaded === null) return <Loading eyebrow={HUB.eyebrow} lede={HUB.lede} />;
 
   const budget = budgetVm(loaded.actorQuarters, loaded.directorQuarters, ctx.chrome.isDirecting);
@@ -292,7 +282,7 @@ function Strike(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const loaded = useAsync(async () => ({
     status: await ctx.read(() => api.strikeStatus()),
     options: await ctx.read(() => api.strikeChoiceOptions()),
-  }));
+  }), ctx.revision);
   if (loaded === null) return <Loading eyebrow={STRIKE.eyebrow} title={STRIKE.title} lede={STRIKE.lede} />;
   const vm = strikeVm(loaded.status);
   const options = asPairs(loaded.options);

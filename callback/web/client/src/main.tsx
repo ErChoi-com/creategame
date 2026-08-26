@@ -83,6 +83,7 @@ function App() {
     resetTo: (id, props) => { resetTo(id, props); bump(); },
     back: () => { const ok = back(); bump(); return ok; },
     busy,
+    revision: run.revision.value,
     setOriginLine: (line: string) => { originLineSignal.value = line; },
     async act(fn) {
       try {

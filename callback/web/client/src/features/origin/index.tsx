@@ -20,6 +20,7 @@ import {
   Stack,
 } from "../../ui/controls";
 import type { Ctx, Feature } from "../contract";
+import { useAsync } from "../useAsync";
 import {
   ATTR_POOL,
   attributesVm,
@@ -48,16 +49,6 @@ let flow: OriginFlow = emptyFlow();
 // return to still has your earlier answers behind it.
 function BackTo(props: { id: string; ctx: Ctx }): VNode {
   return <Button label="Back" onClick={() => props.ctx.replace(props.id)} />;
-}
-
-function useAsync<T>(load: () => Promise<T>): T | null {
-  const [value, setValue] = useState<T | null>(null);
-  const [started, setStarted] = useState(false);
-  if (!started) {
-    setStarted(true);
-    void load().then(setValue);
-  }
-  return value;
 }
 
 function Where(_props: Record<string, unknown>, ctx: Ctx): VNode {
