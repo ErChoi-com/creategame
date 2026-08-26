@@ -114,7 +114,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "seed": seed})
 
     def _handle_state(self) -> None:
-        self._send_json({"active": _session is not None, "seed": _last_seed})
+        # "Active" has to mean a game the client can actually read. A Session exists from the
+        # moment /api/new_game runs, but every status method reads state that start() creates —
+        # reporting the unstarted one as active sent the client straight into hydrate() and nine
+        # status calls came back 400.
+        active = _session is not None and _session.has_started()
+        self._send_json({"active": active, "seed": _last_seed})
 
     def _handle_call(self, body: dict) -> None:
         global _session

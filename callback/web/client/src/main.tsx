@@ -110,7 +110,13 @@ function App() {
 
   // 10 — a finished run has exactly one destination. Checked here rather than in every screen that
   // could be the last one, so no path can end a career and leave the player on a live hub.
-  if (ctx.chrome.isOver && !screen.id.startsWith("legacy/")) {
+  //
+  // The Origin is the other exception, and leaving it out made the obituary a dead end: the run
+  // cache still reads isOver until the new game hydrates, so "Start again" routed to origin/where
+  // and this guard bounced it back before that screen could mount and call newGame(). A finished
+  // career could only be escaped by reloading the page. A finished run has two legitimate
+  // destinations — look back at it, or start another.
+  if (ctx.chrome.isOver && !screen.id.startsWith("legacy/") && !screen.id.startsWith("origin/")) {
     resetTo("legacy/obituary");
   }
 

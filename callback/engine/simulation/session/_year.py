@@ -26,6 +26,15 @@ class YearMixin:
     """design/part-04-the-actor.md §4.8 and part-10-the-world.md §10.1-10.2 — the year boundary,"""
 
     # ---- the hub ------------------------------------------------------------------------------
+    def has_started(self) -> bool:
+        """Whether start() has been called on this Session.
+
+        Every other method here reads self.state and so raises AttributeError before start().
+        A caller holding a fresh Session had no way to ask, which is how the web server came to
+        report a constructed-but-unstarted session as an active game: the client then hydrated
+        against it and every status call came back a 400."""
+        return self.state is not None
+
     def age(self) -> int:
         return self.state.actor.age
 

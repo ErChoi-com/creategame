@@ -52,6 +52,16 @@ import { call } from "./client";
 /** A return shape the generator could not infer from the annotation. Narrow it explicitly at the
  *  call site — never cast it to `any`. */
 export const zUnknown = z.unknown();
+
+/** Drop trailing `undefined` args so an omitted optional parameter keeps its Python default.
+ *  JSON has no `undefined`: without this, `f(a)` on `def f(a, b=3)` sends `[a, null]` and b
+ *  becomes None rather than 3. Only TRAILING holes are dropped, so an explicit `null` still
+ *  means null. */
+function trim(args: unknown[]): unknown[] {
+  let n = args.length;
+  while (n > 0 && args[n - 1] === undefined) n--;
+  return args.slice(0, n);
+}
 """
 
 
@@ -169,7 +179,16 @@ def generate() -> str:
                 arg_names.append(_camel(pname))
 
         arg_list = ", ".join(params)
-        args_array = f"[{', '.join(arg_names)}]" if arg_names else "[]"
+        # An omitted optional argument must not reach Python as an explicit null. JSON has no
+        # `undefined`, so `[count]` with count omitted serialised as `[null]` and overrode the
+        # Python default outright — generate_more_listings() blew up on `range(None)`, and every
+        # other default-carrying parameter was silently getting None instead of its default.
+        # `trim` drops only TRAILING undefined, so a deliberately-passed null still means null.
+        has_optional = any(p.default is not inspect.Parameter.empty
+                           for n, p in (sig.parameters.items() if sig is not None else [])
+                           if n not in ("self", "cls"))
+        raw_array = f"[{', '.join(arg_names)}]" if arg_names else "[]"
+        args_array = f"trim({raw_array})" if has_optional and arg_names else raw_array
         doc = (inspect.getdoc(func) or "").strip().splitlines()
         summary = doc[0] if doc else ""
         if summary:

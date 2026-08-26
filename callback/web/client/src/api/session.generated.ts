@@ -11,6 +11,16 @@ import { call } from "./client";
  *  call site — never cast it to `any`. */
 export const zUnknown = z.unknown();
 
+/** Drop trailing `undefined` args so an omitted optional parameter keeps its Python default.
+ *  JSON has no `undefined`: without this, `f(a)` on `def f(a, b=3)` sends `[a, null]` and b
+ *  becomes None rather than 3. Only TRAILING holes are dropped, so an explicit `null` still
+ *  means null. */
+function trim(args: unknown[]): unknown[] {
+  let n = args.length;
+  while (n > 0 && args[n - 1] === undefined) n--;
+  return args.slice(0, n);
+}
+
 
 export const zAccept = z.null();
 export type Accept = z.infer<typeof zAccept>;
@@ -83,7 +93,7 @@ export const attachStarTypeOptions = () =>
 export const zAudition = z.boolean();
 export type Audition = z.infer<typeof zAudition>;
 export const audition = (index: number, approach?: string) =>
-  call(zAudition, 'audition', [index, approach]);
+  call(zAudition, 'audition', trim([index, approach]));
 
 export const zAuditionApproachOptions = z.array(z.tuple([z.string(), z.string()]));
 export type AuditionApproachOptions = z.infer<typeof zAuditionApproachOptions>;
@@ -122,7 +132,7 @@ export const backgroundOptions = () =>
 export const zBecomeDirector = z.string();
 export type BecomeDirector = z.infer<typeof zBecomeDirector>;
 export const becomeDirector = (directorAttrs?: Record<string, unknown> | null) =>
-  call(zBecomeDirector, 'become_director', [directorAttrs]);
+  call(zBecomeDirector, 'become_director', trim([directorAttrs]));
 
 /** §6.6 — burn a bridge on purpose: this NPC is never who gets cast instead of you on a */
 export const zBlacklist = z.string();
@@ -134,7 +144,7 @@ export const blacklist = (npcId: string) =>
 export const zBoxOfficeBonusAvailable = z.boolean();
 export type BoxOfficeBonusAvailable = z.infer<typeof zBoxOfficeBonusAvailable>;
 export const boxOfficeBonusAvailable = (bonusType?: string) =>
-  call(zBoxOfficeBonusAvailable, 'box_office_bonus_available', [bonusType]);
+  call(zBoxOfficeBonusAvailable, 'box_office_bonus_available', trim([bonusType]));
 
 export const zBoxOfficeBonusTypeOptions = z.array(z.tuple([z.string(), z.string()]));
 export type BoxOfficeBonusTypeOptions = z.infer<typeof zBoxOfficeBonusTypeOptions>;
@@ -179,12 +189,12 @@ export const chooseAdaptationSourceType = (sourceType: string) =>
 export const zChooseAttachStarTarget = z.null();
 export type ChooseAttachStarTarget = z.infer<typeof zChooseAttachStarTarget>;
 export const chooseAttachStarTarget = (npcId: string | null, attachmentType?: string) =>
-  call(zChooseAttachStarTarget, 'choose_attach_star_target', [npcId, attachmentType]);
+  call(zChooseAttachStarTarget, 'choose_attach_star_target', trim([npcId, attachmentType]));
 
 export const zChooseDeal = z.number().nullable();
 export type ChooseDeal = z.infer<typeof zChooseDeal>;
 export const chooseDeal = (wantApprovals: boolean, wantBoxOfficeBonus?: boolean, bonusType?: string, wantMerchandising?: boolean) =>
-  call(zChooseDeal, 'choose_deal', [wantApprovals, wantBoxOfficeBonus, bonusType, wantMerchandising]);
+  call(zChooseDeal, 'choose_deal', trim([wantApprovals, wantBoxOfficeBonus, bonusType, wantMerchandising]));
 
 export const zChooseDirectorCastingAction = z.null();
 export type ChooseDirectorCastingAction = z.infer<typeof zChooseDirectorCastingAction>;
@@ -241,7 +251,7 @@ export const chooseRatingStance = (key: string) =>
 export const zChooseRelease = z.record(z.string(), z.unknown());
 export type ChooseRelease = z.infer<typeof zChooseRelease>;
 export const chooseRelease = (strategy: string, streamingMultiplier?: number | null, streamingBidSelector?: unknown, festivalBidSelector?: unknown) =>
-  call(zChooseRelease, 'choose_release', [strategy, streamingMultiplier, streamingBidSelector, festivalBidSelector]);
+  call(zChooseRelease, 'choose_release', trim([strategy, streamingMultiplier, streamingBidSelector, festivalBidSelector]));
 
 /** §16.8 — how hard the next "rewrite" dev action taken (any project) actually pushes the */
 export const zChooseRewriteIntensity = z.null();
@@ -253,7 +263,7 @@ export const chooseRewriteIntensity = (intensity: string) =>
 export const zChooseSceneOrientation = z.null();
 export type ChooseSceneOrientation = z.infer<typeof zChooseSceneOrientation>;
 export const chooseSceneOrientation = (index: number, choice: string, npcId?: string | null) =>
-  call(zChooseSceneOrientation, 'choose_scene_orientation', [index, choice, npcId]);
+  call(zChooseSceneOrientation, 'choose_scene_orientation', trim([index, choice, npcId]));
 
 export const zChooseScriptNote = z.null();
 export type ChooseScriptNote = z.infer<typeof zChooseScriptNote>;
@@ -343,7 +353,7 @@ export const directorAwardsCampaignAvailable = () =>
 export const zDirectorBoxOfficeBonusAvailable = z.boolean();
 export type DirectorBoxOfficeBonusAvailable = z.infer<typeof zDirectorBoxOfficeBonusAvailable>;
 export const directorBoxOfficeBonusAvailable = (bonusType?: string) =>
-  call(zDirectorBoxOfficeBonusAvailable, 'director_box_office_bonus_available', [bonusType]);
+  call(zDirectorBoxOfficeBonusAvailable, 'director_box_office_bonus_available', trim([bonusType]));
 
 export const zDirectorBudgetTierOptions = z.array(z.tuple([z.string(), z.string()]));
 export type DirectorBudgetTierOptions = z.infer<typeof zDirectorBudgetTierOptions>;
@@ -473,13 +483,19 @@ export const franchiseStatus = () =>
 export const zGenerateMoreListings = z.array(z.record(z.string(), z.unknown()));
 export type GenerateMoreListings = z.infer<typeof zGenerateMoreListings>;
 export const generateMoreListings = (count?: number) =>
-  call(zGenerateMoreListings, 'generate_more_listings', [count]);
+  call(zGenerateMoreListings, 'generate_more_listings', trim([count]));
 
 /** web-design/07 §The hub — what the town currently wants, per genre. */
 export const zGenreDemandStatus = z.array(z.record(z.string(), z.unknown()));
 export type GenreDemandStatus = z.infer<typeof zGenreDemandStatus>;
 export const genreDemandStatus = () =>
   call(zGenreDemandStatus, 'genre_demand_status', []);
+
+/** Whether start() has been called on this Session. */
+export const zHasStarted = z.boolean();
+export type HasStarted = z.infer<typeof zHasStarted>;
+export const hasStarted = () =>
+  call(zHasStarted, 'has_started', []);
 
 /** §B.1 (R2) — the hire. Sets the project's score genre and composer so */
 export const zHireComposer = z.record(z.string(), z.unknown());
@@ -581,13 +597,13 @@ export const needleDropStatus = (projectIndex: number) =>
 export const zNegotiateDirectorFee = z.record(z.string(), z.unknown());
 export type NegotiateDirectorFee = z.infer<typeof zNegotiateDirectorFee>;
 export const negotiateDirectorFee = (projectIndex: number, stance?: string) =>
-  call(zNegotiateDirectorFee, 'negotiate_director_fee', [projectIndex, stance]);
+  call(zNegotiateDirectorFee, 'negotiate_director_fee', trim([projectIndex, stance]));
 
 /** §4.4/§16.8 — the real, player-facing lever behind negotiated_fee_share()'s own */
 export const zNegotiateFee = z.record(z.string(), z.unknown());
 export type NegotiateFee = z.infer<typeof zNegotiateFee>;
 export const negotiateFee = (index: number, stance?: string) =>
-  call(zNegotiateFee, 'negotiate_fee', [index, stance]);
+  call(zNegotiateFee, 'negotiate_fee', trim([index, stance]));
 
 /** web-design/05-negotiation.md — who is on the other side of the table, and what they */
 export const zNegotiationContext = z.record(z.string(), z.unknown());
@@ -609,7 +625,7 @@ export const obituarySummary = () =>
 export const zOfferBoard = z.array(z.record(z.string(), z.unknown()));
 export type OfferBoard = z.infer<typeof zOfferBoard>;
 export const offerBoard = (size?: number | null) =>
-  call(zOfferBoard, 'offer_board', [size]);
+  call(zOfferBoard, 'offer_board', trim([size]));
 
 export const zOrientationOptions = z.array(z.tuple([z.string(), z.string()]));
 export type OrientationOptions = z.infer<typeof zOrientationOptions>;
@@ -665,7 +681,7 @@ export const projectStatus = () =>
 export const zPushDirectorDealForBackend = z.record(z.string(), z.unknown());
 export type PushDirectorDealForBackend = z.infer<typeof zPushDirectorDealForBackend>;
 export const pushDirectorDealForBackend = (projectIndex: number, bonusType?: string) =>
-  call(zPushDirectorDealForBackend, 'push_director_deal_for_backend', [projectIndex, bonusType]);
+  call(zPushDirectorDealForBackend, 'push_director_deal_for_backend', trim([projectIndex, bonusType]));
 
 export const zQuartersRemainingThisYear = z.number();
 export type QuartersRemainingThisYear = z.infer<typeof zQuartersRemainingThisYear>;
@@ -692,7 +708,7 @@ export const ratingPreview = () =>
 export const zRecommend = z.string();
 export type Recommend = z.infer<typeof zRecommend>;
 export const recommend = (npcId: string, boost?: number) =>
-  call(zRecommend, 'recommend', [npcId, boost]);
+  call(zRecommend, 'recommend', trim([npcId, boost]));
 
 export const zReleaseOptions = z.array(z.tuple([z.string(), z.string()]));
 export type ReleaseOptions = z.infer<typeof zReleaseOptions>;
@@ -703,7 +719,7 @@ export const releaseOptions = () =>
 export const zRequestCallback = z.boolean();
 export type RequestCallback = z.infer<typeof zRequestCallback>;
 export const requestCallback = (index: number, approach?: string) =>
-  call(zRequestCallback, 'request_callback', [index, approach]);
+  call(zRequestCallback, 'request_callback', trim([index, approach]));
 
 export const zRequestDirector = z.string();
 export type RequestDirector = z.infer<typeof zRequestDirector>;
@@ -724,7 +740,7 @@ export const requestDirectorReleaseStrategy = (projectIndex: number, strategy: s
 export const zRequestHoldout = z.record(z.string(), z.unknown());
 export type RequestHoldout = z.infer<typeof zRequestHoldout>;
 export const requestHoldout = (posture?: string) =>
-  call(zRequestHoldout, 'request_holdout', [posture]);
+  call(zRequestHoldout, 'request_holdout', trim([posture]));
 
 /** Lobby the studio for a bigger campaign — real input, not a guarantee: the studio honors */
 export const zRequestMarketingPush = z.null();
@@ -763,13 +779,13 @@ export const rolodexSummary = () =>
 export const zRunAwardsCampaign = z.record(z.string(), z.unknown());
 export type RunAwardsCampaign = z.infer<typeof zRunAwardsCampaign>;
 export const runAwardsCampaign = (category: string, spendMillions?: number, attemptCategoryFraud?: boolean) =>
-  call(zRunAwardsCampaign, 'run_awards_campaign', [category, spendMillions, attemptCategoryFraud]);
+  call(zRunAwardsCampaign, 'run_awards_campaign', trim([category, spendMillions, attemptCategoryFraud]));
 
 /** DIRECTOR is the only category a director campaigns — Lead/Supporting/Ensemble/ */
 export const zRunDirectorAwardsCampaign = z.record(z.string(), z.unknown());
 export type RunDirectorAwardsCampaign = z.infer<typeof zRunDirectorAwardsCampaign>;
 export const runDirectorAwardsCampaign = (spendMillions?: number) =>
-  call(zRunDirectorAwardsCampaign, 'run_director_awards_campaign', [spendMillions]);
+  call(zRunDirectorAwardsCampaign, 'run_director_awards_campaign', trim([spendMillions]));
 
 /** web-design/15-the-shoot.md §2 — what this scene is, and what you were told to do. */
 export const zSceneBrief = z.record(z.string(), z.unknown());
@@ -847,13 +863,13 @@ export const standingSummary = () =>
 export const zStart = z.string();
 export type Start = z.infer<typeof zStart>;
 export const start = (backgroundKey: string, ambitionKey: string, actorAttrs?: Record<string, unknown> | null) =>
-  call(zStart, 'start', [backgroundKey, ambitionKey, actorAttrs]);
+  call(zStart, 'start', trim([backgroundKey, ambitionKey, actorAttrs]));
 
 /** §7.4 v16 — returns False (a no-op) when the slate is already at MAX_PROJECTS; never */
 export const zStartDirectingProject = z.boolean();
 export type StartDirectingProject = z.infer<typeof zStartDirectingProject>;
 export const startDirectingProject = (genre: string, budgetTier: string, selfFinanced?: boolean, franchiseId?: string | null, newFranchise?: boolean, castDecision?: string | null, isAnimation?: boolean, secondaryGenre?: string | null) =>
-  call(zStartDirectingProject, 'start_directing_project', [genre, budgetTier, selfFinanced, franchiseId, newFranchise, castDecision, isAnimation, secondaryGenre]);
+  call(zStartDirectingProject, 'start_directing_project', trim([genre, budgetTier, selfFinanced, franchiseId, newFranchise, castDecision, isAnimation, secondaryGenre]));
 
 /** A rough, budget-only preview of who could plausibly buy streaming rights — before the */
 export const zStreamingBidOptions = z.array(z.record(z.string(), z.unknown()));

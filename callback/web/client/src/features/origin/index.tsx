@@ -37,6 +37,19 @@ import {
 // is strictly one flow at a time and it is reset on entry.
 let flow: OriginFlow = emptyFlow();
 
+// 03 — the Origin asks four questions in a row and used to accept no answer twice: every step
+// navigated with replace(), the screens are bare (no TopBar, no BottomNav), and nothing rendered a
+// way back. A player who mis-clicked "Conservatory" on the first screen could not change it
+// without finishing the whole wizard to reach Confirm's "Start again". These four questions decide
+// the entire run; changing your mind about one of them is not an edge case.
+//
+// Kept as replace() rather than go(): the Origin is a flat sequence, not a stack, so stepping back
+// should REPLACE the current step. `flow` is module-scoped and survives the move, so a step you
+// return to still has your earlier answers behind it.
+function BackTo(props: { id: string; ctx: Ctx }): VNode {
+  return <Button label="Back" onClick={() => props.ctx.replace(props.id)} />;
+}
+
 function useAsync<T>(load: () => Promise<T>): T | null {
   const [value, setValue] = useState<T | null>(null);
   const [started, setStarted] = useState(false);
@@ -94,6 +107,9 @@ function Sacrifice(_props: Record<string, unknown>, ctx: Ctx): VNode {
           />
         ))}
       </CardGrid>
+      <ButtonRow>
+        <BackTo id="origin/where" ctx={ctx} />
+      </ButtonRow>
     </Screen>
   );
 }
@@ -116,6 +132,9 @@ function Ambition(_props: Record<string, unknown>, ctx: Ctx): VNode {
           />
         ))}
       </CardGrid>
+      <ButtonRow>
+        <BackTo id="origin/sacrifice" ctx={ctx} />
+      </ButtonRow>
     </Screen>
   );
 }
@@ -165,6 +184,7 @@ function AttributesScreen(_props: Record<string, unknown>, ctx: Ctx): VNode {
           disabled={!vm.canContinue}
           onClick={() => ctx.replace("origin/confirm")}
         />
+        <BackTo id="origin/ambition" ctx={ctx} />
       </ButtonRow>
     </Screen>
   );
@@ -206,6 +226,7 @@ function Confirm(_props: Record<string, unknown>, ctx: Ctx): VNode {
             ctx.resetTo("year/hub");
           }}
         />
+        <BackTo id="origin/attributes" ctx={ctx} />
         <Button label="Start again" disabled={ctx.busy} onClick={() => ctx.resetTo("origin/where")} />
       </ButtonRow>
     </Screen>
