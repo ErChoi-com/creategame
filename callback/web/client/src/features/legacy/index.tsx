@@ -99,7 +99,17 @@ function Filmography(_props: Record<string, unknown>, ctx: Ctx): VNode {
       ))}
 
       <ButtonRow>
-        <Button label={FILMOGRAPHY.continueLabel} onClick={() => ctx.back()} />
+        {/* Once the run is over this screen renders bare — no nav bar, no home control — so
+            back() is its ONLY exit, and back() does nothing when the stack is empty. Every route
+            that reaches here today pushes first, but "the only way out depends on how you got in"
+            is exactly the shape that becomes a dead end later. The obituary is where a finished
+            run belongs, so fall back to it explicitly. */}
+        <Button
+          label={FILMOGRAPHY.continueLabel}
+          onClick={() => {
+            if (!ctx.back()) ctx.resetTo(ctx.chrome.isOver ? "legacy/obituary" : "year/hub");
+          }}
+        />
       </ButtonRow>
     </Screen>
   );
