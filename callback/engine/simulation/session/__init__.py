@@ -184,6 +184,11 @@ class Session(
         # A signed multi-picture deal or a launched spin-off guarantees one listing on the next
         # board — tracked by index so accept() knows to fulfill it rather than treat it as a
         # normal roll. Only one guaranteed slot per board (see _generate_listings).
+        # §6.6 "Ask your agency to package" — once per year, tracked here rather than on the board
+        # so that generating a fresh board mid-year (offer_board() is documented as once-a-year but
+        # nothing enforces it) cannot hand out a second packaged offer in the same year. You have
+        # one agency; it makes one of these calls a year.
+        self._packaged_this_year: bool = False
         self._guaranteed_index: int | None = None
         self._guaranteed_source: str | None = None  # "deal" | "spinoff" | "renewed_series"
         self._pending_spinoff_franchise_id: str | None = None

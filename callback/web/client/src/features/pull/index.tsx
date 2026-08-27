@@ -41,7 +41,7 @@ import {
   Speaks,
   Stack,
 } from "../../ui/controls";
-import { propStr, type Ctx, type Feature } from "../contract";
+import { asBool, asDict, asNum, asStr, propStr, type Ctx, type Feature } from "../contract";
 import { useAsync } from "../useAsync";
 import {
   dealTerms,
@@ -227,6 +227,7 @@ function Leverage(_props: Record<string, unknown>, ctx: Ctx): VNode {
     leverage: await ctx.read(() => api.leverageStatus()),
     applications: await ctx.read(() => api.applicationStatus()),
     theatre: await ctx.read(() => api.theatreSeasonAvailable()),
+    packaging: await ctx.read(() => api.packageOfferStatus()),
   }), ctx.revision);
   if (loaded === null)
     return <Loading eyebrow={LEVERAGE.eyebrow} title={LEVERAGE.title} lede={LEVERAGE.lede} />;
@@ -236,6 +237,32 @@ function Leverage(_props: Record<string, unknown>, ctx: Ctx): VNode {
   const run = async (fn: () => Promise<string>) => {
     const result = await ctx.act(fn);
     setLine(result);
+  };
+
+  // §6.6 — the agency's own call, reported as a sentence rather than a listing, because the point
+  // is that you did not go and get this one. The board is where you look for work; this is work
+  // arriving. The read afterwards names it as the MIDDLE deliberately: a player handed a
+  // supporting part with no explanation will read it as the game being stingy rather than as the
+  // verb doing exactly what it promised.
+  const pkg = asDict(loaded.packaging);
+  const commission = asNum(pkg["commission"], 0) * 100;
+  const packageRun = async () => {
+    const out = asDict(await ctx.act(() => api.requestPackageOffer()));
+    const fee = money(asNum(out["fee_millions"], 0));
+    setLine(
+      [
+        LEVERAGE.packageResult(
+          asStr(out["billing"], "a part"),
+          asStr(out["genre"], "picture"),
+          fee,
+          asStr(out["studio_name"], "a studio"),
+        ),
+        LEVERAGE.packageMiddle,
+        asBool(out["commission_started"]) ? LEVERAGE.packageFirstCut : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
   };
 
   return (
@@ -268,6 +295,13 @@ function Leverage(_props: Record<string, unknown>, ctx: Ctx): VNode {
           sub={LEVERAGE.agentPushRead}
           lockedReason={vm.atTopTier ? LEVERAGE.agentTop : null}
           onClick={ctx.busy ? undefined : () => void run(() => api.tryAdvanceAgentTier())}
+        />
+        <Card
+          title={LEVERAGE.packageTitle}
+          sub={LEVERAGE.packageRead}
+          meta={commission > 0 ? LEVERAGE.packageCommission(commission) : LEVERAGE.packageCost}
+          lockedReason={asBool(pkg["available"]) ? null : asStr(pkg["reason"], LEVERAGE.noTime)}
+          onClick={ctx.busy ? undefined : () => void packageRun()}
         />
         <Card
           title={LEVERAGE.quiet}

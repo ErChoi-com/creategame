@@ -110,6 +110,7 @@ class YearMixin:
         self._acting_worked_this_year = False
         self._pending_bonus_income = 0.0
         self._roles_accepted_this_year = 0
+        self._packaged_this_year = False
         self._role_is_extra_this_year = False
         self._accepted_indices_this_year = []
         self._billings_this_year = []

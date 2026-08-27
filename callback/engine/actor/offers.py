@@ -69,6 +69,35 @@ NON_UNION_PAY_FRACTION = 1.0 / 3.0
 
 BILLINGS = ("lead", "supporting", "bit", "extra")
 
+# design/part-06 §6.6, "Ask your agency to package" — the packaged offer is the MEDIAN of what you
+# could get, so something has to order "what you could get" from worst to best. Stature is that
+# order, and it is deliberately the two things a listing actually shows you: how big the part is,
+# then what it pays. Billing dominates because billing is what every Standing formula weighs
+# (persona.BILLING_WEIGHT) — a bit part on a tentpole can out-earn a lead on an indie and still be
+# the smaller job. The fee breaks ties within a billing, which is the market's own read on how
+# much of the picture is you.
+#
+# NOT utility: utility measures how badly they want you, which is about how easily you would LAND
+# the part, not how good the part is. Sorting the candidate pool by utility would hand back the
+# role you are most obviously right for — the safest role, not the average one.
+def role_stature(role: "Role") -> tuple[float, float]:
+    from callback.engine.actor.persona import BILLING_WEIGHT
+    return (BILLING_WEIGHT.get(role.billing, 0.0), role.budget_for_role)
+
+
+def median_by_stature(roles: list["Role"]) -> "Role":
+    """The middle role of a candidate pool, ordered by stature.
+
+    A true median rather than a mean: you cannot average two parts into a third that exists, and
+    the point of the verb is that your agency hands you a REAL job off the middle of your range.
+    An even-sized pool takes the lower of the two middles — the agency does not round up for you.
+    """
+    if not roles:
+        raise ValueError("no candidate roles to take a median of")
+    ordered = sorted(roles, key=role_stature)
+    return ordered[(len(ordered) - 1) // 2]
+
+
 # What billing tier a role's fee can plausibly land in, as a share of the film's own budget — a
 # lead genuinely competes for a real cut of the budget; a bit or extra part earns scale, not a
 # meaningful fraction of it, regardless of how big the film is. No single number inside either

@@ -632,6 +632,12 @@ export type OrientationOptions = z.infer<typeof zOrientationOptions>;
 export const orientationOptions = () =>
   call(zOrientationOptions, 'orientation_options', []);
 
+/** Whether the agency will make the call, and if not, why not. */
+export const zPackageOfferStatus = z.record(z.string(), z.unknown());
+export type PackageOfferStatus = z.infer<typeof zPackageOfferStatus>;
+export const packageOfferStatus = () =>
+  call(zPackageOfferStatus, 'package_offer_status', []);
+
 /** §3.4 v35 — every festival submission sold to an outside buyer but not yet released: */
 export const zPendingFestivalSaleStatus = z.array(z.record(z.string(), z.unknown()));
 export type PendingFestivalSaleStatus = z.infer<typeof zPendingFestivalSaleStatus>;
@@ -747,6 +753,12 @@ export const zRequestMarketingPush = z.null();
 export type RequestMarketingPush = z.infer<typeof zRequestMarketingPush>;
 export const requestMarketingPush = () =>
   call(zRequestMarketingPush, 'request_marketing_push', []);
+
+/** Have your agency package you into a part: a guaranteed offer, no audition, 15% forever. */
+export const zRequestPackageOffer = z.record(z.string(), z.unknown());
+export type RequestPackageOffer = z.infer<typeof zRequestPackageOffer>;
+export const requestPackageOffer = () =>
+  call(zRequestPackageOffer, 'request_package_offer', []);
 
 export const zRequestPlatformExpansion = z.record(z.string(), z.unknown());
 export type RequestPlatformExpansion = z.infer<typeof zRequestPlatformExpansion>;

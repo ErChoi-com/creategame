@@ -83,13 +83,27 @@ export const LEVERAGE = {
   eyebrow: "Leverage",
   // 07 — the important framing, said at the top where it cannot be missed.
   title: "A year without a film is not a wasted year.",
-  lede: "Three things worth doing with a year that has no picture in it.",
+  // Counted, not enumerated — packaging made it four, and a lede that miscounts the cards under
+  // it is the kind of small wrongness that makes a player stop trusting the rest of the screen.
+  lede: "What's worth doing with a year that has no picture in it.",
   agentHeading: "Representation",
   agentTier: (tier: string) => `${tier.replace(/_/g, " ")}.`,
   agentNext: (next: string) => `Next up: ${next.replace(/_/g, " ")}.`,
   agentTop: "There is nobody better to be with.",
   agentPush: "Work your agent",
   agentPushRead: "Better representation improves every application you ever make again.",
+
+  // design/part-06 §6.6 — "Ask your agency to package". The payoff for the top rung, and the one
+  // action in the game where you stop asking. The copy has to carry two things the mechanic will
+  // not say on its own: that the part is deliberately AVERAGE, and that the 15% never stops.
+  packageTitle: "Have them package you",
+  packageRead: "They stop waiting for you to find something and put you in a picture. It always works.",
+  packageCost: "The part will be the middle of what you're worth — not their best call, not their worst. They take 15% of everything you earn from here on, for the rest of your life.",
+  packageCommission: (pct: number) => `They already take ${pct}% of everything. That does not stop.`,
+  packageResult: (billing: string, genre: string, fee: string, studio: string) =>
+    `They read nine scripts and put you in one: ${billing} in a ${genre}, ${fee}, at ${studio}. Nobody asked you to read.`,
+  packageMiddle: "It is not the best part they could have got you. It is the middle one, which is what an agency that knows your quote actually sends.",
+  packageFirstCut: "The paperwork went out this morning. Fifteen percent, from now on, of everything.",
   scarcity: "How much they want you",
   // 07 §Application fatigue must be visible — the tax is real and was invisible until it hurt.
   fatigueHeading: "How often they're seeing your name",

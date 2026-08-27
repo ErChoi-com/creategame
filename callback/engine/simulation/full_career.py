@@ -502,6 +502,12 @@ def advance_between_years(
     )
 
     gross_income = state.actor.quote_value() if worked_this_year else 0.0
+    # design/part-06 §6.6 — "15% forever" is the price of ever letting the agency package you, and
+    # forever means every year from then on, not a fee on the one film. Applied here, at the single
+    # point every acting year's income passes through, so there is no path that quietly escapes it.
+    # leverage.catalogue.LeverageState.package_commission is 0.0 for a career that never used the
+    # verb, which leaves this line a no-op for everyone else.
+    gross_income *= (1.0 - state.leverage.package_commission)
     life, life_deltas = advance_life_year(
         state.life, rng, gross_income, worked_this_year, age=state.actor.age,
         windfall_income_millions=bonus_income + merch_income,

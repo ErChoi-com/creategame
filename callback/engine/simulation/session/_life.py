@@ -171,7 +171,15 @@ class LifeMixin:
 
     def leverage_status(self) -> dict:
         lev = self.state.leverage
-        return {"agent_tier": lev.agent_tier, "scarcity": round(lev.scarcity, 1), "next_tier": next_agent_tier(lev.agent_tier)}
+        return {
+            "agent_tier": lev.agent_tier,
+            "scarcity": round(lev.scarcity, 1),
+            "next_tier": next_agent_tier(lev.agent_tier),
+            # §6.6 — a permanent cut of everything you earn, taken the moment you first let the
+            # agency package you. It is charged forever, so it is reported forever: a cost you
+            # cannot see is a cost the player will decide the game invented later.
+            "package_commission": round(lev.package_commission, 2),
+        }
 
     def money_status(self) -> dict:
         """life.money.net_worth is spent and earned constantly (self-financing a film, a buyout,

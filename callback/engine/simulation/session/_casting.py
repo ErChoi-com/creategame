@@ -11,6 +11,7 @@ from callback.engine.actor.offers import (
     Role,
     in_lane,
     is_breaking_type,
+    median_by_stature,
     negotiate_fee_outcome,
     offer_probability,
     quarters_for_role,
@@ -24,8 +25,11 @@ from callback.engine.actor.standing import standing_score
 from callback.engine.actor.studios import STUDIOS
 from callback.engine.core.util import clamp
 from callback.engine.leverage.catalogue import (
+    PACKAGE_CANDIDATE_POOL,
+    PACKAGE_OFFER_FEE_SHARE,
     agent_application_boost,
     application_fatigue_tax,
+    can_package,
     fatigue_band,
     scarcity_return_bonus,
 )
@@ -156,6 +160,84 @@ class CastingMixin:
             n = max(n - 1, 0)
         listings.extend(self._generate_listings(n))
         return listings
+
+    # ---- §6.6 "Ask your agency to package" ------------------------------------------------------
+    def package_offer_status(self) -> dict:
+        """Whether the agency will make the call, and if not, why not.
+
+        01 rule 2 — a locked action is shown WITH its reason, never merely absent, so this always
+        returns a real sentence rather than the caller having to invent one from a bare False."""
+        tier = self.state.leverage.agent_tier
+        commission = self.state.leverage.package_commission
+        if not can_package(tier):
+            reason = ("Packaging is something only a powerhouse agency does. "
+                      f"Yours is {tier.replace('_', ' ')}.")
+        elif self._packaged_this_year:
+            reason = "You've already had them make that call this year."
+        elif self._project_in_progress:
+            reason = "You're on a picture. Finish it."
+        else:
+            reason = ""
+        return {
+            "available": reason == "",
+            "reason": reason,
+            "agent_tier": tier,
+            "fee_share": PACKAGE_OFFER_FEE_SHARE,
+            "commission_active": commission > 0.0,
+            "commission": commission,
+        }
+
+    def request_package_offer(self) -> dict:
+        """Have your agency package you into a part: a guaranteed offer, no audition, 15% forever.
+
+        The part is the MEDIAN of what you could get — actor.offers.median_by_stature over a pool
+        of PACKAGE_CANDIDATE_POOL roles drawn from the same generator the offer board uses, so the
+        pool is already scaled to your Standing (offer_this_year passes actor_leverage). It is not
+        a favour and it is not a punishment: it is the middle of your own range, which is exactly
+        what an agency that knows your quote would actually send you. Chasing the top of that range
+        is still the audition game; this is the one that always answers.
+
+        The 15% is permanent and it is the whole price — see leverage.catalogue.LeverageState.
+        package_commission. It is charged once, on the first package: an agency that already takes
+        a cut of everything does not take a second one for the next call.
+        """
+        status = self.package_offer_status()
+        if not status["available"]:
+            raise ValueError(status["reason"])
+
+        pool = [offer_this_year(self.state, self.rng) for _ in range(PACKAGE_CANDIDATE_POOL)]
+        role = self._maybe_attach_director(median_by_stature(pool))
+
+        index = len(self._board)
+        self._board.append(role)
+        self._board_would_offer.append(True)   # guaranteed: there is no roll to make
+        self._board_utility.append(None)
+        self._board_difficulty.append(None)
+        self._negotiated.append(False)         # the fee is still yours to argue; the JOB is the gift
+        self._callback_used.append(True)       # nothing to be called back for
+        self._packaged_this_year = True
+
+        first_time = self.state.leverage.package_commission <= 0.0
+        if first_time:
+            self.state = replace(
+                self.state,
+                leverage=replace(self.state.leverage, package_commission=PACKAGE_OFFER_FEE_SHARE),
+            )
+        studio = STUDIOS[role.studio]
+        return {
+            "index": index,
+            "genre": role.genre,
+            "billing": role.billing,
+            "budget_millions": round(role.film_budget_millions, 2),
+            "fee_millions": round(role.budget_for_role, 2),
+            "studio_name": studio.name,
+            "studio_tagline": studio.tagline,
+            "union": role.union,
+            "candidates_read": PACKAGE_CANDIDATE_POOL,
+            "commission_started": first_time,
+            "commission": self.state.leverage.package_commission,
+            **self._listing_extra_fields(role),
+        }
 
     def generate_more_listings(self, count: int = OFFER_BOARD_GENERATE_MORE_BATCH) -> list[dict]:
         """Appends more listings to the current board rather than replacing it — the offer board
