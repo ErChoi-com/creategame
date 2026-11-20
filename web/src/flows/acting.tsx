@@ -5,10 +5,10 @@ import { useCallback, useState } from 'react';
 import type { Listing, ReleaseSummary } from '../api';
 import { Attribution, Busy, EmptyState, KeyValueList, Quarters, TagList } from '../components/Data';
 import { type FlowStep, type StepProps, useAction, useOnce } from '../components/Flow';
-import { Button, ChoiceGroup, Segmented, Toggle } from '../components/Inputs';
+import { Button, ChoiceGroup } from '../components/Inputs';
 import { Card, CardGrid, Screen, Section } from '../components/Layout';
-import { AWARD_LABELS, CARRYING_DIAL, DEFAULT_POSITION } from '../lib/content';
-import { billingLabel, filmTitle, genreLabel, listingTags, money, pretty, whyThisRole } from '../lib/copy';
+import { AWARD_LABELS, CARRYING_DIAL, DEFAULT_POSITION, QUARTERS_PER_YEAR } from '../lib/content';
+import { billingLabel, filmTitle, genreLabel, listingTags, money, passLabel, passLine, paysLine, pretty, takesQuarters, whyThisRole } from '../lib/copy';
 import type { FlowBase } from '../lib/game';
 import { toItems } from '../lib/options';
 
@@ -32,6 +32,8 @@ function OfferBoard({ ctx, next, finish, fail }: StepProps<ActingCtx>) {
   if (!loaded) return <Screen eyebrow={`Age ${ctx.status.age} · the offer board`} title="Checking the phone…"><Busy /></Screen>;
 
   const all = [...loaded, ...extra];
+  // Counted before the BOARD_CAP slice: these are the offers the player actually passes on.
+  const availableCount = all.filter((o) => o.available).length;
   const open = all.filter((o) => o.available).sort((a, b) => b.fee_millions - a.fee_millions).slice(0, BOARD_CAP);
   const missed = all.length - all.filter((o) => o.available).length;
 
@@ -40,9 +42,11 @@ function OfferBoard({ ctx, next, finish, fail }: StepProps<ActingCtx>) {
     next({ listing: o, title: filmTitle(ctx.game.seed, ctx.status.age, o.index) });
   }, fail);
   const pushHarder = () => run(async () => { setExtra(await g.moreListings()); setPushed(true); }, fail);
+  // decline_board() records the declines, but it returns every listing (offered or not), so the
+  // hub line counts available offers instead of its return value.
   const pass = () => run(async () => {
-    const gone = await g.declineBoard();
-    finish({ outcome: gone.length ? `You passed. ${gone.length} film${gone.length > 1 ? 's' : ''} went to someone else.` : 'A quiet year. Nothing came through.' });
+    await g.declineBoard();
+    finish({ outcome: passLine(availableCount) });
   }, fail);
 
   return (
@@ -54,7 +58,7 @@ function OfferBoard({ ctx, next, finish, fail }: StepProps<ActingCtx>) {
         <Button variant="ghost" onClick={pushHarder} disabled={pushed || busy}>
           {pushed ? 'Your agent pushed. That’s all of it.' : 'Have your agent push harder'}
         </Button>
-        <Button onClick={pass} disabled={busy}>Pass this year</Button>
+        <Button onClick={pass} disabled={busy}>{passLabel(availableCount)}</Button>
       </>}
     >
       {open.length ? (
@@ -67,8 +71,11 @@ function OfferBoard({ ctx, next, finish, fail }: StepProps<ActingCtx>) {
               tags={<TagList tags={[...(o.guaranteed ? [{ label: 'Guaranteed', accent: true }] : []), ...listingTags(o)]} />}
               highlight={o.guaranteed}
               actions={<>
-                <span className="mono" style={{ marginRight: 'auto' }}>{money(o.fee_millions)}</span>
-                <Quarters used={o.quarters_required} size={9} />
+                <span className="mono" style={{ marginRight: 'auto' }}>{paysLine(o.fee_millions)}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <Quarters used={o.quarters_required} total={QUARTERS_PER_YEAR} size={9} />
+                  <span className="mono dim">{takesQuarters(o.quarters_required)}</span>
+                </span>
                 <Button variant="primary" onClick={() => take(o)} disabled={busy}>Take it</Button>
               </>}
             >
@@ -164,8 +171,6 @@ function Shoot({ ctx, next, fail }: StepProps<ActingCtx>) {
   const { busy, run } = useAction();
   const [beat, setBeat] = useState(0);
   const [read, setRead] = useState<string | null>(null);
-  const [byDial, setByDial] = useState(false);
-  const [dials, setDials] = useState<Record<string, string>>({});
   if (!episodes) return <Screen eyebrow={`${ctx.title} · the shoot`} title="Call sheet’s out"><Busy /></Screen>;
 
   const scenes = ctx.options.scenes;
@@ -177,37 +182,25 @@ function Shoot({ ctx, next, fail }: StepProps<ActingCtx>) {
   const dialLabel = Object.fromEntries(ctx.options.dials);
 
   const commit = () => run(async () => {
-    const choices = Object.fromEntries(ctx.options.dials.map(([d]) => [d, byDial ? dials[d] ?? DEFAULT_POSITION : d === carrying ? read! : DEFAULT_POSITION]));
+    const choices = Object.fromEntries(ctx.options.dials.map(([d]) => [d, d === carrying ? read! : DEFAULT_POSITION]));
     await g.playScene(choices);
     if (beat + 1 >= total) return next();
-    setBeat(beat + 1); setRead(null); setDials({});
+    setBeat(beat + 1); setRead(null);
   }, fail);
 
   return (
     <Screen
       eyebrow={`${ctx.title} · the shoot${episode ? ` · ${episode}` : ''}`}
       title={`Scene ${(beat % scenes.length) + 1} of ${scenes.length}: ${scene}`}
-      lede={byDial ? 'Every dial, your call.' : `${dialLabel[carrying]} carries this one. How do you play it?`}
-      footer={<>
-        <Toggle checked={byDial} onChange={setByDial}>Work it dial by dial</Toggle>
-        <Button variant="primary" disabled={busy || (!byDial && !read)} onClick={commit}>
+      lede={`${dialLabel[carrying]} carries this one. How do you play it?`}
+      footer={
+        <Button variant="primary" disabled={busy || !read} onClick={commit} style={{ marginLeft: 'auto' }}>
           {beat + 1 >= total ? 'That’s a wrap' : 'Next scene →'}
         </Button>
-      </>}
+      }
     >
       <div className="row" style={{ marginBottom: 20 }}><Quarters used={beat} total={total} size={8} /></div>
-      {byDial ? (
-        <div className="stack" style={{ ['--stack' as string]: '18px' }}>
-          {ctx.options.dials.map(([d, label]) => (
-            <div key={d} className="spread">
-              <span className="eyebrow">{label}{d === carrying ? ' · carries the scene' : ''}</span>
-              <Segmented label={label} items={positions} value={dials[d] ?? DEFAULT_POSITION} onChange={(v) => setDials({ ...dials, [d]: v })} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <ChoiceGroup label="Your read" columns="auto" value={read} onChange={setRead} items={positions} />
-      )}
+      <ChoiceGroup label="Your read" columns="auto" value={read} onChange={setRead} items={positions} />
     </Screen>
   );
 }
@@ -230,17 +223,13 @@ function Rating({ ctx, next, fail }: StepProps<ActingCtx>) {
 function Release({ ctx, next, fail }: StepProps<ActingCtx>) {
   const { busy, run } = useAction();
   const [ask, setAsk] = useState<string>('wide');
-  const [keep, setKeep] = useState(false);
-  const go = () => run(async () => next({ release: await ctx.game.api.chooseRelease(ask, keep ? 'self' : 'best') }), fail);
+  const go = () => run(async () => next({ release: await ctx.game.api.chooseRelease(ask, 'best') }), fail);
   return (
     <Screen
       eyebrow={`${ctx.title} · post & release`}
       title="Your ask to the studio"
       lede="It’s a request. The studio usually decides."
-      footer={<>
-        <Toggle checked={keep} onChange={setKeep}>If it goes to auction, keep it and release it ourselves</Toggle>
-        <Button variant="primary" onClick={go} disabled={busy}>{busy ? 'Opening…' : 'Release it'}</Button>
-      </>}
+      footer={<Button variant="primary" onClick={go} disabled={busy} style={{ marginLeft: 'auto' }}>{busy ? 'Opening…' : 'Release it'}</Button>}
     >
       <ChoiceGroup label="Release" columns="auto" value={ask} onChange={setAsk}
         items={toItems(ctx.options.release, 'release', ['shelved'])} />

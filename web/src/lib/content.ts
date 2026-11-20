@@ -45,6 +45,12 @@ export const DEFAULT_POSITION = 'with';
 /** Directing: the four standing orders the review proposes up front; the rest sit behind "more". */
 export const PRIMARY_DEV_ACTIONS = ['take_to_market', 'rewrite', 'attach_star', 'drawer'];
 
+/** session.py QUARTERS_PER_YEAR: an actor's year is four quarters. */
+export const QUARTERS_PER_YEAR = 4;
+
+/** simulation/bands.py RELATIONSHIP_BANDS["stranger"]. Must match the engine byte for byte (ASCII apostrophe). */
+export const RELATIONSHIP_STRANGER = "someone you haven't really met";
+
 /** simulation/bands.py STANDING_BANDS, low to high. */
 export const STANDING_ORDER = ['unknown', 'working', 'in-demand', 'sought-after', 'a star'];
 /** Each band as something a person would say (ux/05 step 2). */
