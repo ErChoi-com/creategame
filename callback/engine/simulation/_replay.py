@@ -64,6 +64,8 @@ STAR_STANDING = {"heat": 90.0, "prestige": 90.0, "affection": 90.0, "notoriety":
 FUZZ_FRANCHISE_SEEDS = (922, 924)
 SEEDED_FRANCHISE_ID = "fr_seeded"
 FUZZ_MAX_YEARS = 40
+# ux/06-playtest-critique.md §E6 — every full fuzz career must reach all four (see FuzzDriver).
+KEPT_BUGS = frozenset({"second_film", "quarter_refund", "board_reset", "decline_unoffered"})
 SHORT_HASH = 8  # hex digits per recorded hash: enough to spot a divergence, small on disk
 
 # The S0 shape of the state. _check_shape() fails loudly if either drifts, so nothing is dropped
@@ -251,7 +253,8 @@ class FuzzDriver:
     decides only from public return values, so S1–S3 can move private state without changing
     the policy's choices. Every call goes through GameRegistry.call(), the web/MCP path."""
 
-    def __init__(self, seed: int, max_years: int = FUZZ_MAX_YEARS, dump_at: int | None = None):
+    def __init__(self, seed: int, max_years: int = FUZZ_MAX_YEARS, dump_at: int | None = None,
+                 skip_reload: bool = False):
         self.seed = seed
         self.max_years = max_years
         self.p = random.Random(seed * 7919 + 17)
@@ -260,6 +263,7 @@ class FuzzDriver:
         self.coverage: dict[str, list[int]] = {}
         self.dump_at = dump_at
         self.dumped: dict | None = None
+        self.skip_reload = skip_reload
         self.digests = FrozenDigests()
         backgrounds = [k for k, _, _ in Session.background_options()]
         ambitions = [k for k, _ in Session.ambition_options()]
@@ -285,8 +289,9 @@ class FuzzDriver:
         # S1 keeps them on purpose: a second film in one year, accept() refunding quarters already
         # spent, a second offer_board() wiping the board, decline_board() on never-offered listings.
         self.bugs_reached: set[str] = set()
-        years = self.p.sample(range(1, 9), 5)
-        self.bug_second_film, self.bug_quarter_refund, self.bug_board_reset, self.bug_decline, self.reload_year = years
+        years = self.p.sample(range(1, 9), 6)
+        (self.bug_second_film, self.bug_quarter_refund, self.bug_board_reset, self.bug_decline,
+         self.reload_year, self.invalid_year) = years
 
     @property
     def session(self) -> Session:
@@ -321,8 +326,12 @@ class FuzzDriver:
         return result
 
     def reload(self) -> None:
-        """No save/load exists yet. Continuing on a deep copy proves all of Session's state is in
-        its own attributes (nothing in module globals); it does not prove a save/load round trip."""
+        """No save/load exists yet. Continuing on a deep copy shows the rest of the career does not
+        depend on object identity inside Session (aliasing between its attributes and FullState):
+        test_replay checks a run with the reload skipped gives the same log. It cannot see module
+        globals (a deep copy shares them) and it is not a save/load round trip."""
+        if self.skip_reload:
+            return
         self.registry._games[self.gid]["session"] = copy.deepcopy(self.session)
         self._record("__reload__", True, None)
 
@@ -344,8 +353,25 @@ class FuzzDriver:
         self.call("obituary_summary")
         return self.log
 
+    def invalid_calls(self, board: list[dict]) -> None:
+        """Error paths, so S2's Action wrappers keep the order of validation and mutation. Each
+        call raises; the state it leaves behind is hashed like any other."""
+        self.call("accept", index=len(board) + 5)
+        unavailable = [o["index"] for o in board if not o["available"]]
+        if unavailable:
+            self.call("accept", index=self.p.choice(unavailable))
+        self.call("advance_directing", project_index=99, action="pitch")
+        self.call("multi_picture_deal_terms", film_count=0)
+
     def play_year(self, year: int) -> None:
-        self.pull_menu(force_quarters=year == self.bug_quarter_refund)
+        if year == 0:
+            # No role exists yet in a fresh career: both verbs fail on the missing role.
+            self.call("request_holdout")
+            self.call("choose_release", strategy="wide", bid_policy="best")
+        # A bug carries over to later years until a year has the offers it needs.
+        refund = year >= self.bug_quarter_refund and "quarter_refund" not in self.bugs_reached
+        second = year >= self.bug_second_film and "second_film" not in self.bugs_reached
+        self.pull_menu(force_quarters=refund)
         reload_at = self.p.randrange(3) if year == self.reload_year else None
         if reload_at == 0:
             self.reload()
@@ -354,11 +380,13 @@ class FuzzDriver:
             board = self.call("offer_board") or []  # wipes the board just built (kept bug)
             self.bugs_reached.add("board_reset")
         # A bug year needs enough real offers to reach its bug; other years look a little.
-        need = 2 if year == self.bug_second_film else 1 if year == self.bug_quarter_refund else 0
+        need = 2 if second else 1 if refund else 0
         for _ in range(8 if need else 3):
             if sum(o["available"] for o in board) >= max(need, 1) or not (need or self.chance(0.6)):
                 break
             board = board + (self.call("generate_more_listings", count=self.p.choice([5, 10])) or [])
+        if year == self.invalid_year:
+            self.invalid_calls(board)
         directed = [o["director"]["id"] for o in board if o["director"]["id"]]
         if directed and self.chance(0.3):
             self.call("director_info", npc_id=self.p.choice(directed))
@@ -371,9 +399,9 @@ class FuzzDriver:
                 self.bugs_reached.add("decline_unoffered")
         else:
             first = self.p.choice(available)
-            before = self.call("actor_quarters_remaining_this_year") if year == self.bug_quarter_refund else None
+            before = self.call("actor_quarters_remaining_this_year") if refund else None
             self.acting(first)
-            if year == self.bug_quarter_refund:
+            if refund:
                 # accept() sets the year's spent quarters to the role's own count instead of
                 # adding it (kept bug), refunding the check-ins made before it.
                 after = self.call("actor_quarters_remaining_this_year")
@@ -381,7 +409,7 @@ class FuzzDriver:
                 if after is not None and before is not None and after > max(0, before - cost):
                     self.bugs_reached.add("quarter_refund")
                 self.call("interact", npc_id=self._any_npc(), action="check_in")
-            if year >= self.bug_second_film and "second_film" not in self.bugs_reached and len(available) > 1:
+            if second and len(available) > 1:
                 self.acting(self.p.choice([i for i in available if i != first]))  # kept bug
                 self.bugs_reached.add("second_film")
         if reload_at == 2:
@@ -564,9 +592,10 @@ def record_fuzz(seed: int) -> tuple[list[str], dict]:
     return header + log, driver.coverage
 
 
-def compare_fuzz(seed: int, expected_lines: list[str]) -> str | None:
+def compare_fuzz(seed: int, expected_lines: list[str], max_years: int = FUZZ_MAX_YEARS) -> str | None:
     """None if the seed replays identically; otherwise the first diverging call."""
-    log = FuzzDriver(seed).play()
+    driver = FuzzDriver(seed, max_years=max_years)
+    log = driver.play()
     want = [line for line in expected_lines if line and not line.startswith("#")]
     for got, exp in zip(log, want):
         if got != exp:
@@ -576,6 +605,8 @@ def compare_fuzz(seed: int, expected_lines: list[str]) -> str | None:
                     f"Diff with: python -m callback.engine.simulation._replay dump {seed} {e[0]}")
     if len(log) != len(want):
         return f"seed {seed}: {len(log)} calls made, fixture has {len(want)}"
+    if max_years == FUZZ_MAX_YEARS and driver.bugs_reached != KEPT_BUGS:
+        return f"seed {seed}: replays identically but no longer reaches kept bugs {sorted(KEPT_BUGS - driver.bugs_reached)}"
     return None
 
 

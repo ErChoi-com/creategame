@@ -6,8 +6,21 @@ from __future__ import annotations
 import random
 import unittest
 from dataclasses import dataclass
+from unittest import mock
 
 from callback.engine.simulation import _replay
+from callback.engine.simulation.session import Session
+
+
+def _end_year_with_an_extra_draw():
+    """A stand-in for a refactor that moved one random draw: the real end_year, then one more."""
+    real = Session.end_year
+
+    def drifted(self):
+        out = real(self)
+        self.rng.random()
+        return out
+    return mock.patch.object(Session, "end_year", drifted)
 
 
 class TestCanonicalSerialisation(unittest.TestCase):
@@ -76,8 +89,39 @@ class TestFuzzReplays(unittest.TestCase):
         # remaining after accept() exceed what was left minus the role's cost).
         driver = _replay.FuzzDriver(202, max_years=9)
         log = driver.play()
-        self.assertEqual(driver.bugs_reached, {"board_reset", "decline_unoffered", "quarter_refund", "second_film"})
+        self.assertEqual(driver.bugs_reached, _replay.KEPT_BUGS)  # full careers: checked in compare_fuzz
         self.assertIn("__reload__", [line.split()[1] for line in log])
+
+    def test_reload_changes_nothing(self):
+        # The mid-year deep-copy reload must be invisible: the same career with the reload skipped
+        # (its policy draw kept, so both runs stay aligned) makes exactly the same calls and states.
+        seed = _replay.FUZZ_SEEDS[1]
+        recorded = _replay.fuzz_fixture_path(seed).read_text(encoding="utf-8").splitlines()
+        skipped = _replay.FuzzDriver(seed, skip_reload=True).play()
+
+        def strip(lines):
+            rows = [line.split()[1:] for line in lines if line and not line.startswith("#")]
+            return [row for row in rows if row[0] != "__reload__"]
+        self.assertEqual(strip(skipped), strip(recorded))
+
+
+class TestHarnessCatchesDrift(unittest.TestCase):
+    """The harness's own failure path: one extra random draw must be caught and located."""
+
+    def test_fuzz_names_the_first_diverging_call(self):
+        lines = _replay.FuzzDriver(202, max_years=3).play()
+        first_end_year = next(line for line in lines if line.split()[1] == "end_year").split()[0]
+        with _end_year_with_an_extra_draw():
+            message = _replay.compare_fuzz(202, lines, max_years=3)
+        self.assertIsNotNone(message)
+        self.assertIn(f"call {first_end_year} (end_year) — state differs", message)
+
+    def test_cli_names_the_diverging_year(self):
+        expected = _replay.run_cli(3)
+        with _end_year_with_an_extra_draw():
+            message = _replay.compare_cli(3, expected)
+        self.assertIsNotNone(message)
+        self.assertRegex(message, r"^seed 3: (year \d+ digest differs|transcript sha differs)")
 
 
 if __name__ == "__main__":
