@@ -5,7 +5,7 @@ import { Busy, EmptyState, ErrorNote, KeyValueList, Ledger } from '../components
 import { Button, Tabs } from '../components/Inputs';
 import { AGENT_PHRASE, INTERACT_ACTIONS } from '../lib/content';
 import { humanize, npcName } from '../lib/names';
-import { genreLabel, pretty } from '../lib/copy';
+import { agentLine, genreLabel, pretty, withQuarterCost } from '../lib/copy';
 import type { Game } from '../lib/game';
 
 type PanelProps = { game: Game; status: Status; refresh: () => Promise<void> };
@@ -33,34 +33,41 @@ function CareerPanel({ status, game }: PanelProps) {
   );
 }
 
-function RolodexPanel({ game, status }: PanelProps) {
+function RolodexPanel({ game, status, refresh }: PanelProps) {
   const { data, error, reload } = usePanel(useCallback(() => game.api.rolodex(), [game]), status.age);
-  const [note, setNote] = useState<string | null>(null);
+  // Each interaction's result sits in that person's row, keyed by NPC id; cleared each new year.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  useEffect(() => { setNotes({}); }, [status.age]);
   if (!data) return error ? <ErrorNote error={error} /> : <Busy />;
+  const act = async (id: string, action: string) => {
+    const r = await game.api.interact(id, action);
+    setNotes((m) => ({ ...m, [id]: r }));
+    void reload();
+    await refresh(); // interact spends a quarter: the hub calendar should show it
+  };
   return (
-    <>
-      {note && <p className="accent" style={{ padding: '12px 0' }}>{humanize(note)}</p>}
-      <Ledger
-        empty="Nobody yet. Work, and people find you."
-        items={data.map((n) => (
-          <div className="spread">
-            <span><span className="title" style={{ fontSize: 18 }}>{npcName(n.id)}</span> <span className="faint mono">{pretty(n.type)}</span>
-              <span className="dim" style={{ display: 'block', fontSize: 13 }}>{n.relationship}</span></span>
-            <span className="row" style={{ gap: 4 }}>
-              {INTERACT_ACTIONS.map(([a, label]) => (
-                <Button key={a} variant="ghost" onClick={async () => { setNote(await game.api.interact(n.id, a)); void reload(); }}>{label}</Button>
-              ))}
-            </span>
-          </div>
-        ))}
-      />
-    </>
+    <Ledger
+      empty="Nobody yet. Work, and people find you."
+      items={data.map((n) => (
+        <div className="spread">
+          <span><span className="title" style={{ fontSize: 18 }}>{npcName(n.id)}</span> <span className="faint mono">{pretty(n.type)}</span>
+            <span className="dim" style={{ display: 'block', fontSize: 13 }}>{n.relationship}</span>
+            {notes[n.id] && <span className="accent" style={{ display: 'block', fontSize: 13 }}>{humanize(notes[n.id])}</span>}</span>
+          <span className="row" style={{ gap: 4 }}>
+            {INTERACT_ACTIONS.map(([a, label]) => (
+              <Button key={a} variant="ghost" onClick={() => act(n.id, a)}>{withQuarterCost(label)}</Button>
+            ))}
+          </span>
+        </div>
+      ))}
+    />
   );
 }
 
 function LeveragePanel({ game, status, refresh }: PanelProps) {
   const l = status.leverage_status;
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { setNote(null); }, [status.age]);
   return (
     <>
       <KeyValueList rows={[
@@ -70,10 +77,10 @@ function LeveragePanel({ game, status, refresh }: PanelProps) {
       ]} />
       {l?.next_tier && (
         <div style={{ marginTop: 18 }}>
-          <Button onClick={async () => { setNote(await game.api.tryAdvanceAgent()); await refresh(); }}>Try for better representation</Button>
+          <Button onClick={async () => { setNote(await game.api.tryAdvanceAgent()); await refresh(); }}>{withQuarterCost('Try for better representation')}</Button>
         </div>
       )}
-      {note && <p className="accent" style={{ marginTop: 12 }}>{humanize(note)}</p>}
+      {note && <p className="accent" style={{ marginTop: 12 }}>{agentLine(note)}</p>}
     </>
   );
 }

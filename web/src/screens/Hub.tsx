@@ -7,9 +7,9 @@ import { Flow } from '../components/Flow';
 import { Button } from '../components/Inputs';
 import { actingSteps, type ActingCtx } from '../flows/acting';
 import { directingSteps, type DirectingCtx } from '../flows/directing';
-import { AGENT_PHRASE } from '../lib/content';
-import { standingPhrase } from '../lib/copy';
-import type { Game } from '../lib/game';
+import { AGENT_PHRASE, QUARTERS_PER_YEAR } from '../lib/content';
+import { identityEyebrow, quartersUsedLine, standingPhrase } from '../lib/copy';
+import { DEV_MODE, type Game } from '../lib/game';
 import { PullTabs } from './PullTabs';
 import { Reckoning } from './Reckoning';
 
@@ -31,7 +31,7 @@ export function Hub({ game, options, status, setStatus, refresh, onQuit }: {
   const [error, setError] = useState<string | null>(null);
   const [skipping, setSkipping] = useState(false);
 
-  const used = 4 - (status.actor_quarters_remaining_this_year ?? 4);
+  const used = QUARTERS_PER_YEAR - (status.actor_quarters_remaining_this_year ?? QUARTERS_PER_YEAR);
   const canDirect = !!status.directing_unlocked && !year.directed;
 
   // Exactly one card (ux/02): the most relevant thing right now.
@@ -66,8 +66,8 @@ export function Hub({ game, options, status, setStatus, refresh, onQuit }: {
       {/* identity strip */}
       <header className="spread rise" style={{ alignItems: 'flex-end', borderBottom: '1px solid var(--line)', paddingBottom: 28 }}>
         <div>
-          <p className="eyebrow">{game.intro}</p>
-          <h1 className="display" style={{ fontSize: 'clamp(56px, 11vw, 148px)', marginTop: 10 }}>{status.age}</h1>
+          <p className="eyebrow">{identityEyebrow(game.intro, game.ambition, status.age === game.startAge)}</p>
+          <h1 className="display" style={{ fontSize: 'clamp(56px, 11vw, 148px)', marginTop: 10 }}><em>Age</em> {status.age}</h1>
         </div>
         <div style={{ textAlign: 'right' }}>
           <p className="headline" style={{ fontSize: 'clamp(24px, 3.4vw, 40px)' }}><em style={{ fontWeight: 400 }}>{standingPhrase(status.standing_summary)}</em></p>
@@ -77,8 +77,8 @@ export function Hub({ game, options, status, setStatus, refresh, onQuit }: {
 
       {/* the calendar */}
       <section className="spread rise" style={{ padding: '22px 0', borderBottom: '1px solid var(--line)', animationDelay: '0.1s' }}>
-        <span className="row"><span className="eyebrow">This year</span><Quarters used={used} /></span>
-        <span className="mono faint">{used ? `${used} quarter${used > 1 ? 's' : ''} on set` : 'Open'}</span>
+        <span className="row"><span className="eyebrow">This year</span><Quarters used={used} total={QUARTERS_PER_YEAR} /></span>
+        <span className="mono faint">{quartersUsedLine(used)}</span>
       </section>
 
       {/* what's happening */}
@@ -97,11 +97,13 @@ export function Hub({ game, options, status, setStatus, refresh, onQuit }: {
       <PullTabs game={game} status={status} refresh={refresh} />
 
       <footer className="spread" style={{ marginTop: 64, paddingTop: 20, borderTop: '1px solid var(--line)' }}>
-        <span className="row">
-          <span className="mono faint">Skip ahead</span>
-          {[1, 5, 10].map((n) => <Button key={n} variant="ghost" disabled={skipping} onClick={() => skipAhead(n)}>{n} yr</Button>)}
-        </span>
-        <Button variant="ghost" onClick={onQuit}>New career</Button>
+        {DEV_MODE && (
+          <span className="row">
+            <span className="mono faint">Skip ahead</span>
+            {[1, 5, 10].map((n) => <Button key={n} variant="ghost" disabled={skipping} onClick={() => skipAhead(n)}>{n} yr</Button>)}
+          </span>
+        )}
+        <Button variant="ghost" onClick={onQuit} style={{ marginLeft: 'auto' }}>New career</Button>
       </footer>
 
       {push === 'acting' && (

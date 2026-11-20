@@ -30,10 +30,12 @@ export default function App() {
 
   // Resume a game still held by the server after a page reload.
   useEffect(() => {
-    let saved: { id: string; seed: number; intro: string; ambition: string } | null = null;
+    let saved: { id: string; seed: number; intro: string; ambition: string; startAge?: unknown } | null = null;
     try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'); } catch { /* storage unavailable */ }
     if (!saved) return;
-    const g = { ...saved, api: gameApi(saved.id) };
+    // Saves written before startAge existed (or with a non-numeric one) are treated as past their first year.
+    const startAge = typeof saved.startAge === 'number' ? saved.startAge : -1;
+    const g: Game = { ...saved, startAge, api: gameApi(saved.id) };
     g.api.status().then((s) => { setGame(g); setStatus(s); }).catch(() => {
       try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
     });
@@ -44,8 +46,8 @@ export default function App() {
   }, [game]);
 
   const begin = (ng: NewGame, ambition: string) => {
-    const g = { id: ng.game_id, seed: ng.seed, intro: ng.intro, ambition, api: gameApi(ng.game_id) };
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ id: g.id, seed: g.seed, intro: g.intro, ambition })); } catch { /* ignore */ }
+    const g: Game = { id: ng.game_id, seed: ng.seed, intro: ng.intro, ambition, startAge: ng.status.age, api: gameApi(ng.game_id) };
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ id: g.id, seed: g.seed, intro: g.intro, ambition, startAge: g.startAge })); } catch { /* ignore */ }
     setGame(g);
     setStatus(ng.status);
   };
