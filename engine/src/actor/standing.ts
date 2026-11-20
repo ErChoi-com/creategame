@@ -1,0 +1,113 @@
+/**
+ * design/part-04-the-actor.md §4.3 — Standing: Heat, Prestige, Affection, Notoriety, and the
+ * derived scalars (StarPower, Standing, Bankability, Quote). Ported from
+ * callback/engine/actor/standing.py; constants unchanged.
+ */
+import { clamp } from '../core/util.ts';
+
+export interface Standing {
+  readonly heat: number;
+  readonly prestige: number;
+  readonly affection: number;
+  readonly notoriety: number;
+}
+
+export const PRESTIGE_DECAY = 0.992;
+export const AFFECTION_DECAY = PRESTIGE_DECAY;
+export const NOTORIETY_DECAY = 0.84;
+/** Heat keeps this share each year, by the best billing worked that year (§4.3 v9). */
+export const HEAT_KEEP = { idle: 0.8, bit: 0.865, supporting: 0.888, lead: 0.925 } as const;
+
+const HEAT_BASE = 8.6;
+const HEAT_ROI_COEF = 9.0;
+const HEAT_ROI_CENTRE = 0.9;
+const HEAT_AUD_COEF = 0.2;
+const HEAT_AUD_CENTRE = 52;
+const PRESTIGE_CRITIC_COEF = 0.15;
+const PRESTIGE_CRITIC_CENTRE = 57;
+const PRESTIGE_NOTICES_COEF = 0.35;
+const PRESTIGE_NOTICES_CENTRE = 54;
+const AFFECTION_AUD_COEF = 0.14;
+const AFFECTION_AUD_CENTRE = 55;
+
+export const BILLING_WEIGHT = { lead: 1.0, supporting: 0.55, bit: 0.2, extra: 0 } as const;
+export type Billing = keyof typeof BILLING_WEIGHT;
+
+/** Gatekeeper weightings (§4.3 table): who is casting decides which meters matter. */
+export const GATEKEEPERS = {
+  tentpole: { heat: 0.55, prestige: 0.05, affection: 0.3, notoriety: -0.4 },
+  auteur: { heat: 0.1, prestige: 0.65, affection: 0.05, notoriety: 0.05 },
+  indie: { heat: 0.15, prestige: 0.4, affection: 0.1, notoriety: 0.0 },
+  streamer: { heat: 0.35, prestige: 0.15, affection: 0.3, notoriety: 0.15 },
+  network: { heat: 0.3, prestige: 0.1, affection: 0.45, notoriety: -0.55 },
+  franchise: { heat: 0.45, prestige: 0.1, affection: 0.35, notoriety: -0.3 },
+} as const;
+export type Gatekeeper = keyof typeof GATEKEEPERS;
+
+/** A new face is news: up to 2.4× across the first 9 credits, tapering linearly to 1×. */
+export function discovery(credits: number): number {
+  return credits >= 9 ? 1 : 2.4 - (1.4 * credits) / 9;
+}
+
+/** A hit on a $4M film and on a $140M film are not the same career event. */
+export function reach(budget: number): number {
+  return clamp(0.46 + 0.5 * Math.log10(Math.max(budget, 0.01)), 0.3, 1.7);
+}
+
+export function deltaHeat(bw: number, credits: number, budget: number, roi: number, audience: number): number {
+  const r = HEAT_BASE + HEAT_ROI_COEF * clamp(roi - HEAT_ROI_CENTRE, -0.6, 2.2) + HEAT_AUD_COEF * (audience - HEAT_AUD_CENTRE);
+  return bw * discovery(credits) * reach(budget) * r;
+}
+
+export function deltaPrestige(bw: number, credits: number, critic: number, notices: number): number {
+  return bw * discovery(credits) * (PRESTIGE_CRITIC_COEF * (critic - PRESTIGE_CRITIC_CENTRE) + PRESTIGE_NOTICES_COEF * (notices - PRESTIGE_NOTICES_CENTRE));
+}
+
+export function deltaAffection(bw: number, credits: number, budget: number, audience: number): number {
+  return bw * discovery(credits) * reach(budget) * AFFECTION_AUD_COEF * (audience - AFFECTION_AUD_CENTRE);
+}
+
+export function starPower(s: Standing): number {
+  return 0.45 * s.heat + 0.3 * s.affection + 0.25 * s.prestige;
+}
+
+/** StarPower net of scandal: the one scalar every gate reads. */
+export function standingScore(s: Standing): number {
+  return clamp(starPower(s) - 0.2 * Math.max(0, s.notoriety - 55), 0, 100);
+}
+
+export function bankability(s: Standing, recentRoiNormalized: number): number {
+  return 0.6 * s.heat + 0.25 * recentRoiNormalized + 0.15 * s.affection - 0.2 * Math.max(0, s.notoriety - 55);
+}
+
+/** Asking price in $M: deliberately exponential, so the climb feels like a climb. */
+export function quote(s: Standing, recentRoiNormalized: number, eraMultiplier = 1): number {
+  return 0.05 * Math.exp(0.07 * bankability(s, recentRoiNormalized)) * eraMultiplier;
+}
+
+export function gatekeeperScore(s: Standing, g: Gatekeeper): number {
+  const w = GATEKEEPERS[g];
+  return w.heat * s.heat + w.prestige * s.prestige + w.affection * s.affection + w.notoriety * s.notoriety;
+}
+
+/** Standing bands, in words (callback/engine/simulation/bands.py's STANDING_BANDS). */
+export const STANDING_BANDS = [
+  [0, 'unknown'], [20, 'working'], [40, 'in demand'], [60, 'sought after'], [80, 'a star'],
+] as const;
+
+export function band(value: number, bands: readonly (readonly [number, string])[]): string {
+  let label = bands[0]?.[1] ?? '';
+  for (const [lo, text] of bands) if (value >= lo) label = text;
+  return label;
+}
+
+export function standingBand(score: number): string {
+  return band(score, STANDING_BANDS);
+}
+
+/** 0 = unknown … 4 = a star. */
+export function standingRank(score: number): number {
+  let r = 0;
+  STANDING_BANDS.forEach(([lo], i) => { if (score >= lo) r = i; });
+  return r;
+}

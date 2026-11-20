@@ -1,0 +1,82 @@
+/**
+ * design/part-04-the-actor.md §4.4 — casting: Fit, Utility and the offer odds, and §4.8's
+ * quarters per project. Ported from callback/engine/actor/offers.py where the idea is kept
+ * (age mismatch, typecasting penalty, Utility's weights, the logistic offer probability); the
+ * hard gates (Voice, Physicality, Look) are cut (DESIGN.md).
+ */
+import { clamp, positivePart, sigmoid } from '../core/util.ts';
+import { gatekeeperScore, GATEKEEPERS, type Gatekeeper, type Standing } from './standing.ts';
+
+/** Playing far from your age costs; playing younger costs 1.6× more (§4.4). */
+export function ageMismatchPenalty(charAge: number, age: number): number {
+  const d = Math.abs(charAge - age);
+  if (d <= 4) return 0;
+  let p = 2.2 * Math.pow(d - 4, 1.35);
+  if (charAge < age) p *= 1.6;
+  return Math.min(p, 70);
+}
+
+/** How much of a stretch a role is against your Persona: 0.45 × the affinity gap, per vector. */
+export function typecastingPenalty(genreAffinity: number, typeAffinity: number, strictness: number): number {
+  return 0.45 * (100 - genreAffinity) * strictness + 0.45 * (100 - typeAffinity) * strictness;
+}
+
+/** A sharply defined actor reads as a sure thing to studios and as stale to auteurs. */
+export function gatekeeperLegibilityMultiplier(g: Gatekeeper, legibility: number): number {
+  const w = GATEKEEPERS[g];
+  const base = 1 + 0.9 * (w.prestige - w.heat);
+  return 1 + (base - 1) * clamp(legibility, 0, 100) / 100;
+}
+
+export function fitScore(charAge: number, age: number, genreAffinity: number, typeAffinity: number, strictness: number, g: Gatekeeper, legibility: number): number {
+  return clamp(100 - ageMismatchPenalty(charAge, age) - typecastingPenalty(genreAffinity, typeAffinity, strictness) * gatekeeperLegibilityMultiplier(g, legibility), 0, 100);
+}
+
+export const BREAKING_TYPE_THRESHOLD = 40;
+
+export interface UtilityInputs {
+  readonly standing: Standing;
+  readonly gatekeeper: Gatekeeper;
+  readonly fit: number;
+  readonly craft: number;
+  readonly gift: number;
+  /** Σ 0.30·affinity − 0.55·grudge over people attached to the production. */
+  readonly relationship: number;
+  readonly quote: number;
+  readonly feeCeiling: number;
+}
+
+/** §4.4 Utility: how much a production wants you. */
+export function utility(u: UtilityInputs): number {
+  const overage = Math.min(u.quote / Math.max(u.feeCeiling, 1e-6) - 1, 1);
+  return 0.4 * gatekeeperScore(u.standing, u.gatekeeper) + 0.35 * u.fit + 0.15 * (0.6 * u.craft + 0.4 * u.gift) + u.relationship - 12 * positivePart(overage);
+}
+
+export function offerProbability(utilityValue: number, difficulty: number): number {
+  return sigmoid(0.11 * (utilityValue - difficulty));
+}
+
+/** §4.4: Utility − difficulty > 14 is a straight offer, no audition. */
+export const DIRECT_OFFER_MARGIN = 14;
+
+/** §4.8: an indie shoot is one quarter, a studio feature two, a tentpole three. */
+export function quartersFor(budget: number, isSeries: boolean): number {
+  if (isSeries) return 2;
+  return Math.round(clamp(0.426 + 1.441 * Math.log10(Math.max(budget, 0.01) + 1), 1, 3));
+}
+
+/** The fee band by billing, as a share of the film's budget (offers.BILLING_FEE_SHARE). */
+export const FEE_SHARE = { lead: [0.01, 0.3], supporting: [0.003, 0.09], bit: [0.0006, 0.02] } as const;
+
+export function fee(billing: keyof typeof FEE_SHARE, budget: number, leverage: number, z: number): number {
+  const [lo, hi] = FEE_SHARE[billing];
+  return budget * (lo + (hi - lo) * clamp(leverage + 0.18 * z, 0, 1));
+}
+
+/** §4.9's role volume by age, as a 0–1 multiplier per lane (actor/aging.py's table). */
+export function roleVolume(age: number, lane: 'young' | 'character' | 'lead'): number {
+  const bands: readonly (readonly [number, number, number, number])[] = [[27, 5, 0, 3], [38, 4, 2, 5], [48, 2, 4, 4], [60, 0, 5, 3], [999, 0, 4, 2]];
+  const idx = lane === 'young' ? 1 : lane === 'character' ? 2 : 3;
+  for (const b of bands) if (age <= b[0]) return (b[idx] as number) / 5;
+  return 0;
+}
