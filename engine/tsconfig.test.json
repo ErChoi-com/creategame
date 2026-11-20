@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "DOM"
+    ]
+  },
+  "include": [
+    "src",
+    "test",
+    "scripts",
+    "node-shim.d.ts",
+    "vitest.config.ts"
+  ]
+}

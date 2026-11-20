@@ -1,0 +1,19 @@
+{
+  "name": "callback-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Callback's game engine: a dependency-free TypeScript simulation of a Hollywood life and the industry around it.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "bench": "vite-node scripts/bench.ts",
+    "accept": "vite-node scripts/acceptance.ts",
+    "play": "vite-node scripts/play.ts",
+    "vectors": "python tools/dump_vectors.py"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3",
+    "vitest": "2.1.8"
+  }
+}

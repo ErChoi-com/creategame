@@ -1,0 +1,1252 @@
+[
+ {
+  "inputs": [
+   63.52856000343374,
+   23.934355103234683,
+   13.193772987807527,
+   42.42620544596538,
+   -8.142713864316708,
+   0.9194929171318527
+  ],
+  "z": -0.1178267398264344,
+  "buzz": 31.542091540466917,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 1,
+   "age": 49,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 5
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   94.62372385055366,
+   33.06531812624611,
+   38.461931742403465,
+   96.01431043458211,
+   12.549181795899308,
+   2.2992300309168296
+  ],
+  "z": -0.7093913263046063,
+  "buzz": 50.791836676463966,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 4,
+   "age": 33,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 3
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   0.5187207693920337,
+   46.327623800827,
+   86.65515290557923,
+   74.7383090053078,
+   2.2018092924772876,
+   12.623008863074487
+  ],
+  "z": -1.065440210663832,
+  "buzz": 22.43572822875741,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 1,
+   "age": 50,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 5
+  },
+  "narrative": -7.0
+ },
+ {
+  "inputs": [
+   26.771476901325165,
+   40.68022075815747,
+   97.0713676567627,
+   54.340060731539616,
+   18.764808799594533,
+   6.564662007122941
+  ],
+  "z": -0.34554308084354485,
+  "buzz": 36.77220441089343,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 30,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 1
+  },
+  "narrative": 0.0
+ },
+ {
+  "inputs": [
+   87.45311631532053,
+   30.356300897789033,
+   61.64589827509774,
+   1.3932952227905804,
+   11.96905910881392,
+   16.79981176874546
+  ],
+  "z": -0.12714741524586048,
+  "buzz": 46.335501262558545,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 84,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 5
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   79.67808119055705,
+   99.59174198907657,
+   30.13717857723216,
+   57.35311089612102,
+   -3.086460807797385,
+   15.120291715432796
+  ],
+  "z": 0.3368566974111959,
+  "buzz": 62.345567678416046,
+  "ctx": {
+   "prior_nominations": 4,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 6,
+   "age": 64,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 4
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   13.958458803690576,
+   90.069781027546,
+   13.868953448980337,
+   51.23721561085547,
+   -7.99497141265549,
+   1.4297494338678949
+  ],
+  "z": 0.007083847981016082,
+  "buzz": 30.257183988874285,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 63,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 3
+  },
+  "narrative": -10.0
+ },
+ {
+  "inputs": [
+   87.94630735572113,
+   0.8770453509167719,
+   91.87796641501716,
+   30.418339652669225,
+   16.505149102176475,
+   1.9827337693623819
+  ],
+  "z": -1.5418369864475285,
+  "buzz": 34.56252503667737,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 49,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   28.23095220512567,
+   34.44171583618791,
+   37.475798238580694,
+   16.780067439321567,
+   3.4205644273150977,
+   1.3834897326687916
+  ],
+  "z": 1.5775575125771104,
+  "buzz": 38.42550979229258,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 26,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   46.3471425395854,
+   56.03098643559294,
+   43.60233538775543,
+   20.70096168522587,
+   -5.901517869428405,
+   17.374819511940824
+  ],
+  "z": -1.791816578815024,
+  "buzz": 20.573649062006517,
+  "ctx": {
+   "prior_nominations": 1,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 0,
+   "age": 73,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 4
+  },
+  "narrative": 10.0
+ },
+ {
+  "inputs": [
+   48.34505271305042,
+   38.791997444566704,
+   37.41086055879863,
+   23.9886569039238,
+   6.3898245824054065,
+   15.114873817885922
+  ],
+  "z": -0.017370710310272423,
+  "buzz": 34.30601016528983,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 3,
+   "age": 68,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 3
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   35.257249193965166,
+   39.196306717071586,
+   48.4843409657144,
+   57.01041675342293,
+   -2.0995070285087287,
+   17.476791295394094
+  ],
+  "z": 1.80076683599213,
+  "buzz": 51.200413765590945,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 51,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 4
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   89.78034992979471,
+   7.708538905978324,
+   44.89421831669301,
+   91.14159034747289,
+   -1.1695574703710214,
+   17.7620181827415
+  ],
+  "z": 1.1152183049182092,
+  "buzz": 60.98541897886057,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 26,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 4
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   66.09096355594883,
+   2.694547179143658,
+   70.88353723797829,
+   96.84153185386435,
+   -9.056828101168925,
+   4.681198964232992
+  ],
+  "z": 1.4230815468253826,
+  "buzz": 56.924687088366866,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 25,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 2
+  },
+  "narrative": 8.0
+ },
+ {
+  "inputs": [
+   41.21431483303273,
+   19.810851305784883,
+   99.01858129698002,
+   63.1702246473159,
+   -6.7834342051736405,
+   12.810499111724695
+  ],
+  "z": 0.8308227573617164,
+  "buzz": 47.49817695055377,
+  "ctx": {
+   "prior_nominations": 4,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 61,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 2
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   82.84002363942284,
+   30.64997200900359,
+   31.114249906669976,
+   90.95866482931186,
+   18.635627342219724,
+   11.760584830207538
+  ],
+  "z": -0.06403421509906122,
+  "buzz": 52.02995048700688,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 70,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 3
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   11.163614396955134,
+   16.746406584107966,
+   80.50160988448113,
+   16.49218120904319,
+   -7.79445523655445,
+   1.388495370161477
+  ],
+  "z": -1.1872787290817022,
+  "buzz": 9.068092792324267,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 0,
+   "age": 39,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 2
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   45.43363052905573,
+   75.3083608322807,
+   57.05954832815963,
+   63.72797313404218,
+   -3.9692904496675983,
+   1.179373941278446
+  ],
+  "z": -0.3040196737950456,
+  "buzz": 43.12963137336817,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 2,
+   "age": 80,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": 10.0
+ },
+ {
+  "inputs": [
+   34.0125074470179,
+   70.6357068323122,
+   96.16724669656888,
+   69.64844051359111,
+   -6.502129314563949,
+   15.605712566325174
+  ],
+  "z": 0.522920895632362,
+  "buzz": 53.12926768346649,
+  "ctx": {
+   "prior_nominations": 4,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 2,
+   "age": 83,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 5
+  },
+  "narrative": 10.0
+ },
+ {
+  "inputs": [
+   66.11318350605553,
+   11.282778312302732,
+   27.13254583761884,
+   69.74294863512569,
+   12.221741673712614,
+   12.54594972345098
+  ],
+  "z": -0.5834778750218288,
+  "buzz": 34.128216572521055,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 0,
+   "age": 81,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 2
+  },
+  "narrative": 10.0
+ },
+ {
+  "inputs": [
+   88.53028833490065,
+   48.2436228149821,
+   68.89836838200839,
+   63.13791872240447,
+   7.306423231793783,
+   5.865859152521532
+  ],
+  "z": 0.6208221733117665,
+  "buzz": 63.87597221526978,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 0,
+   "age": 29,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 2
+  },
+  "narrative": -10.0
+ },
+ {
+  "inputs": [
+   13.847070178695676,
+   32.737889311755076,
+   79.91506168129372,
+   2.4552369912372862,
+   14.440554982889374,
+   4.126244208161495
+  ],
+  "z": -0.6247140669484351,
+  "buzz": 18.97257211400631,
+  "ctx": {
+   "prior_nominations": 4,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 2,
+   "age": 76,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 2
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   61.582468605829554,
+   53.08770435213991,
+   30.662636673219957,
+   53.16226181316872,
+   11.762235830571623,
+   4.61157814912077
+  ],
+  "z": -0.4693188756628179,
+  "buzz": 39.64133226524496,
+  "ctx": {
+   "prior_nominations": 1,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 1,
+   "age": 49,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 1
+  },
+  "narrative": 0.0
+ },
+ {
+  "inputs": [
+   49.35675980183173,
+   57.5964220949019,
+   14.798107541779215,
+   74.87759999719947,
+   9.247758601136567,
+   4.261783482506937
+  ],
+  "z": -0.21900756066166097,
+  "buzz": 38.737515969525596,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 32,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 3
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   16.30645218277532,
+   80.24223988650765,
+   91.53716966092964,
+   10.368722749312386,
+   1.376695429376964,
+   17.514522324091793
+  ],
+  "z": 0.806692822629636,
+  "buzz": 44.80144938090638,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 1,
+   "age": 65,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 2
+  },
+  "narrative": 0.0
+ },
+ {
+  "inputs": [
+   89.82560615979075,
+   2.1770121595159897,
+   87.03424510385386,
+   64.9461730914371,
+   2.0300082004359616,
+   15.236567737896035
+  ],
+  "z": -1.52432510516677,
+  "buzz": 38.962175259076325,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 75,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 4
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   50.06922714016005,
+   53.958579527793496,
+   42.62539654855527,
+   48.38527434662423,
+   2.7724333497602274,
+   0.6643809118801753
+  ],
+  "z": -1.6414266931990493,
+  "buzz": 25.159882758978355,
+  "ctx": {
+   "prior_nominations": 3,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 42,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 3
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   20.966181391289318,
+   44.550425170429534,
+   84.96195303980537,
+   94.21181666986756,
+   19.135989642809008,
+   15.524239935299924
+  ],
+  "z": 0.375036360293055,
+  "buzz": 46.080028333529526,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 6,
+   "age": 23,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 1
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   4.094520379967859,
+   43.44976703324257,
+   35.51063643995834,
+   94.01604279032945,
+   -4.678466855263491,
+   13.704530274438246
+  ],
+  "z": 0.34284049278224615,
+  "buzz": 30.32367534922898,
+  "ctx": {
+   "prior_nominations": 3,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 0,
+   "age": 47,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 3
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   37.068471420047054,
+   7.798341053964119,
+   33.361652970058145,
+   37.84865879566712,
+   -9.107625012531436,
+   12.29160212094435
+  ],
+  "z": -0.5176247332992817,
+  "buzz": 19.035194076044775,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 3,
+   "age": 50,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 4
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   16.437239011272208,
+   13.864174940185858,
+   52.674376124463876,
+   83.19998799349325,
+   0.8334259258585153,
+   5.917548328963395
+  ],
+  "z": 1.2276060279270193,
+  "buzz": 37.44345914533922,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 64,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 1
+  },
+  "narrative": 0.0
+ },
+ {
+  "inputs": [
+   57.28271238149585,
+   20.488661300457846,
+   65.02965913687092,
+   33.23868666870353,
+   -3.7611216613678042,
+   10.568400029661452
+  ],
+  "z": 1.912146686112746,
+  "buzz": 54.55669716105059,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 6,
+   "age": 40,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 5
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   79.68533888878592,
+   93.90720755031931,
+   69.03164989225462,
+   48.767911276263,
+   -8.2834987852605,
+   9.134744737186564
+  ],
+  "z": 0.24920554179964888,
+  "buzz": 63.71901154170774,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 54,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 2
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   80.15648999678669,
+   67.22160006241873,
+   61.34271664456653,
+   35.21177169725799,
+   -7.87587512515114,
+   12.627394453043156
+  ],
+  "z": 2.3210277788937677,
+  "buzz": 74.8753214881346,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 2,
+   "transformation_flag": true,
+   "heat_years_below_25": 1,
+   "age": 81,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 4
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   63.00886824951162,
+   46.289182767694555,
+   68.29582182085315,
+   75.5642894668803,
+   -5.7521430880279745,
+   5.56590900394538
+  ],
+  "z": -0.032292495739207894,
+  "buzz": 49.00072567925681,
+  "ctx": {
+   "prior_nominations": 1,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 2,
+   "age": 25,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 2
+  },
+  "narrative": -10.0
+ },
+ {
+  "inputs": [
+   46.39863914157936,
+   78.8019482369065,
+   17.476921353590424,
+   53.3781735680774,
+   12.096501653361653,
+   0.6596536452501827
+  ],
+  "z": -0.19010777919825247,
+  "buzz": 39.95272229026714,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 2,
+   "age": 51,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 5
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   95.49885169110014,
+   74.99704451090047,
+   39.13512733126326,
+   12.274733456436437,
+   -9.734987597139265,
+   5.2563377413544625
+  ],
+  "z": -0.6397196425792089,
+  "buzz": 48.21556254951201,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 4,
+   "age": 49,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 1
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   81.71589038914966,
+   18.98536710335481,
+   86.43275933196463,
+   11.030466051930343,
+   4.189639171583263,
+   5.7004123138644704
+  ],
+  "z": -0.8675128340903251,
+  "buzz": 38.18610802742039,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 72,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 4
+  },
+  "narrative": 10.0
+ },
+ {
+  "inputs": [
+   36.76754223020203,
+   96.47219538258668,
+   43.47828721750025,
+   0.7488457925446945,
+   15.048693667947934,
+   4.512327543930027
+  ],
+  "z": -1.0418379848197343,
+  "buzz": 30.55178539815161,
+  "ctx": {
+   "prior_nominations": 5,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 45,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 0,
+   "credits_this_season": 5
+  },
+  "narrative": -7.0
+ },
+ {
+  "inputs": [
+   88.08550621060766,
+   87.72071256046365,
+   54.850227679796085,
+   20.55913748770489,
+   5.237993325704737,
+   9.414535810046148
+  ],
+  "z": 1.2550149709635912,
+  "buzz": 70.39973064964279,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 4,
+   "age": 53,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 5
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   8.745438342053935,
+   72.42543541568001,
+   17.682316313512914,
+   69.37258781587666,
+   15.392059664976433,
+   0.5307874497360261
+  ],
+  "z": 1.6152266271843638,
+  "buzz": 44.38809529736187,
+  "ctx": {
+   "prior_nominations": 3,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 37,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 4
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   61.697981963783796,
+   70.32987815334899,
+   86.11505794341207,
+   27.11940261265402,
+   17.781950090598997,
+   17.09917311751352
+  ],
+  "z": 0.6372993089097766,
+  "buzz": 59.57753202495171,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 84,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 5
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   63.97007195872448,
+   35.86204852368382,
+   88.45006685476665,
+   94.85757929323184,
+   19.850763041570087,
+   5.3122445466270225
+  ],
+  "z": 0.5655265644636884,
+  "buzz": 60.29419288455116,
+  "ctx": {
+   "prior_nominations": 3,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 2,
+   "age": 61,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 1
+  },
+  "narrative": -10.0
+ },
+ {
+  "inputs": [
+   85.84673940082249,
+   92.46793135020084,
+   8.607955879361807,
+   60.63057038948136,
+   13.505041922110014,
+   4.824623743971017
+  ],
+  "z": 1.098615682612971,
+  "buzz": 67.88276764629306,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 2,
+   "transformation_flag": false,
+   "heat_years_below_25": 4,
+   "age": 26,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 4
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   86.95535401323767,
+   65.17195710760365,
+   48.710003297550486,
+   81.55701524933978,
+   -2.980453596848199,
+   4.94751562168406
+  ],
+  "z": -1.406979428014328,
+  "buzz": 46.739345427954014,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 51,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   30.840807617542467,
+   48.00556864393515,
+   73.65543028464454,
+   26.229700825483736,
+   -9.737926000817914,
+   5.921949083939543
+  ],
+  "z": 1.2002716532289,
+  "buzz": 43.967159845032015,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 4,
+   "age": 71,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 1,
+   "credits_this_season": 4
+  },
+  "narrative": 11.0
+ },
+ {
+  "inputs": [
+   93.12951843949382,
+   22.353423916916537,
+   96.80109516515131,
+   35.66615871590232,
+   7.528715413560619,
+   16.20115741742875
+  ],
+  "z": -0.6863383035825888,
+  "buzz": 50.1627559726963,
+  "ctx": {
+   "prior_nominations": 0,
+   "prior_wins": 1,
+   "transformation_flag": true,
+   "heat_years_below_25": 5,
+   "age": 34,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 3,
+   "credits_this_season": 5
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   17.119230873720348,
+   94.47797507465884,
+   57.50125877662345,
+   67.05631048804774,
+   -6.828282733898599,
+   5.931926301222433
+  ],
+  "z": -0.17616186937724432,
+  "buzz": 39.13797453162688,
+  "ctx": {
+   "prior_nominations": 6,
+   "prior_wins": 0,
+   "transformation_flag": false,
+   "heat_years_below_25": 5,
+   "age": 27,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": 14.0
+ },
+ {
+  "inputs": [
+   55.250810918377766,
+   80.57759386274017,
+   6.759496593220038,
+   76.35941612707853,
+   16.57229371354908,
+   0.3015424442994439
+  ],
+  "z": 0.39864408380972344,
+  "buzz": 50.28543431316907,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 0,
+   "transformation_flag": true,
+   "heat_years_below_25": 6,
+   "age": 36,
+   "announced_retirement": false,
+   "is_first_nomination": false,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 2
+  },
+  "narrative": 12.0
+ },
+ {
+  "inputs": [
+   40.3542401886906,
+   14.116677909550546,
+   12.794349014678819,
+   45.90397131106223,
+   -9.654343634707853,
+   16.7987539176387
+  ],
+  "z": 0.649731080733899,
+  "buzz": 30.405483420345593,
+  "ctx": {
+   "prior_nominations": 2,
+   "prior_wins": 1,
+   "transformation_flag": false,
+   "heat_years_below_25": 3,
+   "age": 69,
+   "announced_retirement": false,
+   "is_first_nomination": true,
+   "posthumous": false,
+   "tentpoles_last_3_years": 2,
+   "credits_this_season": 1
+  },
+  "narrative": -10.0
+ }
+]
