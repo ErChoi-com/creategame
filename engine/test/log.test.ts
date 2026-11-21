@@ -47,7 +47,7 @@ function playYears(g: Game, years: number): void {
 }
 
 describe('the world event log (§12.2)', () => {
-  const g = Game.create({ seed: 21, background: 'conservatory', ambition: 'prize', size: 'small', warmupYears: 2 });
+  const g = Game.create({ seed: 21, background: 'drama_school', ambition: 'prize', size: 'small', warmupYears: 2 });
   playYears(g, 12);
   const events = g.events();
 
@@ -73,7 +73,7 @@ describe('the world event log (§12.2)', () => {
   });
 
   it('a save round-trips through JSON and plays on identically', () => {
-    const a = Game.create({ seed: 22, background: 'discovered', ambition: 'fortune', size: 'small', warmupYears: 2 });
+    const a = Game.create({ seed: 22, background: 'internet_famous', ambition: 'fortune', size: 'small', warmupYears: 2 });
     playYears(a, 4);
     const b = Game.load(JSON.parse(JSON.stringify(a.save())));
     expect(b.status()).toEqual(a.status());

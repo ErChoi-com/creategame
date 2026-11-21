@@ -9,7 +9,7 @@ import { AMBITIONS, type Ambition } from '../src/actor/ambition.ts';
 import { Game, type BackgroundKey } from '../src/game/index.ts';
 import { playCareer, type CareerStats } from './player.ts';
 
-const BACKGROUNDS: BackgroundKey[] = ['conservatory', 'discovered', 'regional_stage', 'family_money'];
+const BACKGROUNDS: BackgroundKey[] = ['drama_school', 'internet_famous', 'stage_veteran', 'industry_family'];
 
 function job(k: number): { seed: number; ambition: Ambition; background: BackgroundKey } {
   return { seed: 1000 + k, ambition: AMBITIONS[k % 6] as Ambition, background: BACKGROUNDS[Math.floor(k / 6) % 4] as BackgroundKey };

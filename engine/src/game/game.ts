@@ -31,13 +31,9 @@ import { KINDS } from '../actor/ambition.ts';
 
 type Col = keyof typeof PEOPLE;
 
-export const BACKGROUNDS = {
-  conservatory: { name: 'Conservatory', tagline: 'Trained. Broke. Unknown.', craft: 62, gift: 42, age: 22, cash: 0.02, recognition: 2, lean: 'work' },
-  discovered: { name: 'Discovered', tagline: 'A manager, momentum, and no technique yet.', craft: 28, gift: 66, age: 22, cash: 0.03, recognition: 14, lean: 'fortune' },
-  regional_stage: { name: 'Regional stage', tagline: 'Years of range. Not young any more.', craft: 70, gift: 48, age: 33, cash: 0.04, recognition: 6, lean: 'run' },
-  family_money: { name: 'Family money', tagline: 'The rent’s solved. The room can tell.', craft: 45, gift: 40, age: 22, cash: 2, recognition: 4, lean: 'voice' },
-} as const;
-export type BackgroundKey = keyof typeof BACKGROUNDS;
+import { BACKGROUNDS, CUSTOM, connectStart, resolveStart, type BackgroundKey, type CustomStart } from './start.ts';
+export { BACKGROUNDS, CUSTOM };
+export type { BackgroundKey, CustomStart };
 
 export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null }
 export interface InboxView { readonly id: string; readonly kind: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
@@ -51,7 +47,9 @@ export type { YearCard };
 
 export interface CreateOptions {
   readonly seed: number;
-  readonly background: BackgroundKey;
+  readonly background: BackgroundKey | 'custom';
+  /** Only with background 'custom': the player's own starting values (start.ts CUSTOM). */
+  readonly custom?: CustomStart;
   readonly ambition: Ambition;
   readonly name?: string;
   /** 'full' is world-sim scale (about 12,000 people); 'medium' a quarter of it; 'small' is for tests. */
@@ -72,6 +70,7 @@ export class Game {
   static options() {
     return {
       backgrounds: Object.entries(BACKGROUNDS).map(([key, b]) => ({ key, name: b.name, tagline: b.tagline })),
+      custom: CUSTOM,
       ambitions: AMBITIONS.map((key) => ({ key, name: AMBITION_NAMES[key], line: AMBITION_LINES[key] })),
       stances: (Object.keys(STANCES) as Stance[]).map((key) => ({ key, ...STANCES[key] })),
     };
@@ -81,15 +80,18 @@ export class Game {
     const size = o.size === 'small' ? SMALL : o.size === 'medium' ? MEDIUM : FULL;
     let w = createWorld(o.seed, size);
     w = runYears(w, o.warmupYears ?? (o.size === 'small' ? 4 : 6));
-    const b = BACKGROUNDS[o.background];
     const d = new WorldDraft(w);
     const year = yearOf(w.q);
     const r = stream(o.seed, Purpose.player, 0, 0);
+    const b = resolveStart(o.background, o.custom, r);
+    const genreLane = b.lane ? GENRES.indexOf(b.lane[0] as never) : r.int(0, 9);
+    const typeLane = b.lane ? TYPES.indexOf(b.lane[1] as never) : 3;
     const id = addPerson(d, {
-      role: ROLE.actor, born: year - b.age, weights: playerWeights(o.ambition, b.lean), craft: b.craft, gift: b.gift,
-      heat: 4, prestige: 4, affection: 4, notoriety: 2, recognition: b.recognition, cash: b.cash, credits: 0,
-      genreLane: r.int(0, 9), typeLane: 3, laneStrength: 0, drive: 65, flags: FLAG.alive | FLAG.player,
+      role: ROLE.actor, born: year - b.age, weights: playerWeights(o.ambition, b.lean ?? o.ambition), craft: b.craft, gift: b.gift,
+      heat: b.heat, prestige: b.prestige, affection: b.affection, notoriety: b.notoriety, recognition: b.recognition, cash: b.cash, credits: 0,
+      genreLane, typeLane, laneStrength: b.laneStrength, drive: 65, flags: FLAG.alive | FLAG.player,
     }, year);
+    connectStart(d, b, id, year, r);
     const name = o.name?.trim() || personName(o.seed, id);
     d.set('player', newPlayerState(id, name, o.background, o.ambition));
     d.emit('debut', [id], { role: ROLE.actor, age: b.age, player: true, background: o.background, ambition: o.ambition });
@@ -166,11 +168,11 @@ export class Game {
     const topKind = topIndex(kv);
     const lastYear = h.years[h.years.length - 1];
     return {
-      name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? pl.background, age: this.age(), year: yearOf(w.q), season: quarterName(w.q),
+      name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
       meters: { heat: Math.round(st.heat), prestige: Math.round(st.prestige), affection: Math.round(st.affection), notoriety: Math.round(st.notoriety) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000,
-      persona: credits === 0 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
+      persona: credits === 0 && leg <= 35 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
       saysYesTo: credits >= 3 && (kv[topKind] as number) >= 35 ? `They think you mostly do ${KIND_WORDS[KINDS[topKind] ?? 'studio']}s.` : null,
       legibility: legibilityBand(leg),
       ambition: { key: pl.ambition, name: AMBITION_NAMES[pl.ambition], progress: progressWords(h, pl.ambition), refocused: pl.refocusedAt !== null },
@@ -224,7 +226,7 @@ export class Game {
       const t = together(h, o);
       return {
         id: o, name: t.name, role: roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor',
-        relation: rival.has(o) ? EDGE_WORDS.rival : EDGE_WORDS[edgeWord(w.edges.get('aff', row), w.edges.get('shared', row), w.edges.get('clash', row))],
+        relation: t.met === 'your parent' ? 'family' : rival.has(o) ? EDGE_WORDS.rival : EDGE_WORDS[edgeWord(w.edges.get('aff', row), w.edges.get('shared', row), w.edges.get('clash', row))],
         owesYou: w.edges.get('owed', row) > 0, met: t.met, films: t.films, favours: t.favours, fallings: t.fallings,
         alive: (p.get('flags', o) & FLAG.alive) !== 0,
       };

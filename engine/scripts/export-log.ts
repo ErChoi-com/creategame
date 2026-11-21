@@ -10,7 +10,7 @@ import { Game, type WorldEvent } from '../src/game/index.ts';
 const seed = Number(process.argv[2] ?? 1);
 const years = Number(process.argv[3] ?? 10);
 const size = (process.argv[4] ?? 'full') as 'small' | 'full';
-const g = Game.create({ seed, background: 'conservatory', ambition: 'work', size });
+const g = Game.create({ seed, background: 'drama_school', ambition: 'work', size });
 const startLog = g.logSize();
 let n = 0;
 for (let guard = 0; guard < years * 60 && n < years && !g.isOver(); guard++) {

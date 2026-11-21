@@ -15,7 +15,7 @@ import { Game, type SaveFile } from '../src/game/index.ts';
 const PROTOCOL = '2024-11-05';
 const INSTRUCTIONS = `Callback is a Hollywood life sim: you play one actor (and maybe director) from their twenties to 90.
 How a turn works:
-  1. new_game, then look. The hub shows age, standing, money, the calendar (your next quarters), your stance
+  1. options, then new_game (a preset background, or "custom" to spend points on your own start), then look. The hub shows age, standing, money, the calendar (your next quarters), your stance
      (what free quarters do), the inbox (people asking you something) and actions (things you can choose to do).
   2. Answer every inbox item with answer(item_id, option_id). Unanswered items take their default.
   3. Optionally perform(action_id) (small work, find an agent, pitch a film...) or set_stance.
@@ -45,7 +45,7 @@ const opts = Game.options();
 const TOOLS: Tool[] = [
   {
     name: 'options',
-    description: 'Backgrounds, ambitions and stances you can choose from.',
+    description: 'Starting points (eight presets, plus the custom point-buy and what each dial level means), ambitions and stances.',
     inputSchema: { type: 'object', properties: {} },
     run: () => opts,
   },
@@ -55,7 +55,21 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        background: str('Where you came from.', { enum: opts.backgrounds.map((b) => b.key) }),
+        background: str('Where you came from: a preset, or "custom" to build your own start (then pass `custom`).', { enum: [...opts.backgrounds.map((b) => b.key), 'custom'] }),
+        custom: {
+          type: 'object',
+          description: 'Only with background "custom". Spend points across five dials (0–4 each). Budget 10, +1 from age 30, +2 from age 38. See options().custom for what each level means.',
+          properties: {
+            age: { type: 'integer', minimum: 19, maximum: 45 },
+            training: { type: 'integer', minimum: 0, maximum: 4 },
+            talent: { type: 'integer', minimum: 0, maximum: 4 },
+            fame: { type: 'integer', minimum: 0, maximum: 4 },
+            money: { type: 'integer', minimum: 0, maximum: 4 },
+            connections: { type: 'integer', minimum: 0, maximum: 4 },
+            lane: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2, description: 'Optional [genre, type], e.g. ["action", "hero"].' },
+          },
+          required: ['age', 'training', 'talent', 'fame', 'money', 'connections'],
+        },
         ambition: str('What you are chasing.', { enum: opts.ambitions.map((a) => a.key) }),
         name: str('Your name (optional; one is generated otherwise).'),
         seed: { type: 'integer', description: 'Optional seed; the same seed builds the same world.' },
@@ -65,7 +79,7 @@ const TOOLS: Tool[] = [
     },
     run: (a) => {
       const seed = Number.isInteger(a.seed) ? a.seed : Math.floor(Math.random() * 1_000_000);
-      const g = Game.create({ seed, background: a.background, ambition: a.ambition, name: a.name, size: a.size === 'small' ? 'small' : 'full' });
+      const g = Game.create({ seed, background: a.background, custom: a.custom, ambition: a.ambition, name: a.name, size: a.size === 'small' ? 'small' : 'full' });
       const id = `g${nextId++}`;
       games.set(id, g);
       return { game_id: id, seed, ...hub(g) };

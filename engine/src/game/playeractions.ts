@@ -251,11 +251,25 @@ export class Campaign extends WorldAction {
 
 // ---- directing (§8.3: open from the start, a long shot for a newcomer) ---------------------------
 
+/**
+ * The budget is the player's call, from a micro-budget film to a tentpole, and every scale is
+ * always on the list (part-00: requirements are resources, never permissions). Bigger films are
+ * harder to finance: the odds come from pitchChance, stated in words before you spend the quarter.
+ */
+export const PITCH_SCALES = {
+  micro: { label: 'a micro-budget film', budget: 0.5, kind: 'indie', studios: ['indie'] },
+  indie: { label: 'an indie film', budget: 2, kind: 'indie', studios: ['indie', 'prestige'] },
+  prestige: { label: 'a prestige picture', budget: 12, kind: 'prestige', studios: ['prestige', 'mid'] },
+  studio: { label: 'a studio film', budget: 30, kind: 'studio', studios: ['mid', 'streamer'] },
+  tentpole: { label: 'a tentpole', budget: 120, kind: 'tentpole', studios: ['blockbuster'] },
+} as const satisfies Record<string, { label: string; budget: number; kind: FilmKind; studios: readonly string[] }>;
+export type PitchScale = keyof typeof PITCH_SCALES;
+
 export class PitchFilm extends WorldAction {
   readonly key = 'pitch';
   readonly id: string;
-  constructor(readonly scale: 'small' | 'studio') { super(); this.id = `pitch:${scale}`; }
-  private budget(): number { return this.scale === 'small' ? 2 : 25; }
+  constructor(readonly scale: PitchScale) { super(); this.id = `pitch:${scale}`; }
+  private budget(): number { return PITCH_SCALES[this.scale].budget; }
   private chance(p: Reader, e: Parameters<typeof slotsOf>[0], i: number): number {
     const n = p.get('dirCredits', i);
     let rel = 0;
@@ -265,9 +279,10 @@ export class PitchFilm extends WorldAction {
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
   describe(w: World): ActionView {
+    const s = PITCH_SCALES[this.scale];
     return {
-      id: this.id, group: 'directing', label: this.scale === 'small' ? 'Pitch a small film to direct' : 'Pitch a studio film to direct',
-      detail: `A quarter of meetings for a ${this.scale === 'small' ? '$2M' : '$25M'} film of your own. Financing is ${chanceWords(this.chance(w.people, w.edges, w.player.id))}.`, cost: costWords(this.cost()),
+      id: this.id, group: 'directing', label: `Pitch ${s.label} to direct`,
+      detail: `A quarter of meetings for about ${money(s.budget)}. Financing is ${chanceWords(this.chance(w.people, w.edges, w.player.id))}.`, cost: costWords(this.cost()),
     };
   }
   apply(d: WorldDraft, r: Rng): void {
@@ -279,12 +294,12 @@ export class PitchFilm extends WorldAction {
       d.emit('pitched', [i], { scale: this.scale, success: false, film: -1 });
       return;
     }
-    const kindKey = this.scale === 'small' ? 'indie' : 'mid';
+    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
     const studios: number[] = [];
-    for (let s = 0; s < d.studios.size; s++) if (STUDIO_KINDS[d.studios.get('kind', s)]?.key === kindKey) studios.push(s);
+    for (let s = 0; s < d.studios.size; s++) if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) studios.push(s);
     const studio = studios.length ? r.pick(studios) : 0;
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
-    const kind: FilmKind = this.scale === 'small' ? 'indie' : 'studio';
+    const kind: FilmKind = PITCH_SCALES[this.scale].kind;
     const film = newFilm(d, r, studio, kind, genre, this.budget() * r.uniform(0.7, 1.4));
     d.films.set('director', film, i);
     p.set('role', i, p.get('role', i) | ROLE.director);
@@ -391,8 +406,7 @@ export function playerActions(w: World): WorldAction[] {
   out.push(new MakeShort());
   if (p.get('agent', i) < 0) out.push(new SeekAgent());
   else out.push(new DropAgent());
-  out.push(new PitchFilm('small'));
-  if (p.get('dirCredits', i) >= 1 || standingScore(standing(p, i)) >= 45) out.push(new PitchFilm('studio'));
+  for (const scale of Object.keys(PITCH_SCALES) as PitchScale[]) out.push(new PitchFilm(scale));
   for (const row of slotsOf(w.edges, i)) {
     const other = w.edges.get('other', row);
     if (owedBy(w, other, i) > 0 && (p.get('role', other) & ROLE.director) && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(new CallInFavour(other));

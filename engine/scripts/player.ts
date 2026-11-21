@@ -98,7 +98,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     if (nowFree) {
       // The obvious actions, as a newcomer reads them: small work early, an agent once there's work,
       // pitching a film for someone who wants their own voice.
-      if (ambition === 'voice' && s.age >= 26 && s.year - lastPitch >= 2 && free('pitch:small')) { lastPitch = s.year; g.perform('pitch:small'); busyThisYear = true; }
+      if (ambition === 'voice' && s.age >= 26 && s.year - lastPitch >= 2 && free('pitch:indie')) { lastPitch = s.year; g.perform('pitch:indie'); busyThisYear = true; }
       else if (!s.agent && s.credits >= 2 && s.year - lastSeek >= 2 && free('seek_agent')) { lastSeek = s.year; g.perform('seek_agent'); busyThisYear = true; }
       else if (ambition === 'fortune' && free('small:commercial')) { g.perform('small:commercial'); busyThisYear = true; }
       else if (s.credits < 4 && free('small:theatre')) { g.perform('small:theatre'); busyThisYear = true; }

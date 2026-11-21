@@ -333,6 +333,14 @@ export interface Together {
   readonly fallings: number;
 }
 
+/** How a starting contact knows you (start.ts `connected` events carry the code). */
+const RELATION_WORDS: Record<string, string> = {
+  parent: 'your parent', classmate: 'a classmate from drama school', teacher: 'your old acting teacher',
+  castmate: 'a castmate from the old sitcom', show_producer: 'the producer of your old show', family_friend: 'a family friend',
+  theatre_director: 'a theatre director you worked for', stage_partner: 'your old stage partner', doubled: 'a star you used to double',
+  action_director: 'an action director you worked for', client: 'a former client', friend: 'a friend', acquaintance: 'someone you’ve met',
+};
+
 export function together(h: History, other: number): Together {
   const films: { title: string; year: number }[] = [];
   let met = '';
@@ -348,6 +356,7 @@ export function together(h: History, other: number): Together {
       else if (e.kind.startsWith('agent')) met = `in a meeting, ${y}`;
       else if (e.kind === 'nominated' || e.kind === 'won') met = `at the awards, ${y}`;
       else if (e.kind === 'passed_role') met = `when they took a part you passed on, ${y}`;
+      else if (e.kind === 'connected') met = RELATION_WORDS[String(e.data.relation)] ?? 'someone from before';
     }
     if (e.kind === 'favour_owed' || e.kind === 'favour_called') favours++;
     if (e.kind === 'moment' && num(e.data.delta) < 0) fallings++;

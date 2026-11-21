@@ -3,7 +3,7 @@
  * §11.8's playtest aid): the hub each year, every inbox card with its options, the choice made,
  * the news, the reveals and the Reckoning. The choice policy is the scripted UI-like player
  * (scripts/player.ts) or always-the-default.
- *   npx vite-node scripts/play.ts [seed=7] [years=10] [ambition=prize] [background=conservatory] [policy=ui|default] [size=medium]
+ *   npx vite-node scripts/play.ts [seed=7] [years=10] [ambition=prize] [background=drama_school] [policy=ui|default] [size=medium]
  */
 import { Game, type Ambition, type BackgroundKey } from '../src/game/index.ts';
 import { pick } from './player.ts';
@@ -12,7 +12,7 @@ const [seedArg, yearsArg, ambArg, bgArg, policyArg, sizeArg] = process.argv.slic
 const seed = Number(seedArg ?? 7);
 const years = Number(yearsArg ?? 10);
 const ambition = (ambArg ?? 'prize') as Ambition;
-const background = (bgArg ?? 'conservatory') as BackgroundKey;
+const background = (bgArg ?? 'drama_school') as BackgroundKey;
 const policy = policyArg ?? 'ui';
 const g = Game.create({ seed, background, ambition, size: (sizeArg ?? 'medium') as 'medium' });
 const say = (s: string) => console.log(s);
