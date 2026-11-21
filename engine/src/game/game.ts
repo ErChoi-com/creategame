@@ -359,6 +359,8 @@ export class Game {
         if (offer) for (let k = 0; k < Number(offer.data.quarters); k++) busy.add(Number(offer.data.start) + k);
       }
       if (e.kind === 'pitched' && e.data.success) for (let k = 0; k < Number(e.data.quarters); k++) busy.add(Number(e.data.start) + k);
+      if (e.kind === 'small_work' || e.kind === 'short' || e.kind === 'agent_search') for (let k = 0; k < Number(e.data.quarters ?? 1); k++) busy.add(e.t + k);
+      if (e.kind === 'disappeared') for (let k = 0; k < 4; k++) busy.add(e.t + k);
     }
     return busy;
   }

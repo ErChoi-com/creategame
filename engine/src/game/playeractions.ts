@@ -92,7 +92,7 @@ function doSmallWork(d: WorldDraft, r: Rng, kind: string, scale: number, auto: b
   p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige * scale, 0, 100));
   p.set('affection', i, clamp(p.get('affection', i) + s.affection * scale, 0, 100));
   const met = !auto || r.chance(0.3) ? meet(d, r, s.meet, 8 + r.uniform(0, 8), s.young) : -1;
-  d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, auto });
+  d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, auto, quarters: auto ? 1 : s.quarters });
 }
 
 export class SmallWork extends WorldAction {

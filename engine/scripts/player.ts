@@ -22,7 +22,7 @@ function offerScore(o: ChoiceView, ambition: Ambition): number {
   return s;
 }
 
-function pick(item: InboxView, ambition: Ambition, cash: number): string {
+export function pick(item: InboxView, ambition: Ambition, cash: number): string {
   const open = item.options.filter((o) => !o.blocked);
   if (item.kind === 'offers') {
     const offers = open.filter((o) => o.group === 'offer' && !o.id.startsWith('pass'));

@@ -1179,7 +1179,8 @@
       "required": [
        "auto",
        "kind",
-       "met"
+       "met",
+       "quarters"
       ],
       "properties": {
        "kind": {
@@ -1190,6 +1191,9 @@
        },
        "auto": {
         "type": "boolean"
+       },
+       "quarters": {
+        "type": "integer"
        }
       }
      }
