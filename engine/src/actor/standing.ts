@@ -90,9 +90,14 @@ export function gatekeeperScore(s: Standing, g: Gatekeeper): number {
   return w.heat * s.heat + w.prestige * s.prestige + w.affection * s.affection + w.notoriety * s.notoriety;
 }
 
-/** Standing bands, in words (callback/engine/simulation/bands.py's STANDING_BANDS). */
+/**
+ * Standing bands, in words. callback/engine/simulation/bands.py used 20/40/60/80 for one actor in
+ * an empty world; in a populated world Standing (StarPower net of scandal) tops out near 70, so the
+ * bands are recalibrated to the working population: "a star" is roughly its top 2% (engine
+ * DESIGN.md; playtest E4 found the old top bands unreachable).
+ */
 export const STANDING_BANDS = [
-  [0, 'unknown'], [20, 'working'], [40, 'in demand'], [60, 'sought after'], [80, 'a star'],
+  [0, 'unknown'], [10, 'working'], [22, 'in demand'], [33, 'sought after'], [45, 'a star'],
 ] as const;
 
 export function band(value: number, bands: readonly (readonly [number, string])[]): string {

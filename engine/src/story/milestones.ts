@@ -16,14 +16,15 @@ const ledInstallments = (v: MilestoneView): number => {
   return Math.max(0, ...by.values());
 };
 const directed = (v: MilestoneView) => v.credits.filter((c) => c.directing);
-const workingYears = (v: MilestoneView): number => new Set(v.credits.map((c) => c.year)).size;
+/** Years with a real part: a supporting part, a lead, or directing. */
+const workingYears = (v: MilestoneView): number => new Set(v.credits.filter((c) => c.directing || c.billing <= 1).map((c) => c.year)).size;
 
 export const MILESTONES: Record<Ambition, readonly MilestoneDef[]> = {
   work: [
-    { key: 'work1', text: 'A performance people talk about.', reached: (v) => parts(v).some((n) => n >= 68) },
-    { key: 'work2', text: 'Five performances people talk about.', reached: (v) => parts(v).filter((n) => n >= 68).length >= 5 },
+    { key: 'work1', text: 'A performance people talk about.', reached: (v) => parts(v).some((n) => n >= 65) },
+    { key: 'work2', text: 'Five performances people talk about.', reached: (v) => parts(v).filter((n) => n >= 65).length >= 5 },
     { key: 'work3', text: 'A showcase for a great director.', reached: (v) => v.credits.some((c) => !c.directing && c.notices >= 70 && c.critic >= 70) },
-    { key: 'work4', text: 'A body of work: your best ten average 70 or better.', reached: (v) => parts(v).length >= 10 && best10(v) >= 70 },
+    { key: 'work4', text: 'A body of work: your best ten average 66 or better.', reached: (v) => parts(v).length >= 10 && best10(v) >= 66 },
   ],
   prize: [
     { key: 'prize1', text: 'Your first honour.', reached: (v) => v.honours + v.noms >= 1 },
@@ -32,16 +33,16 @@ export const MILESTONES: Record<Ambition, readonly MilestoneDef[]> = {
     { key: 'prize4', text: 'A lifetime honour.', reached: (v) => v.lastYear - v.born >= 60 && (v.noms >= 3 || v.wins >= 1) },
   ],
   fortune: [
-    { key: 'fortune1', text: 'Five million in the bank.', reached: (v) => v.peakCash >= 5 },
-    { key: 'fortune2', text: 'Twenty-five million.', reached: (v) => v.peakCash >= 25 },
-    { key: 'fortune3', text: 'A hundred million.', reached: (v) => v.peakCash >= 100 },
-    { key: 'fortune4', text: 'Seventy, and still rich.', reached: (v) => v.lastYear - v.born >= 70 && v.cash >= 20 },
+    { key: 'fortune1', text: 'Two million in the bank.', reached: (v) => v.peakCash >= 2 },
+    { key: 'fortune2', text: 'Ten million.', reached: (v) => v.peakCash >= 10 },
+    { key: 'fortune3', text: 'Forty million.', reached: (v) => v.peakCash >= 40 },
+    { key: 'fortune4', text: 'Seventy, and still rich.', reached: (v) => v.lastYear - v.born >= 70 && v.cash >= 10 },
   ],
   run: [
-    { key: 'run1', text: 'Five working years.', reached: (v) => workingYears(v) >= 5 },
-    { key: 'run2', text: 'Fifteen working years.', reached: (v) => workingYears(v) >= 15 },
-    { key: 'run3', text: 'Thirty working years.', reached: (v) => workingYears(v) >= 30 },
-    { key: 'run4', text: 'Still working after 65.', reached: (v) => v.credits.some((c) => c.year - v.born > 65) },
+    { key: 'run1', text: 'Five years with a real part.', reached: (v) => workingYears(v) >= 5 },
+    { key: 'run2', text: 'Fifteen years with a real part.', reached: (v) => workingYears(v) >= 15 },
+    { key: 'run3', text: 'Twenty-five years with a real part.', reached: (v) => workingYears(v) >= 25 },
+    { key: 'run4', text: 'A real part after 65.', reached: (v) => v.credits.some((c) => (c.directing || c.billing <= 1) && c.year - v.born > 65) },
   ],
   franchise: [
     { key: 'franchise1', text: 'Your first sequel.', reached: (v) => v.credits.some((c) => !c.directing && c.installment >= 2) },
@@ -70,7 +71,7 @@ export function measureWords(v: MilestoneView, a: Ambition): string {
     case 'work': return parts(v).length ? `best notices averaging ${best10(v).toFixed(0)}` : 'no real parts to judge';
     case 'prize': return `${v.wins} wins, ${v.noms} nominations, ${v.honours} other honours`;
     case 'fortune': return `a peak of $${v.peakCash.toFixed(1)}M, and $${Math.max(0, v.cash).toFixed(1)}M at the end`;
-    case 'run': return `${workingYears(v)} working years`;
+    case 'run': return `${workingYears(v)} years with a real part`;
     case 'franchise': return ledInstallments(v) ? `led a franchise to ${ledInstallments(v)} films` : 'never the face of one';
     case 'voice': return directed(v).length ? `${directed(v).length} films directed, critics averaging ${(directed(v).reduce((s, c) => s + c.critic, 0) / directed(v).length).toFixed(0)}` : 'never directed';
   }

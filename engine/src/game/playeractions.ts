@@ -76,11 +76,17 @@ export const SMALL_WORK: Record<string, SmallWorkDef> = {
   student: { label: 'A student film', detail: 'Unpaid. The director might be somebody one day.', quarters: 1, pay: 0, recognition: 3, craft: 1, prestige: 0.5, affection: 0, meet: ROLE.director, young: true },
 };
 
+/** A commercial is an endorsement: it pays by how famous and liked you are (§11.6's escape valve). */
+function smallPay(p: Reader, i: number, kind: string): number {
+  const s = SMALL_WORK[kind] as SmallWorkDef;
+  return kind === 'commercial' ? s.pay + 0.004 * (p.get('heat', i) + p.get('affection', i)) : s.pay;
+}
+
 function doSmallWork(d: WorldDraft, r: Rng, kind: string, scale: number, auto: boolean): void {
   const s = SMALL_WORK[kind] as SmallWorkDef;
   const i = player(d).id;
   const p = d.people;
-  p.set('yIncome', i, p.get('yIncome', i) + s.pay);
+  p.set('yIncome', i, p.get('yIncome', i) + smallPay(p, i, kind));
   p.set('recognition', i, clamp(p.get('recognition', i) + s.recognition * scale, 0, 100));
   p.set('craft', i, clamp(p.get('craft', i) + s.craft * scale, 0, 100));
   p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige * scale, 0, 100));
@@ -94,11 +100,11 @@ export class SmallWork extends WorldAction {
   readonly id: string;
   constructor(readonly kind: keyof typeof SMALL_WORK) { super(); this.id = `small:${kind}`; }
   private def(): SmallWorkDef { return SMALL_WORK[this.kind] as SmallWorkDef; }
-  override cost(): Cost { return { quarters: this.def().quarters, money: -this.def().pay }; }
+  override cost(w: World): Cost { return { quarters: this.def().quarters, money: -smallPay(w.people, w.player.id, this.kind) }; }
   override blocked(w: World): string | null { return freeNow(w, this.def().quarters) ? null : 'You’re booked.'; }
-  describe(): ActionView {
+  describe(w: World): ActionView {
     const s = this.def();
-    return { id: this.id, group: 'small work', label: s.label, detail: s.detail, cost: costWords(this.cost()) };
+    return { id: this.id, group: 'small work', label: s.label, detail: s.detail, cost: costWords(this.cost(w)) };
   }
   apply(d: WorldDraft, r: Rng): void {
     book(d, this.def().quarters);

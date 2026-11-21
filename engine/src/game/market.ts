@@ -437,7 +437,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     if (playerId >= 0 && applied.has(`${film}:${billing}`) && Math.abs(charAge - age(p, playerId, q)) <= 9) candidates.add(playerId);
     const homeBand = band(charAge);
     // A lead is cast carefully from many names; a bit part from the few faces in the room (§4.4).
-    const want = billing === 0 ? 18 : billing === 1 ? 12 : 7;
+    const want = billing === 0 ? (budget < 12 ? 10 : 18) : billing === 1 ? 12 : 7;
     let tries = 0;
     while (candidates.size < want && tries < 60) {
       tries++;
@@ -464,7 +464,9 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       const recog = billing > 0 ? 0.3 * p.get('recognition', cand) : 0;
       const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: quote(st, 50), feeCeiling })
         * roleVolume(a, LANE_OF[typeName] ?? 'lead') ** 0.3;
-      scored.push({ id: cand, u: cand === reserved ? 1e6 : u + (billing === 0 ? 5 : billing === 1 ? 9 : 14) * r.gumbel() });
+      // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
+      const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;
+      scored.push({ id: cand, u: cand === reserved ? 1e6 : u + noise * r.gumbel() });
     }
     scored.sort((x, y) => y.u - x.u);
     const row = c.add();
@@ -527,7 +529,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
 /**
  * The player's applications this quarter (§3.1 "applications go out"). NPCs reach casting through
  * the coarse exposure sample; the player, at full grain (world-sim §3.2 L0), applies to specific
- * parts. How many follows the same exposure rule (four, times the agent factor; half under side
+ * parts. How many follows the same exposure rule (three, times the agent factor; half under side
  * work; none lying low). Which ones follows the player's own weights over each part's facts (a big
  * agency blends in its own).
  */
@@ -538,7 +540,7 @@ function applications(d: WorldDraft, seed: number): Set<string> {
   const p = d.people;
   const f = d.films;
   const q = d.field('q');
-  let n = Math.round(4 * agentFactor(p, pl.id));
+  let n = Math.round(3 * agentFactor(p, pl.id));
   if (pl.stance === 'side') n = Math.floor(n / 2);
   const r = stream(seed, Purpose.casting, pl.id, q);
   const w = submitWeights(p, pl.id);
@@ -552,9 +554,10 @@ function applications(d: WorldDraft, seed: number): Set<string> {
     const [nl, ns, nb] = KIND_SLOTS[fk];
     for (const [billing, count] of [[0, nl], [1, ns], [2, nb]] as const) {
       if (!count) continue;
-      // You aim at parts you might get: a lead only once you're known.
-      const reach = billing === 0 ? clamp(st / 40, 0.05, 1) : billing === 1 ? clamp(0.3 + st / 50, 0.3, 1) : 1;
+      // You aim at parts you might get: a big film's lead only once you're known, a small film's
+      // lead from the start.
       const budget = f.get('budget', film);
+      const reach = billing === 0 ? clamp(st / 40 + (budget < 12 ? 0.4 : 0), 0.05, 1) : billing === 1 ? clamp(0.3 + st / 50, 0.3, 1) : 1;
       const want = appeal(w, { scriptRead: f.get('script', film) + r.gauss(0, 12), directorSkill: 50, directorPrestige: 40, fee: budget * (billing === 0 ? 0.05 : billing === 1 ? 0.02 : 0.005), quote: myQuote, budget, franchise: f.get('franchise', film) >= 0, series: fk === 'tv', billing });
       options.push([`${film}:${billing}`, reach * count * Math.exp(1.5 * want)]);
     }

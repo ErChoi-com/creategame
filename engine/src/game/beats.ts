@@ -44,7 +44,7 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
     pushItem(d, { kind: 'holdout', film, about: 'holdout', options: [new SignAsIs(castRow), new HoldOut(castRow)], defaultIndex: 0, deadline: q }, [cause]);
     return;
   }
-  if (billing === 0 && standingOfPlayer(d) >= 45 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel')) {
+  if (billing === 0 && standingOfPlayer(d) >= 22 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel')) {
     pushItem(d, { kind: 'deal', film, about: 'points', options: [new TakeFee(castRow), new TakePoints(castRow)], defaultIndex: 0, deadline: q }, [cause]);
   }
 }

@@ -1,0 +1,130 @@
+/**
+ * design/open-calendar-redesign.md §11.8 — a scripted UI-LIKE player, not an optimiser: it reads
+ * only what the screens show (the Game facade's plain data), takes the best-looking offer on the
+ * card, takes defaults, and uses the obvious actions. Its idea of "best-looking" follows what the
+ * player wants, the way a person reads an offer card.
+ */
+import type { Ambition, ChoiceView, Game, InboxView } from '../src/game/index.ts';
+
+function offerScore(o: ChoiceView, ambition: Ambition): number {
+  const t = `${o.label} ${o.detail}`;
+  let s = o.label.includes('the lead') ? 3 : o.label.includes('supporting') ? 2 : 1;
+  const fee = /pays \$([\d.]+)([MK])/.exec(o.cost);
+  const money = fee ? Number(fee[1]) * (fee[2] === 'M' ? 1 : 0.001) : 0;
+  s += Math.log10(money + 0.001);
+  if (t.includes('script is strong')) s += 1;
+  if (t.includes('script is a mess')) s -= 1;
+  if (ambition === 'prize' || ambition === 'work') { if (t.includes('critics take seriously')) s += 1.5; if (t.includes('prestige drama')) s += 1; }
+  if (ambition === 'fortune') s += Math.log10(money + 0.001);
+  if (ambition === 'franchise' && (t.includes('franchise') || t.includes('tentpole') || t.includes('sequel'))) s += 2;
+  if (ambition === 'voice' && (t.includes('an indie') || t.includes('critics take seriously'))) s += 1.5;
+  if (ambition === 'run' && t.includes('TV season')) s += 1;
+  return s;
+}
+
+function pick(item: InboxView, ambition: Ambition, cash: number): string {
+  const open = item.options.filter((o) => !o.blocked);
+  if (item.kind === 'offers') {
+    const offers = open.filter((o) => o.group === 'offer' && !o.id.startsWith('pass'));
+    if (!offers.length) return item.defaultOption;
+    return offers.sort((a, b) => offerScore(b, ambition) - offerScore(a, ambition))[0]?.id ?? item.defaultOption;
+  }
+  if (item.kind === 'awards') {
+    const hard = open.find((o) => o.label === 'Campaign hard');
+    const quiet = open.find((o) => o.label === 'Campaign quietly');
+    if (ambition === 'prize' && hard && cash > 3) return hard.id;
+    if (quiet && cash > 1) return quiet.id;
+    return item.defaultOption;
+  }
+  if (item.kind === 'holdout' && ambition === 'franchise') return open.find((o) => o.label.startsWith('Hold out'))?.id ?? item.defaultOption;
+  if (item.kind === 'deal' && ambition === 'fortune') return open.find((o) => o.label === 'Take points')?.id ?? item.defaultOption;
+  if (item.kind === 'agent') return open.find((o) => o.label.startsWith('Sign'))?.id ?? item.defaultOption;
+  // The prep card says what each approach is for; a player picks the one that sounds like them.
+  if (item.kind === 'prep') {
+    const want = ambition === 'work' ? 'Research the world' : ambition === 'prize' ? 'Physically transform' : ambition === 'voice' ? 'Live it' : null;
+    return open.find((o) => o.label === want)?.id ?? item.defaultOption;
+  }
+  return item.defaultOption;
+}
+
+export interface CareerStats {
+  readonly seed: number;
+  readonly ambition: Ambition;
+  readonly background: string;
+  readonly years: number;
+  readonly firstYearEmpty: boolean;
+  readonly peakBand: number;
+  readonly finalBand: number;
+  readonly milestones: number;
+  readonly firstMilestone: boolean;
+  readonly score: Record<string, number>;
+  readonly prompts: readonly number[];
+  readonly busyYears: readonly boolean[];
+  readonly awardsAsked: boolean;
+  readonly forkAsked: boolean;
+  readonly credits: number;
+  readonly noms: number;
+  readonly wins: number;
+  readonly peakMoney: number;
+  readonly workingYears: number;
+  readonly leads: number;
+  readonly peakHeat: number;
+}
+
+/** Play one whole career with the UI-like policy. */
+export function playCareer(g: Game, ambition: Ambition, background: string, seed: number): CareerStats {
+  const prompts: number[] = [];
+  const busyYears: boolean[] = [];
+  let peakBand = 0;
+  let peakHeat = 0;
+  let awardsAsked = false;
+  let forkAsked = false;
+  let busyThisYear = false;
+  let lastPitch = -10;
+  let lastSeek = -10;
+  for (let guard = 0; guard < 6000 && !g.isOver(); guard++) {
+    for (const item of g.inbox()) {
+      if (item.kind === 'awards') awardsAsked = true;
+      if (item.kind === 'deal' || item.kind === 'holdout') forkAsked = true;
+      g.answer(item.id, pick(item, ambition, g.status().cash));
+    }
+    const s = g.status();
+    const cal = g.calendar();
+    if (cal.quarters[0]?.state !== 'free' || cal.quarters[0]?.what) busyThisYear = true;
+    const acts = g.availableActions();
+    const free = (id: string) => acts.find((a) => a.id === id && !a.blocked);
+    const nowFree = !(cal.quarters[0]?.what);
+    if ((s.cash < 0 || ambition === 'fortune') && free('cut_floor')) g.perform('cut_floor');
+    if (nowFree) {
+      // The obvious actions, as a newcomer reads them: small work early, an agent once there's work,
+      // pitching a film for someone who wants their own voice.
+      if (ambition === 'voice' && s.age >= 26 && s.year - lastPitch >= 2 && free('pitch:small')) { lastPitch = s.year; g.perform('pitch:small'); busyThisYear = true; }
+      else if (!s.agent && s.credits >= 2 && s.year - lastSeek >= 2 && free('seek_agent')) { lastSeek = s.year; g.perform('seek_agent'); busyThisYear = true; }
+      else if (ambition === 'fortune' && free('small:commercial')) { g.perform('small:commercial'); busyThisYear = true; }
+      else if (s.credits < 4 && free('small:theatre')) { g.perform('small:theatre'); busyThisYear = true; }
+      else if (s.credits < 4 && free('small:student')) { g.perform('small:student'); busyThisYear = true; }
+    }
+    const out = g.advance();
+    const now = g.status();
+    peakBand = Math.max(peakBand, now.standingRank);
+    peakHeat = Math.max(peakHeat, now.meters.heat);
+    if (out.reckoning) {
+      prompts.push(out.reckoning.prompts);
+      busyYears.push(busyThisYear || out.reckoning.films.length > 0);
+      busyThisYear = false;
+    }
+  }
+  const ob = g.obituary();
+  const st = g.status();
+  return {
+    seed, ambition, background, years: prompts.length, firstYearEmpty: busyYears[0] === false, peakBand, finalBand: st.standingRank,
+    milestones: ob.ambition.reached.length, firstMilestone: ob.ambition.reached.length >= 1, score: scoreAll(g), prompts, busyYears,
+    awardsAsked, forkAsked, credits: ob.credits.length, noms: ob.honours.nominations, wins: ob.honours.wins, peakMoney: ob.peakMoney, workingYears: ob.workingYears,
+    leads: ob.credits.filter((c) => c.part === 'the lead').length, peakHeat,
+  };
+}
+
+/** Each ambition's milestone count for this career, from the obituary's readings. */
+function scoreAll(g: Game): Record<string, number> {
+  return g.ambitionScores();
+}

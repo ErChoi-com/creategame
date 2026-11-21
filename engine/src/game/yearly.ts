@@ -13,7 +13,7 @@ import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, sta
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
-import { moneyYear } from '../life/money.ts';
+import { forcedCut, moneyYear } from '../life/money.ts';
 import { clashed } from '../rolodex/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
 import type { WorldDraft } from './draft.ts';
@@ -164,7 +164,7 @@ export function life(d: WorldDraft, seed: number): void {
     const agent = p.get('agent', i);
     // net_income already takes an agent's 10%; a big agency takes 5% more, no agent 10% less.
     const cut = agent >= 0 ? agentCut(agencyKind(standingScore(standing(p, agent)))) - 0.1 : -0.1;
-    const m = moneyYear({ cash: p.get('cash', i), peak: p.get('peak', i), floor: p.get('floor', i) }, p.get('yIncome', i) * (1 - cut), 0, r.float());
+    const m = forcedCut(moneyYear({ cash: p.get('cash', i), peak: p.get('peak', i), floor: p.get('floor', i) }, p.get('yIncome', i) * (1 - cut), 0, r.float()));
     p.set('cash', i, m.cash);
     p.set('peak', i, m.peak);
     p.set('floor', i, m.floor);

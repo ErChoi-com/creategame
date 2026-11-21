@@ -22,7 +22,7 @@ import { WorldDraft } from './draft.ts';
 import { setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
 import { playerActions } from './playeractions.ts';
-import { addPerson, createWorld, FULL, SMALL } from './population.ts';
+import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
 import { FLAG, MAX_AGE, ROLE, yearOf, type PEOPLE, type World } from './world.ts';
@@ -54,8 +54,8 @@ export interface CreateOptions {
   readonly background: BackgroundKey;
   readonly ambition: Ambition;
   readonly name?: string;
-  /** 'full' is world-sim scale (about 12,000 people); 'small' is for tests and quick demos. */
-  readonly size?: 'full' | 'small';
+  /** 'full' is world-sim scale (about 12,000 people); 'medium' a quarter of it; 'small' is for tests. */
+  readonly size?: 'full' | 'medium' | 'small';
   readonly warmupYears?: number;
 }
 
@@ -76,7 +76,7 @@ export class Game {
   }
 
   static create(o: CreateOptions): Game {
-    const size = o.size === 'small' ? SMALL : FULL;
+    const size = o.size === 'small' ? SMALL : o.size === 'medium' ? MEDIUM : FULL;
     let w = createWorld(o.seed, size);
     w = runYears(w, o.warmupYears ?? (o.size === 'small' ? 4 : 6));
     const b = BACKGROUNDS[o.background];
@@ -312,6 +312,12 @@ export class Game {
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
       workingYears: new Set(h.credits.map((c) => c.year)).size, eras: eras(h),
     };
+  }
+
+  /** How far this life met each ambition (milestones reached / 4), read from the log. */
+  ambitionScores(): Record<Ambition, number> {
+    const v = viewAt(this.hist());
+    return Object.fromEntries(AMBITIONS.map((a) => [a, MILESTONES[a].filter((m) => m.reached(v)).length / 4])) as Record<Ambition, number>;
   }
 
   /** Plain numbers about the world, for tools (never for play). */

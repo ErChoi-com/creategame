@@ -127,6 +127,8 @@ export interface WorldSize {
 }
 
 export const FULL: WorldSize = { actors: 10000, directors: 600, producers: 400, agents: 300, critics: 100, execs: 600, studios: 1 };
+/** About 180 films a year for 3,000 actors: the same competition per part as FULL, at a quarter of the cost. */
+export const MEDIUM: WorldSize = { actors: 3000, directors: 180, producers: 120, agents: 90, critics: 30, execs: 180, studios: 0.3 };
 export const SMALL: WorldSize = { actors: 1200, directors: 80, producers: 40, agents: 40, critics: 15, execs: 40, studios: 0.15 };
 
 /** A young age, skewed toward the twenties and thirties. */

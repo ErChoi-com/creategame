@@ -124,12 +124,13 @@ export function typecastYear(h: History): number | null {
   return null;
 }
 
-/** A comeback: a Heat jump of 8+ after four or more years with Heat under 25. */
+/** A comeback: a Heat jump of 8+ after four or more years under 25, having once been 35+. */
 export function comebacks(h: History): CreditFact[] {
   return h.credits.filter((c) => {
     if (c.heatDelta < 8) return false;
-    const before = h.years.filter((y) => y.year < c.year).slice(-4);
-    return before.length === 4 && before.every((y) => num(y.d.heat) < 25);
+    const before = h.years.filter((y) => y.year < c.year);
+    const last4 = before.slice(-4);
+    return last4.length === 4 && last4.every((y) => num(y.d.heat) < 25) && before.slice(0, -4).some((y) => num(y.d.heat) >= 35);
   });
 }
 

@@ -15,10 +15,17 @@ declare module 'node:path' {
   export function relative(from: string, to: string): string;
   export const sep: string;
 }
+declare module 'node:child_process' {
+  interface Child { stdout: { on(e: 'data', f: (b: { toString(): string }) => void): void }; on(e: 'close', f: (code: number) => void): void }
+  export function spawn(cmd: string, args: string[], opts?: { shell?: boolean; cwd?: string }): Child;
+}
+declare module 'node:os' {
+  export function cpus(): unknown[];
+}
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
 }
 interface ImportMeta {
   readonly url: string;
 }
-declare const process: { argv: string[]; exitCode?: number; memoryUsage(): { heapUsed: number } };
+declare const process: { argv: string[]; exitCode?: number; memoryUsage(): { heapUsed: number }; stdout: { write(s: string): boolean } };

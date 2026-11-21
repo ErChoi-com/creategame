@@ -68,9 +68,12 @@ export function quartersFor(budget: number, isSeries: boolean): number {
 /** The fee band by billing, as a share of the film's budget (offers.BILLING_FEE_SHARE). */
 export const FEE_SHARE = { lead: [0.01, 0.3], supporting: [0.003, 0.09], bit: [0.0006, 0.02] } as const;
 
+/** Scale: what any credited part pays at minimum, by billing ($M), rising with the film's size. */
+export const SCALE_PAY = { lead: 0.06, supporting: 0.025, bit: 0.008 } as const;
+
 export function fee(billing: keyof typeof FEE_SHARE, budget: number, leverage: number, z: number): number {
   const [lo, hi] = FEE_SHARE[billing];
-  return budget * (lo + (hi - lo) * clamp(leverage + 0.18 * z, 0, 1));
+  return Math.max(SCALE_PAY[billing] * (1 + budget / 40), budget * (lo + (hi - lo) * clamp(leverage + 0.18 * z, 0, 1)));
 }
 
 /** §4.9's role volume by age, as a 0–1 multiplier per lane (actor/aging.py's table). */

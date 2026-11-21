@@ -138,7 +138,9 @@ export function release(d: WorldDraft, seed: number): void {
       const bw = BW[b] as number;
       const nt = notices(c.get('perf', row), rec.critic, bw, r.gauss());
       c.set('notices', row, nt);
-      const credits = p.get('credits', i);
+      // §4.3's discovery bonus: a new face is news until you've been seen in real parts, so it
+      // counts supporting and lead parts (noticesN), not every bit part.
+      const credits = p.get('noticesN', i);
       const gIdx = f.get('genre', film);
       const tIdx = c.get('type', row);
       const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
@@ -160,7 +162,7 @@ export function release(d: WorldDraft, seed: number): void {
       gv.forEach((v, k2) => p.set(`g${k2}` as Col, i, v));
       tv.forEach((v, k2) => p.set(`t${k2}` as Col, i, v));
       p.set('sameLane', i, Math.min(255, up.sameLane));
-      p.set('credits', i, Math.min(65535, credits + 1));
+      p.set('credits', i, Math.min(65535, p.get('credits', i) + 1));
       p.set('lastCredit', i, year);
       p.set('yBilling', i, Math.max(p.get('yBilling', i), 3 - b));
       p.set('yNotices', i, Math.max(p.get('yNotices', i), nt * (0.6 + 0.4 * bw)));

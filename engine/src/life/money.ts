@@ -38,6 +38,14 @@ export function moneyYear(m: Money, gross: number, windfall: number, u: number):
   return { cash, peak, floor };
 }
 
+/**
+ * Broke at the year's end: creditors make the cut you didn't (§11.6's "the correct move that almost
+ * nobody makes in time", made for you). Not in the Python reference, which let debt run forever.
+ */
+export function forcedCut(m: Money): Money {
+  return m.cash >= 0 ? m : { ...m, floor: m.floor * 0.5, peak: m.peak * 0.5 };
+}
+
 export function cutFloor(m: Money, newFloor: number): Money {
   return { ...m, floor: Math.min(m.floor, Math.max(0, newFloor)) };
 }
