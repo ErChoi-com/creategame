@@ -1,0 +1,133 @@
+/**
+ * The world state (world-sim-plan §2, engine/DESIGN.md): one immutable value holding every table.
+ * People, relationship slots, films, cast rows, studios and franchises are column tables
+ * (core/store); the player's full-grain detail (world-sim §3.2 L0) is plain frozen data.
+ */
+import { Table, type Schema, type TableDraft } from '../core/store.ts';
+import type { Standing } from '../actor/standing.ts';
+import type { Weights } from '../actor/ambition.ts';
+import type { PlayerState } from './player.ts';
+import { EDGE_SCHEMA, SLOTS } from '../rolodex/edges.ts';
+
+export { SLOTS };
+
+export const START_YEAR = 2026;
+export const MAX_AGE = 90;
+
+export const ROLE = { actor: 1, director: 2, agent: 4, producer: 8, critic: 16 } as const;
+export const FLAG = { alive: 1, retired: 2, player: 4 } as const;
+
+export const PEOPLE = {
+  role: 'u8', born: 'i16', flags: 'u8', cohort: 'i16',
+  w0: 'f32', w1: 'f32', w2: 'f32', w3: 'f32', w4: 'f32', w5: 'f32', drive: 'f32',
+  craft: 'f32', gift: 'f32',
+  heat: 'f32', prestige: 'f32', affection: 'f32', notoriety: 'f32', heatLast: 'f32', recognition: 'f32',
+  g0: 'f32', g1: 'f32', g2: 'f32', g3: 'f32', g4: 'f32', g5: 'f32', g6: 'f32', g7: 'f32', g8: 'f32', g9: 'f32',
+  t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32', sameLane: 'u8',
+  strain: 'f32', health: 'f32', trouble: 'u8',
+  cash: 'f32', floor: 'f32', peak: 'f32',
+  agent: 'i32', booked: 'u16',
+  credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
+  noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
+  // Year scratch: reset every year; the inputs of drive and Heat decay, not stats.
+  yIncome: 'f32', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', yQuarters: 'u8', peakCash: 'f32',
+} as const satisfies Schema;
+
+export const EDGES = EDGE_SCHEMA;
+
+export const FILMS = {
+  studio: 'i16', director: 'i32', genre: 'u8', kind: 'u8', budget: 'f32', script: 'f32', stage: 'u8',
+  start: 'i32', quarters: 'u8', release: 'i32', franchise: 'i32', installment: 'u8',
+  quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
+  cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32',
+} as const satisfies Schema;
+
+export const CAST = {
+  film: 'i32', person: 'i32', billing: 'u8', type: 'u8', charAge: 'u8', perf: 'f32', notices: 'f32', fee: 'f32', prep: 'f32', mod: 'f32', alt: 'i32', pending: 'u8', flags: 'u8', points: 'f32',
+} as const satisfies Schema;
+
+export const STUDIOS = { kind: 'u8', cash: 'f32' } as const satisfies Schema;
+
+export const FRANCHISES = {
+  studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32',
+} as const satisfies Schema;
+
+export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5 } as const;
+export const BILLING = ['lead', 'supporting', 'bit'] as const;
+export type BillingName = (typeof BILLING)[number];
+
+export interface Trade {
+  readonly year: number;
+  readonly text: string;
+  readonly people: readonly number[];
+}
+
+export interface World {
+  readonly seed: number;
+  /** Absolute quarter index from START_YEAR Q1. */
+  readonly q: number;
+  readonly people: Table<typeof PEOPLE>;
+  readonly edges: Table<typeof EDGES>;
+  readonly films: Table<typeof FILMS>;
+  readonly cast: Table<typeof CAST>;
+  readonly studios: Table<typeof STUDIOS>;
+  readonly franchises: Table<typeof FRANCHISES>;
+  /** Films not yet released (casting, booked, shooting, post). */
+  readonly live: readonly number[];
+  readonly genreHeat: readonly number[];
+  readonly era: number;
+  readonly nextEraYear: number;
+  readonly trades: readonly Trade[];
+  readonly player: PlayerState;
+  /** Which stage of the current quarter or year has run (resumable pipeline position). */
+  readonly cursor: { readonly cadence: 'quarterly' | 'yearly'; readonly next: number } | null;
+  /** How many working actors and directors the world keeps (debuts replace the retired and dead). */
+  readonly targets: { readonly actors: number; readonly directors: number };
+}
+
+export type People = Table<typeof PEOPLE>;
+export type PeopleDraft = TableDraft<typeof PEOPLE>;
+
+export const yearOf = (q: number): number => START_YEAR + Math.floor(q / 4);
+export const quarterOf = (q: number): number => q % 4;
+export const ageOf = (people: { get(c: 'born', i: number): number }, i: number, q: number): number => yearOf(q) - people.get('born', i);
+
+export function standingOf(p: People, i: number): Standing {
+  return { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
+}
+
+export function weightsOf(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): Weights {
+  return [p.get('w0', i), p.get('w1', i), p.get('w2', i), p.get('w3', i), p.get('w4', i), p.get('w5', i)];
+}
+
+export function genreVec(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): number[] {
+  return Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as keyof typeof PEOPLE, i));
+}
+
+export function typeVec(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): number[] {
+  return Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as keyof typeof PEOPLE, i));
+}
+
+export const isAlive = (p: People, i: number): boolean => (p.get('flags', i) & FLAG.alive) !== 0;
+export const isWorking = (p: People, i: number): boolean => (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive;
+
+export function emptyTables(): Pick<World, 'people' | 'edges' | 'films' | 'cast' | 'studios' | 'franchises'> {
+  return {
+    people: Table.empty(PEOPLE, 16384),
+    edges: Table.empty(EDGES, 16384 * SLOTS),
+    films: Table.empty(FILMS, 8192),
+    cast: Table.empty(CAST, 32768),
+    studios: Table.empty(STUDIOS, 128),
+    franchises: Table.empty(FRANCHISES, 1024),
+  };
+}
+
+/** Quarters booked from absolute quarter `start` for `n` quarters, as a mask relative to `now`. */
+export function bookingMask(now: number, start: number, n: number): number {
+  let m = 0;
+  for (let k = 0; k < n; k++) {
+    const off = start + k - now;
+    if (off >= 0 && off < 16) m |= 1 << off;
+  }
+  return m;
+}

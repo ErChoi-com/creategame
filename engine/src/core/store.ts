@@ -51,6 +51,10 @@ export class Table<S extends Schema> {
     return this.cols[name];
   }
 
+  read(name: keyof S): ReadColumn {
+    return this.cols[name];
+  }
+
   get(name: keyof S, row: number): number {
     return this.cols[name][row] as number;
   }
@@ -85,6 +89,15 @@ export class TableDraft<S extends Schema> {
 
   read(name: keyof S): ReadColumn {
     return this.cols[name];
+  }
+
+  get(name: keyof S, row: number): number {
+    return this.cols[name][row] as number;
+  }
+
+  bump(name: keyof S, row: number, delta: number): void {
+    const c = this.write(name);
+    c[row] = (c[row] as number) + delta;
   }
 
   /** A writable column. Cloned from the base on first write, so the base table never changes. */
