@@ -1,0 +1,218 @@
+/**
+ * design/open-calendar-redesign.md §4.4 — an MCP server for the TypeScript engine, so a person can
+ * play Callback by talking to an assistant. It is a host like `web/`: it touches only the `Game`
+ * facade, and everything it returns is the facade's own plain data.
+ *
+ * Transport: MCP's stdio transport, newline-delimited JSON-RPC 2.0, with no dependencies.
+ * stdout carries protocol messages only; diagnostics go to stderr.
+ *
+ * Run: node --experimental-transform-types --no-warnings engine/mcp/server.ts
+ */
+import { createInterface } from 'node:readline';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { Game, type SaveFile } from '../src/game/index.ts';
+
+const PROTOCOL = '2024-11-05';
+const INSTRUCTIONS = `Callback is a Hollywood life sim: you play one actor (and maybe director) from their twenties to 90.
+How a turn works:
+  1. new_game, then look. The hub shows age, standing, money, the calendar (your next quarters), your stance
+     (what free quarters do), the inbox (people asking you something) and actions (things you can choose to do).
+  2. Answer every inbox item with answer(item_id, option_id). Unanswered items take their default.
+  3. Optionally perform(action_id) (small work, find an agent, pitch a film...) or set_stance.
+  4. advance moves time forward. It stops early when someone asks you something.
+  5. history shows your films, timeline, roads not taken and people. obituary at the end.
+Play it as a story: describe what happens in plain words, and ask the player before every choice.`;
+
+interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; run: (a: Record<string, any>) => unknown }
+
+const games = new Map<string, Game>();
+let nextId = 1;
+
+function game(id: unknown): Game {
+  const g = games.get(String(id));
+  if (!g) throw new Error(`no game ${JSON.stringify(id)}; active: ${[...games.keys()].join(', ') || 'none'}`);
+  return g;
+}
+
+/** Everything a player needs to see between turns: the hub (ux/02), as plain data. */
+function hub(g: Game) {
+  return { status: g.status(), calendar: g.calendar(), stance: g.stance(), inbox: g.inbox(), actions: g.availableActions() };
+}
+
+const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
+const opts = Game.options();
+
+const TOOLS: Tool[] = [
+  {
+    name: 'options',
+    description: 'Backgrounds, ambitions and stances you can choose from.',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => opts,
+  },
+  {
+    name: 'new_game',
+    description: 'Start a new life. Building the world takes about 10 seconds at full size.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        background: str('Where you came from.', { enum: opts.backgrounds.map((b) => b.key) }),
+        ambition: str('What you are chasing.', { enum: opts.ambitions.map((a) => a.key) }),
+        name: str('Your name (optional; one is generated otherwise).'),
+        seed: { type: 'integer', description: 'Optional seed; the same seed builds the same world.' },
+        size: str('"full" (about 12,000 people, the real game) or "small" (fast, for testing).', { enum: ['full', 'small'] }),
+      },
+      required: ['background', 'ambition'],
+    },
+    run: (a) => {
+      const seed = Number.isInteger(a.seed) ? a.seed : Math.floor(Math.random() * 1_000_000);
+      const g = Game.create({ seed, background: a.background, ambition: a.ambition, name: a.name, size: a.size === 'small' ? 'small' : 'full' });
+      const id = `g${nextId++}`;
+      games.set(id, g);
+      return { game_id: id, seed, ...hub(g) };
+    },
+  },
+  {
+    name: 'look',
+    description: 'The hub: status, calendar, stance, inbox (things waiting on you) and available actions.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => hub(game(a.game_id)),
+  },
+  {
+    name: 'answer',
+    description: 'Answer an inbox item with one of its options. Returns what happened and the updated hub.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), item_id: str('Inbox item id.'), option_id: str('Option id from that item.') }, required: ['game_id', 'item_id', 'option_id'] },
+    run: (a) => { const g = game(a.game_id); const news = g.answer(a.item_id, a.option_id); return { news, ...hub(g) }; },
+  },
+  {
+    name: 'perform',
+    description: 'Do one of the available actions (small work, find an agent, pitch a film, call in a favour...).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), action_id: str('Action id from look().actions.') }, required: ['game_id', 'action_id'] },
+    run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g) }; },
+  },
+  {
+    name: 'set_stance',
+    description: 'Choose what your free quarters do: keep auditioning, take side work, or lie low.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), stance: str('Stance key.', { enum: opts.stances.map((s) => s.key) }) }, required: ['game_id', 'stance'] },
+    run: (a) => { const g = game(a.game_id); g.setStance(a.stance); return { stance: g.stance() }; },
+  },
+  {
+    name: 'advance',
+    description: 'Let time pass. Stops as soon as someone asks you something, at a year-end Reckoning, or when the life ends. Unanswered inbox items take their defaults.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), steps: { type: 'integer', description: 'How many advances to try (default 1, max 40). Stops early if the inbox fills.' } }, required: ['game_id'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      const steps = Math.max(1, Math.min(40, Number.isInteger(a.steps) ? a.steps : 1));
+      const news: unknown[] = [];
+      const reckonings: unknown[] = [];
+      let over = false;
+      for (let i = 0; i < steps; i++) {
+        const out = g.advance();
+        news.push(...out.news);
+        if (out.reckoning) reckonings.push(out.reckoning);
+        over = out.over;
+        if (over || g.inbox().length > 0) break;
+      }
+      return { news, reckonings, over, ...hub(g) };
+    },
+  },
+  {
+    name: 'history',
+    description: 'Look back over the career (never asks anything): films, timeline, road (roles passed on and what became of them), people, eras, or trades.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), view: str('Which view.', { enum: ['films', 'timeline', 'road', 'people', 'eras', 'trades'] }) }, required: ['game_id', 'view'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      switch (a.view) {
+        case 'films': return g.filmography();
+        case 'timeline': return g.timeline();
+        case 'road': return g.roadNotTaken();
+        case 'people': return g.people();
+        case 'eras': return g.eras();
+        case 'trades': return g.trades();
+        default: throw new Error(`unknown view ${a.view}`);
+      }
+    },
+  },
+  {
+    name: 'person',
+    description: 'Everything you know about one person in the world (their career, your history together).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), person_id: { type: 'integer', description: 'Person id from history(people) or status().people.' } }, required: ['game_id', 'person_id'] },
+    run: (a) => game(a.game_id).person(a.person_id),
+  },
+  {
+    name: 'obituary',
+    description: 'The life, judged against what you wanted. Available any time; final once the life is over.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => game(a.game_id).obituary(),
+  },
+  {
+    name: 'save_game',
+    description: 'Save a game to a JSON file.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), path: str('File path to write.') }, required: ['game_id', 'path'] },
+    run: (a) => { writeFileSync(a.path, JSON.stringify(game(a.game_id).save())); return { saved: a.path }; },
+  },
+  {
+    name: 'load_game',
+    description: 'Load a game saved with save_game.',
+    inputSchema: { type: 'object', properties: { path: str('File path to read.') }, required: ['path'] },
+    run: (a) => {
+      const g = Game.load(JSON.parse(readFileSync(a.path, 'utf8')) as SaveFile);
+      const id = `g${nextId++}`;
+      games.set(id, g);
+      return { game_id: id, ...hub(g) };
+    },
+  },
+  {
+    name: 'list_games',
+    description: 'Games held by this server.',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => [...games.entries()].map(([id, g]) => { const s = g.status(); return { game_id: id, name: s.name, age: s.age, over: g.isOver() }; }),
+  },
+  {
+    name: 'close_game',
+    description: 'Forget a game and free its memory.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => { game(a.game_id); games.delete(String(a.game_id)); return { closed: a.game_id }; },
+  },
+];
+
+const byName = new Map(TOOLS.map((t) => [t.name, t]));
+
+function handle(msg: any): unknown {
+  switch (msg.method) {
+    case 'initialize':
+      return { protocolVersion: msg.params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'callback-ts', version: '0.1.0' }, instructions: INSTRUCTIONS };
+    case 'ping':
+      return {};
+    case 'tools/list':
+      return { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };
+    case 'tools/call': {
+      const tool = byName.get(msg.params?.name);
+      if (!tool) return { isError: true, content: [{ type: 'text', text: `unknown tool ${msg.params?.name}` }] };
+      try {
+        const result = tool.run(msg.params?.arguments ?? {});
+        return { content: [{ type: 'text', text: JSON.stringify(result, null, 1) }] };
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text', text: e instanceof Error ? e.message : String(e) }] };
+      }
+    }
+    default:
+      throw Object.assign(new Error(`method not found: ${msg.method}`), { code: -32601 });
+  }
+}
+
+function send(obj: unknown): void {
+  process.stdout.write(JSON.stringify(obj) + '\n');
+}
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  let msg: any;
+  try { msg = JSON.parse(line); } catch { return send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); }
+  if (msg.id === undefined || msg.id === null) return; // a notification (e.g. notifications/initialized): no reply
+  try {
+    send({ jsonrpc: '2.0', id: msg.id, result: handle(msg) });
+  } catch (e: any) {
+    send({ jsonrpc: '2.0', id: msg.id, error: { code: e?.code ?? -32603, message: e?.message ?? String(e) } });
+  }
+});
+process.stderr.write('callback-ts MCP server ready\n');
