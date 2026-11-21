@@ -24,13 +24,15 @@ export abstract class WorldAction implements Action<World> {
     return null;
   }
 
-  /** Change the draft; return what happened. */
-  abstract apply(d: WorldDraft, rng: Rng): GameEvent[];
+  /** Change the draft, emitting the facts it caused to the log. */
+  abstract apply(d: WorldDraft, rng: Rng): void;
 
   perform(w: World, rng: Rng): Outcome<World> {
     const d = new WorldDraft(w);
-    const events = this.apply(d, rng);
-    return { state: d.seal(), events };
+    const from = w.log.size;
+    this.apply(d, rng);
+    const state = d.seal();
+    return { state, events: state.log.toArray(from) as GameEvent[] };
   }
 }
 
@@ -48,4 +50,3 @@ export function money(m: number): string {
   return m < 0 ? `−${s}` : s;
 }
 
-export const event = (kind: string, person: number | null, text: string): GameEvent => ({ kind, person, text });

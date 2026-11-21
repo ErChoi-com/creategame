@@ -3,6 +3,8 @@
  * plain-data view types from here, and nothing else.
  */
 export { Game, BACKGROUNDS } from './game.ts';
-export type { AdvanceResult, BackgroundKey, CalendarView, ChoiceView, CreateOptions, InboxView, NewsView } from './game.ts';
-export type { Stance, YearCard } from './player.ts';
+export type { AdvanceResult, BackgroundKey, CalendarView, ChoiceView, CreateOptions, InboxView, NewsView, YearCard } from './game.ts';
+export type { Stance } from './player.ts';
+export type { SaveFile } from './save.ts';
+export type { WorldEvent } from '../core/events.ts';
 export type { Ambition } from '../actor/ambition.ts';

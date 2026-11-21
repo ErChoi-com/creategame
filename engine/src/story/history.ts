@@ -1,0 +1,504 @@
+/**
+ * design/open-calendar-redesign.md §12.1 (the story layer) and §11.9 (your career's history): pure
+ * readings of the world event log. Nothing here changes the simulation; nothing here is read by it.
+ * One pass over the log builds a person's history; every view (the reveal, the filmography, the
+ * timeline, the road not taken, people, eras, the Reckoning, the obituary, the trades) is a function
+ * of that history. Checks such as "breakout", "typecast", "comeback" and "rival" are readings
+ * (§12.3), never engine events.
+ */
+import type { EventLog, WorldEvent } from '../core/events.ts';
+import { filmTitle, personName } from '../core/names.ts';
+import { AMBITIONS, AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
+import { GENRE_WORDS, GENRES, TYPE_WORDS, TYPES } from '../actor/persona.ts';
+import { standingBand } from '../actor/standing.ts';
+import { audienceWord, criticWord, moneyWords, movementWord, performanceWord, quarterWords, roiWord, yearOfQ } from './words.ts';
+import { MILESTONES, type MilestoneDef } from './milestones.ts';
+
+const BILLING_WORDS = ['the lead', 'a supporting part', 'a small part'];
+const KIND_WORDS = ['an indie', 'a studio picture', 'a tentpole', 'a sequel', 'a prestige drama', 'a TV season'];
+
+type Num = number;
+const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
+
+/** One credit, as the log records it. */
+export interface CreditFact {
+  readonly ev: number;
+  readonly t: number;
+  readonly year: number;
+  readonly film: number;
+  readonly title: string;
+  readonly kind: number;
+  readonly genre: number;
+  readonly budget: number;
+  readonly director: number;
+  readonly franchise: number;
+  readonly installment: number;
+  readonly critic: number;
+  readonly audience: number;
+  readonly gross: number;
+  readonly roi: number;
+  readonly edit: number;
+  readonly directing: boolean;
+  readonly billing: number;
+  readonly type: number;
+  readonly notices: number;
+  readonly performance: number;
+  readonly fee: number;
+  readonly flags: number;
+  readonly heatDelta: number;
+  readonly cast: readonly (readonly number[])[];
+  readonly causes: readonly number[];
+}
+
+export interface YearFact {
+  readonly year: number;
+  readonly t: number;
+  readonly d: WorldEvent['data'];
+}
+
+/** Everything the log says about one person, in order. */
+export interface History {
+  readonly seed: number;
+  readonly person: number;
+  readonly born: number;
+  readonly events: readonly WorldEvent[];
+  readonly credits: readonly CreditFact[];
+  readonly years: readonly YearFact[];
+  /** Awards by film: 'won' | 'nominated' | 'critics' | 'festival'. */
+  readonly awards: ReadonlyMap<number, readonly string[]>;
+}
+
+function credit(seed: number, person: number, e: WorldEvent): CreditFact | null {
+  const d = e.data;
+  const cast = (d.cast as readonly (readonly number[])[]) ?? [];
+  const mine = cast.find((x) => x[0] === person);
+  const directing = d.director === person;
+  if (!mine && !directing) return null;
+  return {
+    ev: e.id, t: e.t, year: yearOfQ(e.t), film: num(d.film), title: filmTitle(seed, num(d.film), num(d.installment)), kind: num(d.kind), genre: num(d.genre),
+    budget: num(d.budget), director: num(d.director), franchise: num(d.franchise), installment: num(d.installment), critic: num(d.critic), audience: num(d.audience),
+    gross: num(d.gross), roi: num(d.roi), edit: num(d.edit), directing: directing && !mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
+    notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: mine ? (mine[5] as Num) : 0, flags: mine ? (mine[6] as Num) : 0,
+    heatDelta: mine ? (mine[7] as Num) : 0, cast, causes: e.causes,
+  };
+}
+
+/** Add one event to a history (only if it is about this person). */
+function feed(h: { -readonly [K in keyof History]: History[K] } & { events: WorldEvent[]; credits: CreditFact[]; years: YearFact[]; awards: Map<number, string[]> }, e: WorldEvent): void {
+  if (!e.actors.includes(h.person)) return;
+  h.events.push(e);
+  if (e.kind === 'released') {
+    const c = credit(h.seed, h.person, e);
+    if (c) h.credits.push(c);
+  } else if (e.kind === 'year') h.years.push({ year: yearOfQ(e.t), t: e.t, d: e.data });
+  else if ((e.kind === 'won' || e.kind === 'nominated') && e.actors[0] === h.person) h.awards.set(num(e.data.film), [...(h.awards.get(num(e.data.film)) ?? []), e.kind]);
+  else if (e.kind === 'honour') h.awards.set(num(e.data.film), [...(h.awards.get(num(e.data.film)) ?? []), String(e.data.kind)]);
+}
+
+export function history(log: EventLog, seed: number, person: number, born: number): History {
+  return extendHistory({ seed, person, born, events: [], credits: [], years: [], awards: new Map(), seen: 0 }, log);
+}
+
+/**
+ * A history read up to the end of `log`, continuing from what `prev` already read. The log is
+ * append-only, so reading only the new records gives the same history as reading from the start.
+ */
+export function extendHistory(prev: History & { seen: number }, log: EventLog): History & { seen: number } {
+  const h = { ...prev, events: [...prev.events], credits: [...prev.credits], years: [...prev.years], awards: new Map(prev.awards as Map<number, string[]>) };
+  for (const e of log.since(prev.seen)) feed(h, e);
+  return { ...h, seen: log.size };
+}
+
+// ---- checks: readings, not events (§12.3) ----------------------------------------------------
+
+/** A breakout: Heat jumped by 10 or more on one film, from a small film or a small part. */
+export function isBreakout(c: CreditFact): boolean {
+  return !c.directing && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1);
+}
+
+/** The film after which the town only saw one thing in you (legibility crossed 70 that year). */
+export function typecastYear(h: History): number | null {
+  for (let k = 1; k < h.years.length; k++) {
+    if (num(h.years[k]?.d.legibility) > 70 && num(h.years[k - 1]?.d.legibility) <= 70) return h.years[k]?.year ?? null;
+  }
+  return null;
+}
+
+/** A comeback: a Heat jump of 8+ after four or more years with Heat under 25. */
+export function comebacks(h: History): CreditFact[] {
+  return h.credits.filter((c) => {
+    if (c.heatDelta < 8) return false;
+    const before = h.years.filter((y) => y.year < c.year).slice(-4);
+    return before.length === 4 && before.every((y) => num(y.d.heat) < 25);
+  });
+}
+
+/** Rivals: people you clashed with at least twice (shared nominations, a part one of you got). */
+export function rivals(h: History): number[] {
+  const n = new Map<number, number>();
+  for (const e of h.events) {
+    if (e.kind === 'nominated' || e.kind === 'won') for (const o of e.actors) if (o !== h.person) n.set(o, (n.get(o) ?? 0) + 1);
+    if (e.kind === 'passed_role' && num(e.data.tookIt) >= 0) n.set(num(e.data.tookIt), (n.get(num(e.data.tookIt)) ?? 0) + 1);
+  }
+  return [...n.entries()].filter(([, k]) => k >= 2).map(([o]) => o);
+}
+
+export interface Reached { readonly key: string; readonly text: string; readonly year: number }
+
+/** The facts a milestone check reads, kept as running totals while walking a history. */
+export interface MilestoneView {
+  readonly born: number;
+  readonly credits: readonly CreditFact[];
+  readonly honours: number;
+  readonly noms: number;
+  readonly wins: number;
+  readonly peakCash: number;
+  readonly cash: number;
+  readonly lastYear: number;
+  readonly asked: (kind: string) => boolean;
+}
+
+/** Walk a history once, calling `at` with the running view after each event. */
+function walk(h: History, at: (v: MilestoneView, e: WorldEvent) => void): MilestoneView {
+  const credits: CreditFact[] = [];
+  const asked = new Set<string>();
+  let honours = 0, noms = 0, wins = 0, peakCash = 0, cash = 0, lastYear = 0;
+  let ci = 0;
+  const view = (): MilestoneView => ({ born: h.born, credits, honours, noms, wins, peakCash, cash, lastYear, asked: (k) => asked.has(k) });
+  for (const e of h.events) {
+    if (e.kind === 'released') { while (ci < h.credits.length && (h.credits[ci] as CreditFact).ev <= e.id) credits.push(h.credits[ci++] as CreditFact); }
+    else if (e.kind === 'honour' || (e.kind === 'short' && e.data.festival === true)) honours++;
+    else if ((e.kind === 'nominated' || e.kind === 'won') && e.actors[0] === h.person) { noms++; if (e.kind === 'won') wins++; }
+    else if (e.kind === 'year') { cash = num(e.data.cash); peakCash = Math.max(peakCash, cash); lastYear = yearOfQ(e.t); }
+    else if (e.kind === 'asked') asked.add(String(e.data.kind));
+    else continue;
+    at(view(), e);
+  }
+  return view();
+}
+
+/** The view as of the end of the history. */
+export function viewAt(h: History): MilestoneView {
+  return walk(h, () => undefined);
+}
+
+const reachedCache = new WeakMap<History, Map<Ambition, Reached[]>>();
+
+/** Milestones in the order they were reached, from the log alone. */
+export function milestones(h: History, ambition: Ambition): Reached[] {
+  const memo = reachedCache.get(h)?.get(ambition);
+  if (memo) return memo;
+  const out: Reached[] = [];
+  const defs = MILESTONES[ambition];
+  walk(h, (v, e) => {
+    for (const m of defs) if (!out.some((r) => r.key === m.key) && m.reached(v)) out.push({ key: m.key, text: m.text, year: yearOfQ(e.t) });
+  });
+  const map = reachedCache.get(h) ?? new Map<Ambition, Reached[]>();
+  map.set(ambition, out);
+  reachedCache.set(h, map);
+  return out;
+}
+export type { MilestoneDef };
+
+// ---- the reveal ---------------------------------------------------------------------------------
+
+/**
+ * Your own read of the day (part-04 §4.7): the hidden Performance seen through noise that narrows
+ * with experience (credits so far) and with a director you've worked with before.
+ */
+export function selfRead(h: History, c: CreditFact): string {
+  const before = h.credits.filter((x) => x.ev < c.ev);
+  const knows = before.some((x) => x.director === c.director);
+  const sd = Math.max(3, 18 - 0.8 * Math.min(before.length, 14) - (knows ? 5 : 0));
+  const u = ((c.film * 2654435761) >>> 0) / 4294967296;
+  const z = Math.sqrt(-2 * Math.log(Math.max(u, 1e-9))) * Math.cos(2 * Math.PI * (((c.ev * 40503) % 65536) / 65536));
+  const guess = c.performance + sd * z;
+  const felt = guess >= 80 ? 'extraordinary' : guess >= 65 ? 'strong' : guess >= 50 ? 'solid' : guess >= 35 ? 'uneven' : 'a rough one';
+  const sure = sd <= 6 ? 'You’re sure.' : sd <= 11 ? 'You think so.' : 'You honestly can’t tell.';
+  return `On the day it felt ${felt}. ${sure}`;
+}
+
+export function revealLines(h: History, c: CreditFact): (readonly [string, string])[] {
+  const edit = c.edit > 0.6 ? 'The edit was kind to it.' : c.edit < -0.6 ? 'The edit buried it.' : 'The edit did its job.';
+  const box = `${roiWord(c.roi)}, $${c.gross.toFixed(0)}M`;
+  if (c.directing) return [['Your film', criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], ['Box office', box]];
+  return [['Your work', `${performanceWord(c.notices)} notices. ${selfRead(h, c)}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], ['Box office', box]];
+}
+
+// ---- the filmography (§11.9) ----------------------------------------------------------------------
+
+export interface FilmRow {
+  readonly film: number;
+  readonly title: string;
+  readonly year: number;
+  readonly age: number;
+  readonly part: string;
+  readonly kind: string;
+  readonly genre: string;
+  readonly director: string;
+  readonly costars: readonly string[];
+  readonly reviews: string;
+  readonly audience: string;
+  readonly boxOffice: string;
+  readonly awards: readonly string[];
+  readonly whatItDid: string | null;
+  readonly reveal: readonly (readonly [string, string])[];
+}
+
+export function filmography(h: History): FilmRow[] {
+  const tc = typecastYear(h);
+  let leads = 0;
+  let best = 0;
+  return h.credits.map((c, k) => {
+    const others = c.cast.filter((x) => x[0] !== h.person).sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 2).map((x) => personName(h.seed, x[0] as number));
+    let did: string | null = null;
+    if (k === 0) did = 'Your first credit.';
+    if (!c.directing && c.billing === 0 && leads++ === 0 && k > 0) did = 'Your first lead.';
+    if (isBreakout(c)) did = 'Your breakout.';
+    if (c.directing && h.credits.filter((x) => x.directing && x.ev < c.ev).length === 0) did = 'Your first film as a director.';
+    if (tc !== null && c.year === tc && h.credits.filter((x) => x.year === tc).at(-1)?.ev === c.ev) did = 'The one that typecast you.';
+    if (!c.directing && c.billing <= 1 && c.notices > best + 4 && k > 2) { best = c.notices; did ??= 'The best work of your career, so far.'; }
+    if (!c.directing && c.heatDelta <= -6) did ??= 'It cost you.';
+    if (!c.directing) best = Math.max(best, c.notices);
+    const aw = (h.awards.get(c.film) ?? []).map((a) => (a === 'won' ? 'won' : a === 'nominated' ? 'nominated' : a === 'critics' ? 'a critics’ prize' : 'a festival prize'));
+    return {
+      film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: c.directing ? 'director' : BILLING_WORDS[c.billing] ?? 'a part',
+      kind: KIND_WORDS[c.kind] ?? 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? 'you' : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
+      costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: did,
+      reveal: revealLines(h, c),
+    };
+  });
+}
+
+// ---- the timeline (§11.9) ---------------------------------------------------------------------------
+
+export interface Moment { readonly year: number; readonly age: number; readonly text: string }
+
+export function timeline(h: History, ambition: Ambition, collaboratorDeaths: readonly { year: number; who: number }[]): Moment[] {
+  const out: Moment[] = [];
+  const add = (year: number, text: string): void => { out.push({ year, age: year - h.born, text }); };
+  const first = h.credits[0];
+  if (first) add(first.year, `Your first credit: ${first.title}.`);
+  const firstLead = h.credits.find((c) => !c.directing && c.billing === 0);
+  if (firstLead && firstLead !== first) add(firstLead.year, `Your first lead: ${firstLead.title}.`);
+  for (const c of h.credits) if (isBreakout(c)) add(c.year, `${c.title} made people notice you.`);
+  for (const c of comebacks(h)) add(c.year, `${c.title} brought you back.`);
+  const tc = typecastYear(h);
+  if (tc !== null) add(tc, 'The town decided what you are.');
+  const firstDirected = h.credits.find((c) => c.directing);
+  if (firstDirected) add(firstDirected.year, `You directed your first film: ${firstDirected.title}.`);
+  for (const e of h.events) {
+    const y = yearOfQ(e.t);
+    if (e.kind === 'agent_signed' && e.actors[0] === h.person) add(y, `You signed with ${personName(h.seed, num(e.data.agent))}.`);
+    if ((e.kind === 'agent_left' || e.kind === 'agent_dropped') && e.actors[0] === h.person) add(y, `You and ${personName(h.seed, num(e.data.agent))} parted ways.`);
+    if (e.kind === 'won' && e.actors[0] === h.person) add(y, `You won, for ${filmTitle(h.seed, num(e.data.film), 0)}.`);
+    if (e.kind === 'nominated' && e.actors[0] === h.person) add(y, `Nominated, for ${filmTitle(h.seed, num(e.data.film), 0)}.`);
+    if (e.kind === 'era') add(y, 'The industry turned under you.');
+    if (e.kind === 'refocused') add(y, `You changed what you wanted: ${AMBITION_NAMES[e.data.ambition as Ambition] ?? ''}.`);
+    if (e.kind === 'holdout' && e.data.held === true) add(y, e.data.result === 'paid' ? 'You held out, and they paid.' : e.data.result === 'recast' ? 'You held out, and they recast you.' : 'You held out. They didn’t budge.');
+  }
+  for (const m of milestones(h, ambition)) add(m.year, `${AMBITION_NAMES[ambition]}: ${m.text}`);
+  for (const d of collaboratorDeaths) add(d.year, `${personName(h.seed, d.who)} died.`);
+  return out.sort((a, b) => a.year - b.year);
+}
+
+// ---- the road not taken (§11.9) ---------------------------------------------------------------------
+
+export interface RoadNotTaken { readonly title: string; readonly year: number; readonly part: string; readonly tookIt: string; readonly outcome: string }
+
+export function roadNotTaken(h: History, releases: ReadonlyMap<number, WorldEvent>): RoadNotTaken[] {
+  const out: RoadNotTaken[] = [];
+  for (const e of h.events) {
+    if (e.kind !== 'passed_role') continue;
+    const rel = releases.get(num(e.data.film));
+    if (!rel) continue; // only once it resolves
+    const took = num(e.data.tookIt);
+    const theirs = ((rel.data.cast as readonly (readonly number[])[]) ?? []).find((x) => x[0] === took);
+    const heatDelta = theirs ? (theirs[7] as number) : 0;
+    const name = took >= 0 ? personName(h.seed, took) : 'nobody';
+    const outcome = took >= 0 && heatDelta >= 10 ? `It made ${name} a star.` : num(rel.data.critic) >= 72 ? 'The critics loved it.' : num(rel.data.roi) >= 2 ? 'It made a fortune.' : num(rel.data.roi) < 0.9 ? 'It flopped.' : 'It came and went.';
+    out.push({ title: filmTitle(h.seed, num(rel.data.film), num(rel.data.installment)), year: yearOfQ(rel.t), part: BILLING_WORDS[num(e.data.billing)] ?? 'a part', tookIt: name, outcome });
+  }
+  return out;
+}
+
+// ---- people (§11.9): any two people's shared history ------------------------------------------------
+
+export interface Together {
+  readonly name: string;
+  readonly met: string;
+  readonly films: readonly { title: string; year: number }[];
+  readonly favours: number;
+  readonly fallings: number;
+}
+
+export function together(h: History, other: number): Together {
+  const films: { title: string; year: number }[] = [];
+  let met = '';
+  let favours = 0;
+  let fallings = 0;
+  for (const e of h.events) {
+    if (!e.actors.includes(other)) continue;
+    const y = yearOfQ(e.t);
+    if (e.kind === 'released') films.push({ title: filmTitle(h.seed, num(e.data.film), num(e.data.installment)), year: y });
+    if (!met) {
+      if (e.kind === 'released') met = `on ${filmTitle(h.seed, num(e.data.film), num(e.data.installment))}, ${y}`;
+      else if (e.kind === 'small_work' || e.kind === 'short') met = `on a small job, ${y}`;
+      else if (e.kind.startsWith('agent')) met = `in a meeting, ${y}`;
+      else if (e.kind === 'nominated' || e.kind === 'won') met = `at the awards, ${y}`;
+      else if (e.kind === 'passed_role') met = `when they took a part you passed on, ${y}`;
+    }
+    if (e.kind === 'favour_owed' || e.kind === 'favour_called') favours++;
+    if (e.kind === 'moment' && num(e.data.delta) < 0) fallings++;
+    if (e.kind === 'holdout' && e.data.result === 'recast') fallings++;
+  }
+  return { name: personName(h.seed, other), met: met || 'you never really met', films, favours, fallings };
+}
+
+// ---- standing and money by era (§11.9) --------------------------------------------------------------
+
+export function eras(h: History): { label: string; standing: string; money: string }[] {
+  const by = new Map<number, YearFact[]>();
+  for (const y of h.years) {
+    const decade = Math.floor((y.year - h.born) / 10) * 10;
+    by.set(decade, [...(by.get(decade) ?? []), y]);
+  }
+  return [...by.entries()].map(([dec, ys]) => {
+    const peak = Math.max(...ys.map((y) => num(y.d.standing)));
+    const last = ys[ys.length - 1] as YearFact;
+    return { label: dec < 20 ? 'Your teens' : `Your ${dec}s`, standing: standingBand(peak), money: moneyWords(num(last.d.cash), num(last.d.floor)) };
+  });
+}
+
+// ---- the Reckoning (§3.5) ---------------------------------------------------------------------------
+
+export interface YearCard {
+  readonly year: number;
+  readonly age: number;
+  readonly films: readonly string[];
+  readonly standing: string;
+  readonly movement: string;
+  readonly money: string;
+  readonly ambition: string;
+  readonly drive: string;
+  readonly extra: string | null;
+  readonly prompts: number;
+}
+
+export function progressWords(h: History, ambition: Ambition): string {
+  const done = milestones(h, ambition).length;
+  const next = MILESTONES[ambition].find((m) => !milestones(h, ambition).some((r) => r.key === m.key));
+  return `${done} of 4${next ? `. Next: ${next.text.replace(/\.$/, '').toLowerCase()}` : '. All of it.'}`;
+}
+
+export function driveSentence(drive: number, rising: boolean): string {
+  if (drive >= 75) return rising ? 'You wake up wanting to work.' : 'You still love this. Most days.';
+  if (drive >= 55) return rising ? 'This is starting to feel like the life you wanted.' : 'You’re doing fine. You’re not sure it’s what you wanted.';
+  if (drive >= 35) return 'Some mornings it’s hard to remember why you started.';
+  return 'You’ve stopped wanting it. People can tell.';
+}
+
+export function yearCard(h: History, ambition: Ambition, year: number): YearCard | null {
+  const k = h.years.findIndex((y) => y.year === year);
+  const y = h.years[k];
+  if (!y) return null;
+  const prev = h.years[k - 1];
+  const films = h.credits.filter((c) => c.year === year).map((c) => c.title);
+  const prompts = h.events.filter((e) => e.kind === 'asked' && yearOfQ(e.t) === year).length;
+  const reached = milestones(h, ambition).filter((m) => m.year === year);
+  const w = (y.d.weights as readonly number[]) ?? [];
+  const pw = (prev?.d.weights as readonly number[]) ?? w;
+  const main = AMBITIONS.indexOf(ambition);
+  let lean: string | null = null;
+  for (let a = 0; a < 6; a++) if (a !== main && (w[a] ?? 0) - (pw[a] ?? 0) >= 0.04) lean = `You find yourself wanting ${AMBITION_NAMES[AMBITIONS[a] as Ambition].replace('The ', '').toLowerCase()} more than you used to.`;
+  const extra = reached.length ? `${AMBITION_NAMES[ambition]}: ${reached.map((r) => r.text).join(' ')}` : lean;
+  return {
+    year, age: year - h.born, films, standing: standingBand(num(y.d.standing)), movement: movementWord(num(y.d.heat), num(y.d.heatLast)),
+    money: moneyWords(num(y.d.cash), num(y.d.floor)), ambition: `${AMBITION_NAMES[ambition]}: ${progressWords(h, ambition)}`,
+    drive: driveSentence(num(y.d.drive), num(y.d.drive) >= num(prev?.d.drive ?? y.d.drive)), extra, prompts,
+  };
+}
+
+// ---- news: the player's fresh facts, as sentences ---------------------------------------------------
+
+export interface NewsLine { readonly when: string; readonly kind: string; readonly text: string; readonly lines: readonly (readonly [string, string])[] }
+
+/** Sentences for the player's events with ids in [from, to). Quiet quarters fold into one line (§11.7). */
+export function news(h: History, all: EventLog, from: number, to: number, now: number, stance: string, busyQuarters: ReadonlySet<number>): NewsLine[] {
+  const out: NewsLine[] = [];
+  const mine = h.events.filter((e) => e.id >= from && e.id < to);
+  const seen = new Set<number>();
+  const firstQ = all.get(from)?.t ?? now;
+  for (let q = firstQ; q < now; q++) {
+    const here = mine.filter((e) => e.t === q && e.kind !== 'asked' && e.kind !== 'year' && e.kind !== 'genres');
+    if (!here.length && !busyQuarters.has(q)) {
+      const text = stance === 'side' ? 'side work' : stance === 'low' ? 'lying low' : 'auditions, nothing landed';
+      const prev = out[out.length - 1];
+      if (prev?.kind === 'quiet' && prev.text.endsWith(`${text}.`)) {
+        out[out.length - 1] = { ...prev, when: `${prev.when.split(' to ')[0]} to ${quarterWords(q, now)}`, text: `${(prev.when.split(' to ')[0] ?? '').replace(/^./, (s) => s.toUpperCase())} to ${quarterWords(q, now)}: ${text}.` };
+      } else out.push({ when: quarterWords(q, now), kind: 'quiet', text: `${quarterWords(q, now).replace(/^./, (s) => s.toUpperCase())}: ${text}.`, lines: [] });
+    }
+    for (const e of here) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      const line = sentence(h, e);
+      if (line) out.push({ when: quarterWords(e.t, now), kind: line.kind, text: line.text, lines: line.lines ?? [] });
+    }
+  }
+  return out;
+}
+
+function sentence(h: History, e: WorldEvent): { kind: string; text: string; lines?: (readonly [string, string])[] } | null {
+  const s = h.seed;
+  const d = e.data;
+  const title = (): string => filmTitle(s, num(d.film), num(d.installment));
+  switch (e.kind) {
+    case 'released': {
+      const c = h.credits.find((x) => x.ev === e.id);
+      return c ? { kind: 'reveal', text: `${c.title} is out.`, lines: revealLines(h, c) } : null;
+    }
+    case 'took_role': return { kind: 'work', text: `You’re in ${filmTitle(s, num(d.film), 0)}.` };
+    case 'collapsed': return { kind: 'work', text: `${filmTitle(s, num(d.film), 0)} fell apart before cameras rolled.` };
+    case 'small_work': return { kind: 'work', text: `${String(d.kind) === 'theatre' ? 'A theatre run' : String(d.kind) === 'student' ? 'A student film' : String(d.kind) === 'commercial' ? 'A commercial' : 'Background work'}, done.${num(d.met) >= 0 ? ` You got to know ${personName(s, num(d.met))}.` : ''}` };
+    case 'short': return { kind: 'work', text: d.festival ? 'Your short played a festival. People asked who you were.' : 'You made a short. It’s fine. Your friends liked it.' };
+    case 'moment': return { kind: 'moment', text: d.landed === false ? 'It didn’t land. They noticed.' : d.gamble ? (num(d.delta) > 2 ? 'Something happened on that take.' : 'You’re not sure it worked.') : 'Done.' };
+    case 'pitched': return { kind: 'work', text: d.success ? `Someone said yes. You’re directing ${filmTitle(s, num(d.film), 0)}.` : 'You pitched it all quarter. Nobody bit.' };
+    case 'favour_called': return { kind: 'work', text: `${personName(s, num(d.from))} said yes. There’s a part for you in their next film.` };
+    case 'favour_owed': return { kind: 'people', text: `${personName(s, num(d.from))} owes you one now.` };
+    case 'agent_search': return (d.found as readonly number[]).length ? null : { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you.' };
+    case 'agent_signed': return { kind: 'agent', text: `You signed with ${personName(s, num(d.agent))}.` };
+    case 'agent_dropped': return { kind: 'agent', text: `${personName(s, num(d.agent))} let you go. Nobody is calling on your behalf now.` };
+    case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${filmTitle(s, num(d.film), 0)}.` } : null;
+    case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${filmTitle(s, num(d.film), 0)}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };
+    case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${filmTitle(s, num(d.film), 0)}.` : `A critics’ prize for ${filmTitle(s, num(d.film), 0)}.` };
+    case 'campaign': return d.caught ? { kind: 'awards', text: 'The trades called out your category play. It’s a story now.' } : null;
+    case 'holdout': return d.held ? { kind: 'work', text: d.result === 'paid' ? `They paid. Your fee on ${title()} went up.` : d.result === 'recast' ? `They called your bluff and recast you. ${personName(s, num(d.tookIt))} is in ${title()} now.` : `They didn’t budge. You’re still in ${title()}.` } : null;
+    case 'era': return { kind: 'world', text: `The industry has turned. ${GENRE_WORDS[GENRES[num(d.rose)] ?? 'drama']} is suddenly everywhere; ${GENRE_WORDS[GENRES[num(d.fell)] ?? 'drama']} can’t get made.` };
+    case 'cut_floor': return { kind: 'money', text: 'You sold the second house. The staff are gone. You sleep better.' };
+    case 'disappeared': return { kind: 'work', text: 'You go quiet. People notice, eventually.' };
+    case 'refocused': return { kind: 'drive', text: `You want something different now: ${AMBITION_NAMES[d.ambition as Ambition] ?? ''}.` };
+    case 'passed_role': return null;
+    default: return null;
+  }
+}
+
+// ---- the trades (part-10 §10.0) -----------------------------------------------------------------
+
+export function trades(log: EventLog, seed: number, year: number): string[] {
+  const out: string[] = [];
+  for (const e of log.since(0)) {
+    if (yearOfQ(e.t) !== year) continue;
+    const d = e.data;
+    if (e.kind === 'released' && (num(d.critic) >= 82 || num(d.gross) >= 400)) {
+      const lead = ((d.cast as readonly (readonly number[])[]) ?? []).find((x) => x[1] === 0);
+      const t = filmTitle(seed, num(d.film), num(d.installment));
+      out.push(num(d.critic) >= 82 ? `Critics are calling ${t} the film of the year.${lead ? ` ${personName(seed, lead[0] as number)} leads it.` : ''}` : `${t} is a runaway hit${lead ? ` for ${personName(seed, lead[0] as number)}` : ''}.`);
+    }
+    if (e.kind === 'won') out.push(`${personName(seed, e.actors[0] ?? 0)} wins best ${String(d.category)} performance.`);
+    if (e.kind === 'died' && (num(d.wins) > 0 || num(d.credits) >= 40)) out.push(`${personName(seed, e.actors[0] ?? 0)} has died, aged ${num(d.age)}.`);
+    if (e.kind === 'era') out.push('The industry has turned.');
+  }
+  return out.slice(0, 12);
+}
+
+export { TYPE_WORDS, TYPES };

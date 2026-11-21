@@ -2,36 +2,37 @@
  * design/open-calendar-redesign.md §3.1 ("actions = you asking the world, once"), §11.2 (bottom
  * rungs), §11.3 (the agent), §8.3 (directing open from the start), part-06 §6.2 (favours) and
  * §6.6 (Disappear), part-11 §11.6 (cutting the floor), part-00 §0.4 (refocus once). Each action
- * appears only when it can do something (§2 goal 4, reveal by relevance).
+ * appears only when it can do something (§2 goal 4) and records what happened as facts (§12.2).
  */
 import { clamp } from '../core/util.ts';
-import type { ActionView, Cost, GameEvent } from '../core/interfaces.ts';
+import type { ActionView, Cost } from '../core/interfaces.ts';
 import type { Rng } from '../core/rng.ts';
 import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition, type FilmKind } from '../actor/ambition.ts';
-import { standingScore, type Standing } from '../actor/standing.ts';
+import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { topIndex } from '../actor/persona.ts';
 import { chanceWords, pitchChance } from '../director/director.ts';
-import { AGENCY_WORDS, agencyKind, signChance } from '../leverage/agents.ts';
+import { AGENCY_WORDS, agencyKind, signUtility } from '../leverage/agents.ts';
 import { CUT_FLOOR_AFFECTION_COST } from '../life/money.ts';
 import { ensure, slotsOf, workedTogether } from '../rolodex/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
-import { WorldAction, costWords, event, money } from './actions.ts';
+import { personName } from '../core/names.ts';
+import { money } from '../story/money.ts';
+import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { player, pushItem, pushNews, setPlayer } from './inbox.ts';
+import { player, pushItem, setPlayer } from './inbox.ts';
 import { newFilm } from './market.ts';
 import { onBooked } from './beats.ts';
-import { filmTitle, personName } from './names.ts';
 import { bookingMask, FLAG, ROLE, yearOf, type PEOPLE, type World } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
+type Reader = { get(c: Col, i: number): number };
 
-function standing(p: { get(c: Col, i: number): number }, i: number): Standing {
+function standing(p: Reader, i: number): Standing {
   return { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
 }
 
 function freeNow(w: World, quarters = 1): boolean {
-  const mask = (1 << quarters) - 1;
-  return (w.people.get('booked', w.player.id) & mask) === 0;
+  return (w.people.get('booked', w.player.id) & ((1 << quarters) - 1)) === 0;
 }
 
 function book(d: WorldDraft, quarters: number): void {
@@ -75,6 +76,19 @@ export const SMALL_WORK: Record<string, SmallWorkDef> = {
   student: { label: 'A student film', detail: 'Unpaid. The director might be somebody one day.', quarters: 1, pay: 0, recognition: 3, craft: 1, prestige: 0.5, affection: 0, meet: ROLE.director, young: true },
 };
 
+function doSmallWork(d: WorldDraft, r: Rng, kind: string, scale: number, auto: boolean): void {
+  const s = SMALL_WORK[kind] as SmallWorkDef;
+  const i = player(d).id;
+  const p = d.people;
+  p.set('yIncome', i, p.get('yIncome', i) + s.pay);
+  p.set('recognition', i, clamp(p.get('recognition', i) + s.recognition * scale, 0, 100));
+  p.set('craft', i, clamp(p.get('craft', i) + s.craft * scale, 0, 100));
+  p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige * scale, 0, 100));
+  p.set('affection', i, clamp(p.get('affection', i) + s.affection * scale, 0, 100));
+  const met = !auto || r.chance(0.3) ? meet(d, r, s.meet, 8 + r.uniform(0, 8), s.young) : -1;
+  d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, auto });
+}
+
 export class SmallWork extends WorldAction {
   readonly key = 'small_work';
   readonly id: string;
@@ -86,20 +100,9 @@ export class SmallWork extends WorldAction {
     const s = this.def();
     return { id: this.id, group: 'small work', label: s.label, detail: s.detail, cost: costWords(this.cost()) };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
-    const s = this.def();
-    const i = player(d).id;
-    const p = d.people;
-    book(d, s.quarters);
-    p.set('yIncome', i, p.get('yIncome', i) + s.pay);
-    p.set('recognition', i, clamp(p.get('recognition', i) + s.recognition, 0, 100));
-    p.set('craft', i, clamp(p.get('craft', i) + s.craft, 0, 100));
-    p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige, 0, 100));
-    p.set('affection', i, clamp(p.get('affection', i) + s.affection, 0, 100));
-    const who = meet(d, r, s.meet, 8 + r.uniform(0, 8), s.young);
-    const text = `${s.label}, done.${who >= 0 ? ` You got to know ${personName(d.base.seed, who)}.` : ''}`;
-    pushNews(d, { kind: 'work', text });
-    return [event('small_work', i, text)];
+  apply(d: WorldDraft, r: Rng): void {
+    book(d, this.def().quarters);
+    doSmallWork(d, r, this.kind, 1, false);
   }
 }
 
@@ -114,7 +117,7 @@ export class MakeShort extends WorldAction {
   describe(): ActionView {
     return { id: this.id, group: 'small work', label: 'Make your own short', detail: 'Write it, shoot it, star in it. If it’s good, it might play a festival.', cost: costWords(this.cost()) };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
+  apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
     const p = d.people;
     book(d, 1);
@@ -122,19 +125,27 @@ export class MakeShort extends WorldAction {
     const quality = (p.get('craft', i) + p.get('gift', i)) / 2 + r.gauss(0, 15);
     const festival = quality >= 62;
     p.set('recognition', i, clamp(p.get('recognition', i) + (festival ? 9 : 2), 0, 100));
+    let met = -1;
     if (festival) {
       p.set('prestige', i, clamp(p.get('prestige', i) + 3, 0, 100));
       p.set('honours', i, p.get('honours', i) + 1);
       p.set('yHonours', i, p.get('yHonours', i) + 1);
-      meet(d, r, ROLE.director | ROLE.agent, 15, false);
+      met = meet(d, r, ROLE.director | ROLE.agent, 15, false);
     }
-    const text = festival ? 'Your short played a festival. People asked who you were.' : 'You made a short. It’s fine. Your friends liked it.';
-    pushNews(d, { kind: 'work', text });
-    return [event('short', i, text)];
+    d.emit('short', [i, ...(met >= 0 ? [met] : [])], { festival, quality: Math.round(quality), met });
   }
 }
 
-// ---- agents (§11.3) ---------------------------------------------------------------------------
+// ---- agents (§11.3, §12.3) ----------------------------------------------------------------------
+
+function agentWeights(p: Reader, a: number): number[] {
+  return [p.get('w0', a), p.get('w1', a), p.get('w2', a), p.get('w3', a), p.get('w4', a), p.get('w5', a)];
+}
+
+function playerAsClient(p: Reader, i: number, year: number) {
+  const years = Math.max(1, year - p.get('cohort', i) + 1);
+  return { craft: p.get('craft', i), gift: p.get('gift', i), heat: p.get('heat', i), prestige: p.get('prestige', i), recognition: p.get('recognition', i), quote: quote(standing(p, i), 50), creditsPerYear: p.get('credits', i) / years };
+}
 
 export class SeekAgent extends WorldAction {
   readonly key = 'seek_agent';
@@ -143,29 +154,28 @@ export class SeekAgent extends WorldAction {
   override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
   describe(w: World): ActionView {
     const p = w.people;
-    const visible = 0.6 * p.get('recognition', w.player.id) + p.get('heat', w.player.id);
-    return { id: this.id, group: 'agent', label: 'Find an agent', detail: `A quarter of meetings. Agents want to see work first: ${chanceWords(signChance('boutique', visible))}.`, cost: costWords(this.cost()) };
+    const i = w.player.id;
+    const visible = p.get('recognition', i) + p.get('heat', i);
+    return { id: this.id, group: 'agent', label: 'Find an agent', detail: `A quarter of meetings. Agents sign people they think will earn: ${chanceWords(clamp(visible / 40, 0.05, 0.9))}.`, cost: costWords(this.cost()) };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
+  apply(d: WorldDraft, r: Rng): void {
     const p = d.people;
     const i = player(d).id;
+    const year = yearOf(d.field('q'));
     book(d, 1);
-    const visible = 0.6 * p.get('recognition', i) + p.get('heat', i);
-    const options: WorldAction[] = [];
-    for (let k = 0; k < 60 && options.length < 2; k++) {
+    // You meet a handful of agents; each decides by their own utility.
+    const yes: number[] = [];
+    for (let k = 0; k < 80 && yes.length < 2; k++) {
       const a = r.int(0, p.size - 1);
-      if (!(p.get('role', a) & ROLE.agent) || (p.get('flags', a) & FLAG.alive) === 0) continue;
+      if (!(p.get('role', a) & ROLE.agent) || (p.get('flags', a) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
       const kind = agencyKind(standingScore(standing(p, a)));
-      if (options.some((o) => o instanceof SignAgent && agencyKind(standingScore(standing(p, o.agent))) === kind)) continue;
-      if (r.chance(signChance(kind, visible) + 0.15)) options.push(new SignAgent(a));
+      if (yes.some((x) => agencyKind(standingScore(standing(p, x))) === kind)) continue;
+      if (signUtility(agentWeights(p, a), playerAsClient(p, i, year), p.get('clients', a), kind) + 0.2 * r.gumbel() > 0) yes.push(a);
     }
-    if (!options.length) {
-      pushNews(d, { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you. Do some work people can see.' });
-      return [];
-    }
-    options.push(new NoAgent());
-    pushItem(d, { kind: 'agent', title: 'An agent will take you on', body: 'It costs a cut of everything you earn.', options, defaultIndex: options.length - 1, deadline: d.field('q') });
-    return [];
+    const ev = d.emit('agent_search', [i, ...yes], { found: yes });
+    if (!yes.length) return;
+    const options: WorldAction[] = [...yes.map((a) => new SignAgent(a)), new NoAgent(yes[0] as number)];
+    pushItem(d, { kind: 'agent', film: -1, about: yes.join(','), options, defaultIndex: options.length - 1, deadline: d.field('q') }, [ev]);
   }
 }
 
@@ -175,22 +185,25 @@ export class SignAgent extends WorldAction {
   constructor(readonly agent: number) { super(); this.id = `agent:${agent}`; }
   describe(w: World): ActionView {
     const kind = agencyKind(standingScore(standing(w.people, this.agent)));
-    return { id: this.id, group: 'agent', label: `Sign with ${personName(w.seed, this.agent)}`, detail: `${AGENCY_WORDS[kind]}.`, cost: kind === 'big' ? '15% of everything' : '10% of everything' };
+    return { id: this.id, group: 'agent', label: `Sign with ${personName(w.seed, this.agent)}`, detail: `${AGENCY_WORDS[kind]}. They have ${w.people.get('clients', this.agent)} other clients.`, cost: kind === 'big' ? '15% of everything' : '10% of everything' };
   }
-  apply(d: WorldDraft): GameEvent[] {
+  apply(d: WorldDraft): void {
     const i = player(d).id;
     d.people.set('agent', i, this.agent);
+    d.people.set('clients', this.agent, d.people.get('clients', this.agent) + 1);
     ensure(d.edges, i, this.agent, yearOf(d.field('q')));
-    pushNews(d, { kind: 'agent', text: `You signed with ${personName(d.base.seed, this.agent)}.` });
-    return [];
+    d.emit('agent_signed', [i, this.agent], { agent: this.agent, client: i });
   }
 }
 
 export class NoAgent extends WorldAction {
   readonly key = 'no_agent';
-  readonly id = 'no_agent';
+  readonly id: string;
+  constructor(readonly agent: number) { super(); this.id = `no_agent:${agent}`; }
   describe(): ActionView { return { id: this.id, group: 'agent', label: 'Not yet', detail: 'Keep your whole fee, and find your own way into rooms.', cost: 'free' }; }
-  apply(): GameEvent[] { return []; }
+  apply(d: WorldDraft): void {
+    d.emit('agent_declined', [player(d).id, this.agent], { agent: this.agent });
+  }
 }
 
 export class DropAgent extends WorldAction {
@@ -199,9 +212,11 @@ export class DropAgent extends WorldAction {
   describe(w: World): ActionView {
     return { id: this.id, group: 'agent', label: `Leave ${personName(w.seed, w.people.get('agent', w.player.id))}`, detail: 'Keep their cut. Lose their reach.', cost: 'free' };
   }
-  apply(d: WorldDraft): GameEvent[] {
-    d.people.set('agent', player(d).id, -1);
-    return [];
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const a = d.people.get('agent', i);
+    d.people.set('agent', i, -1);
+    d.emit('agent_left', [i, a], { agent: a });
   }
 }
 
@@ -218,14 +233,13 @@ export class Campaign extends WorldAction {
     if (this.spend === 0) return { id: this.id, group: 'awards', label: 'Let the work speak', detail: 'No campaign. Some voters respect that. Most don’t notice.', cost: 'free' };
     return { id: this.id, group: 'awards', label: this.spend >= 1 ? 'Campaign hard' : 'Campaign quietly', detail: this.spend >= 1 ? 'Lunches, screenings, a publicist. It moves votes.' : 'A few screenings and the right dinners.', cost: money(this.spend) };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
+  apply(d: WorldDraft, r: Rng): void {
+    const i = player(d).id;
     setPlayer(d, () => ({ campaign: { row: this.row, spend: this.spend, fraud: this.fraud } }));
-    if (this.fraud && r.chance(0.35)) {
-      const i = player(d).id;
-      d.people.set('notoriety', i, clamp(d.people.get('notoriety', i) + 6, 0, 100));
-      pushNews(d, { kind: 'awards', text: 'The trades called out your category play. It’s a story now.' });
-    }
-    return [];
+    // A category play is caught more often the more the press already watches you (§4.11).
+    const caught = this.fraud && r.chance(clamp(0.25 + d.people.get('notoriety', i) / 200, 0, 0.8));
+    if (caught) d.people.set('notoriety', i, clamp(d.people.get('notoriety', i) + 6, 0, 100));
+    d.emit('campaign', [i], { film: d.cast.get('film', this.row), spend: this.spend, fraud: this.fraud, caught });
   }
 }
 
@@ -236,7 +250,7 @@ export class PitchFilm extends WorldAction {
   readonly id: string;
   constructor(readonly scale: 'small' | 'studio') { super(); this.id = `pitch:${scale}`; }
   private budget(): number { return this.scale === 'small' ? 2 : 25; }
-  private chance(p: { get(c: Col, i: number): number }, e: Parameters<typeof slotsOf>[0], i: number): number {
+  private chance(p: Reader, e: Parameters<typeof slotsOf>[0], i: number): number {
     const n = p.get('dirCredits', i);
     let rel = 0;
     for (const row of slotsOf(e, i)) rel += Math.max(0, e.get('aff', row)) * 0.05;
@@ -250,29 +264,27 @@ export class PitchFilm extends WorldAction {
       detail: `A quarter of meetings for a ${this.scale === 'small' ? '$2M' : '$25M'} film of your own. Financing is ${chanceWords(this.chance(w.people, w.edges, w.player.id))}.`, cost: costWords(this.cost()),
     };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
-    const chance = this.chance(d.people, d.edges, player(d).id);
-    const d2 = d;
-    book(d2, 1);
+  apply(d: WorldDraft, r: Rng): void {
+    const p = d.people;
+    const i = player(d).id;
+    const chance = this.chance(p, d.edges, i);
+    book(d, 1);
     if (!r.chance(chance)) {
-      pushNews(d2, { kind: 'work', text: 'You pitched it all quarter. Nobody bit.' });
-      return [];
+      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1 });
+      return;
     }
-    const p = d2.people;
-    const i = player(d2).id;
     const kindKey = this.scale === 'small' ? 'indie' : 'mid';
     const studios: number[] = [];
-    for (let s = 0; s < d2.studios.size; s++) if (STUDIO_KINDS[d2.studios.get('kind', s)]?.key === kindKey) studios.push(s);
+    for (let s = 0; s < d.studios.size; s++) if (STUDIO_KINDS[d.studios.get('kind', s)]?.key === kindKey) studios.push(s);
     const studio = studios.length ? r.pick(studios) : 0;
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const kind: FilmKind = this.scale === 'small' ? 'indie' : 'studio';
-    const film = newFilm(d2, r, studio, kind, genre, this.budget() * r.uniform(0.7, 1.4));
-    d2.films.set('director', film, i);
+    const film = newFilm(d, r, studio, kind, genre, this.budget() * r.uniform(0.7, 1.4));
+    d.films.set('director', film, i);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d2.field('q'), d2.films.get('start', film), d2.films.get('quarters', film)));
-    onBooked(d2, -1, film, true);
-    pushNews(d2, { kind: 'work', text: `Someone said yes. You’re directing ${filmTitle(d2.base.seed, film, 0)}.` });
-    return [];
+    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    const ev = d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    onBooked(d, -1, film, true, ev);
   }
 }
 
@@ -285,18 +297,16 @@ export class CallInFavour extends WorldAction {
   describe(w: World): ActionView {
     return { id: this.id, group: 'people', label: `Call in a favour from ${personName(w.seed, this.from)}`, detail: 'They owe you. Ask them to put you in their next film.', cost: 'the favour' };
   }
-  apply(d: WorldDraft, r: Rng): GameEvent[] {
+  apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
     const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
     d.edges.set('owed', row, d.edges.get('owed', row) - 1);
     const p = d.people;
-    const studios = d.studios.size;
-    const film = newFilm(d, r, r.int(0, Math.max(0, studios - 1)), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), Math.exp(r.uniform(Math.log(1), Math.log(15))));
+    const film = newFilm(d, r, r.int(0, Math.max(0, d.studios.size - 1)), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), Math.exp(r.uniform(Math.log(1), Math.log(15))));
     d.films.set('director', film, this.from);
     p.set('booked', this.from, p.get('booked', this.from) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     d.films.set('reserved', film, i);
-    pushNews(d, { kind: 'work', text: `${personName(d.base.seed, this.from)} said yes. There’s a part for you in their next film.` });
-    return [];
+    d.emit('favour_called', [i, this.from], { from: this.from, film });
   }
 }
 
@@ -310,11 +320,10 @@ export class Disappear extends WorldAction {
   describe(): ActionView {
     return { id: this.id, group: 'career', label: 'Disappear for a year', detail: 'No work, no press. Scarcity: your Heat holds, and when you come back it’s news.', cost: costWords(this.cost()) };
   }
-  apply(d: WorldDraft): GameEvent[] {
+  apply(d: WorldDraft): void {
     book(d, 4);
     setPlayer(d, () => ({ awayYear: yearOf(d.field('q')) }));
-    pushNews(d, { kind: 'work', text: 'You go quiet. People notice, eventually.' });
-    return [];
+    d.emit('disappeared', [player(d).id], {});
   }
 }
 
@@ -322,11 +331,11 @@ export class HangItUp extends WorldAction {
   readonly key = 'retire';
   readonly id = 'retire';
   describe(): ActionView { return { id: this.id, group: 'career', label: 'Hang it up', detail: 'Retire. The career ends here; the obituary is written.', cost: 'everything' }; }
-  apply(d: WorldDraft): GameEvent[] {
+  apply(d: WorldDraft): void {
     const i = player(d).id;
     d.people.set('flags', i, d.people.get('flags', i) | FLAG.retired);
     setPlayer(d, () => ({ endedAt: d.field('q'), endReason: 'retired' }));
-    return [];
+    d.emit('retired', [i], { age: yearOf(d.field('q')) - d.people.get('born', i), chose: true });
   }
 }
 
@@ -336,14 +345,13 @@ export class CutFloor extends WorldAction {
   describe(w: World): ActionView {
     return { id: this.id, group: 'money', label: 'Cut the way you live', detail: `Halve your yearly spending (${money(w.people.get('floor', w.player.id))} now). Your own people won’t like it.`, cost: 'some affection' };
   }
-  apply(d: WorldDraft): GameEvent[] {
+  apply(d: WorldDraft): void {
     const i = player(d).id;
     const p = d.people;
     p.set('floor', i, p.get('floor', i) / 2);
     p.set('peak', i, p.get('peak', i) / 2);
     p.set('affection', i, clamp(p.get('affection', i) - CUT_FLOOR_AFFECTION_COST, 0, 100));
-    pushNews(d, { kind: 'money', text: 'You sold the second house. The staff are gone. You sleep better.' });
-    return [];
+    d.emit('cut_floor', [i], { floor: Math.round(p.get('floor', i) * 1000) / 1000 });
   }
 }
 
@@ -354,15 +362,14 @@ export class Refocus extends WorldAction {
   describe(): ActionView {
     return { id: this.id, group: 'ambition', label: `Chase ${AMBITION_NAMES[this.ambition]} instead`, detail: 'You can change what you want once. The obituary will note when.', cost: 'once in a life' };
   }
-  apply(d: WorldDraft): GameEvent[] {
+  apply(d: WorldDraft): void {
     const i = player(d).id;
     const p = d.people;
     const w = AMBITIONS.map((_, k) => p.get(`w${k}` as Col, i) * 0.4);
     w[AMBITIONS.indexOf(this.ambition)] = (w[AMBITIONS.indexOf(this.ambition)] as number) + 0.6;
     normalise(w).forEach((x, k) => p.set(`w${k}` as Col, i, x));
-    setPlayer(d, (x) => ({ ambition: this.ambition, refocusedAt: d.field('q'), milestones: x.milestones }));
-    pushNews(d, { kind: 'drive', text: `You want something different now: ${AMBITION_NAMES[this.ambition]}.` });
-    return [];
+    setPlayer(d, () => ({ ambition: this.ambition, refocusedAt: d.field('q') }));
+    d.emit('refocused', [i], { ambition: this.ambition });
   }
 }
 
@@ -382,40 +389,30 @@ export function playerActions(w: World): WorldAction[] {
   if (p.get('dirCredits', i) >= 1 || standingScore(standing(p, i)) >= 45) out.push(new PitchFilm('studio'));
   for (const row of slotsOf(w.edges, i)) {
     const other = w.edges.get('other', row);
-    const back = slotOfOwed(w, other, i);
-    if (back > 0 && (p.get('role', other) & ROLE.director) && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(new CallInFavour(other));
+    if (owedBy(w, other, i) > 0 && (p.get('role', other) & ROLE.director) && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(new CallInFavour(other));
   }
   if (p.get('heat', i) >= 55) out.push(new Disappear());
-  if (p.get('floor', i) > 0.15 && p.get('floor', i) > 0.5 * Math.max(0.01, p.get('peak', i) * 0.32 + p.get('cash', i) * 0.1)) out.push(new CutFloor());
+  if (p.get('floor', i) > 0.15 && p.get('cash', i) < 3 * p.get('floor', i)) out.push(new CutFloor());
   if (pl.refocusedAt === null && age >= 25) for (const a of AMBITIONS) if (a !== pl.ambition) out.push(new Refocus(a));
   if (age >= 55) out.push(new HangItUp());
   return out;
 }
 
-function slotOfOwed(w: World, from: number, to: number): number {
+function owedBy(w: World, from: number, to: number): number {
   const base = from * 24;
   for (let k = 0; k < 24; k++) if (w.edges.get('other', base + k) === to) return w.edges.get('owed', base + k);
   return 0;
 }
 
-/** The stance in a free quarter (§3.1): side work takes a small job; lying low rests you. */
+/** The stance in a free quarter (§3.1): side work takes a small job; lying low restores drive. */
 export function stanceQuarter(d: WorldDraft, r: Rng): void {
   const pl = player(d);
   if (pl.id < 0 || pl.endedAt !== null) return;
   if ((d.people.get('booked', pl.id) & 1) !== 0) return;
   if (pl.stance === 'side') {
-    const kind = r.pick(['commercial', 'theatre', 'background', 'commercial']);
-    const def = SMALL_WORK[kind] as SmallWorkDef;
-    const p = d.people;
-    const i = pl.id;
-    p.set('yIncome', i, p.get('yIncome', i) + def.pay);
-    p.set('recognition', i, clamp(p.get('recognition', i) + def.recognition * 0.6, 0, 100));
-    p.set('craft', i, clamp(p.get('craft', i) + def.craft * 0.5, 0, 100));
-    if (r.chance(0.3)) meet(d, r, def.meet, 6, false);
+    doSmallWork(d, r, r.pick(['commercial', 'theatre', 'background', 'commercial']), 0.6, true);
   } else if (pl.stance === 'low') {
-    const p = d.people;
     // Lying low restores the wanting (drive), which feeds the performance roll (§4.7 Condition).
-    p.set('drive', pl.id, clamp(p.get('drive', pl.id) + 5, 0, 100));
-    setPlayer(d, (x) => ({ lowQuarters: x.lowQuarters + 1 }));
+    d.people.set('drive', pl.id, clamp(d.people.get('drive', pl.id) + 5, 0, 100));
   }
 }

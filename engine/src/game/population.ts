@@ -5,6 +5,7 @@
  * (open-calendar §11.1).
  */
 import { clamp } from '../core/util.ts';
+import { EventLog } from '../core/events.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { addSlots } from '../rolodex/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
@@ -56,6 +57,7 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   p.set('recognition', i, clamp(s.recognition, 0, 100));
   for (let g = 0; g < 10; g++) p.set(`g${g}` as Col, i, g === s.genreLane ? 20 + s.laneStrength : 20);
   for (let t = 0; t < 6; t++) p.set(`t${t}` as Col, i, t === s.typeLane ? 20 + s.laneStrength : 20);
+  for (let k = 0; k < 6; k++) p.set(`k${k}` as Col, i, 20);
   p.set('cash', i, s.cash);
   p.set('agent', i, -1);
   p.set('credits', i, s.credits);
@@ -136,7 +138,7 @@ export function createWorld(seed: number, size: WorldSize): World {
   const r = stream(seed, Purpose.world);
   const base: World = {
     seed, q: 0, ...emptyTables(), live: [], genreHeat: initialHeat(r, 10), era: 0, nextEraYear: START_YEAR + r.int(10, 15),
-    trades: [], player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors },
+    log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors },
   };
   const d = new WorldDraft(base);
   for (const kind of STUDIO_KINDS) {

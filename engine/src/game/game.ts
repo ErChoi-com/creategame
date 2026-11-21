@@ -1,27 +1,33 @@
 /**
  * design/open-calendar-redesign.md §4.4 — the one class a UI touches. Its whole API is plain data
  * in and out: calendar(), inbox(), stance(), setStance(), availableActions(), perform(), answer(),
- * advance(), status(), obituary(). No table, draft or Action object ever crosses this boundary
- * (the Python engine's Session rule, kept).
+ * advance(), status(), obituary(), plus §11.9's career reads (filmography, timeline, the road not
+ * taken, people, eras) and §12.2's log and save. Facts come from the simulation; sentences come
+ * from the story layer (§12.1). No table, draft or Action object crosses this boundary.
  */
 import { hashKey, Purpose, stream } from '../core/rng.ts';
+import type { WorldEvent } from '../core/events.ts';
+import { filmTitle, personName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
+import { KIND_WORDS } from '../studio/studios.ts';
+import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard } from '../story/history.ts';
+import { itemText } from '../story/inbox.ts';
+import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
+import { moneyWords, movementWord, quarterName } from '../story/words.ts';
 import { WorldDraft } from './draft.ts';
 import { setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
-import { measureWords, progressWords, scores, verdict } from './milestones.ts';
-import { filmTitle, personName } from './names.ts';
 import { playerActions } from './playeractions.ts';
 import { addPerson, createWorld, FULL, SMALL } from './population.ts';
-import { newPlayerState, STANCES, type Stance, type YearCard } from './player.ts';
-import { audienceWord, criticWord, moneyWords, movementWord, performanceWord, quarterName, roiWord } from './words.ts';
-import { FLAG, MAX_AGE, quarterOf, ROLE, yearOf, type PEOPLE, type World } from './world.ts';
-import { quarterWords } from './market.ts';
+import { newPlayerState, STANCES, type Stance } from './player.ts';
+import { fromSave, toSave, type SaveFile } from './save.ts';
+import { FLAG, MAX_AGE, ROLE, yearOf, type PEOPLE, type World } from './world.ts';
 import type { WorldAction } from './actions.ts';
+import { KINDS } from '../actor/ambition.ts';
 
 type Col = keyof typeof PEOPLE;
 
@@ -35,12 +41,13 @@ export type BackgroundKey = keyof typeof BACKGROUNDS;
 
 export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null }
 export interface InboxView { readonly id: string; readonly kind: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
-export interface NewsView { readonly when: string; readonly kind: string; readonly text: string; readonly lines: readonly (readonly [string, string])[] }
+export type NewsView = NewsLine;
 export interface CalendarView {
   readonly year: number; readonly season: string; readonly age: number;
   readonly quarters: readonly { readonly label: string; readonly state: 'now' | 'booked' | 'free'; readonly what: string | null }[];
 }
 export interface AdvanceResult { readonly waiting: boolean; readonly news: readonly NewsView[]; readonly reckoning: YearCard | null; readonly over: boolean }
+export type { YearCard };
 
 export interface CreateOptions {
   readonly seed: number;
@@ -53,8 +60,12 @@ export interface CreateOptions {
 }
 
 export class Game {
-  private newsSeen = 0;
-  private constructor(private w: World) {}
+  private newsFrom: number;
+  private cache: (History & { seen: number }) | null = null;
+
+  private constructor(private w: World) {
+    this.newsFrom = w.log.size;
+  }
 
   static options() {
     return {
@@ -77,9 +88,29 @@ export class Game {
       heat: 4, prestige: 4, affection: 4, notoriety: 2, recognition: b.recognition, cash: b.cash, credits: 0,
       genreLane: r.int(0, 9), typeLane: 3, laneStrength: 0, drive: 65, flags: FLAG.alive | FLAG.player,
     }, year);
-    d.set('player', newPlayerState(id, o.name?.trim() || personName(o.seed, id), o.background, o.ambition));
-    const g = new Game(d.seal());
+    const name = o.name?.trim() || personName(o.seed, id);
+    d.set('player', newPlayerState(id, name, o.background, o.ambition));
+    d.emit('debut', [id], { role: ROLE.actor, age: b.age, player: true, background: o.background, ambition: o.ambition });
+    return new Game(d.seal());
+  }
+
+  static load(save: SaveFile): Game {
+    const g = new Game(fromSave(save));
+    g.newsFrom = g.w.log.size;
     return g;
+  }
+
+  save(): SaveFile {
+    return toSave(this.w);
+  }
+
+  /** Log records from `from` on (§12.2), for the host to persist (JSON Lines in Node, IndexedDB in a browser). */
+  events(from = 0): WorldEvent[] {
+    return this.w.log.toArray(from);
+  }
+
+  logSize(): number {
+    return this.w.log.size;
   }
 
   // ---- reads -------------------------------------------------------------------------------
@@ -92,17 +123,19 @@ export class Game {
       const q = w.q + k;
       const b = pl.bookings.find((x) => q >= x.start && q < x.start + x.quarters);
       const isBooked = b !== undefined || ((booked >> k) & 1) === 1;
-      return { label: `${quarterName(q)} ${yearOf(q)}`, state: k === 0 ? 'now' as const : isBooked ? 'booked' as const : 'free' as const, what: b ? (b.directing ? `Directing ${b.title}` : b.title) : isBooked ? 'Busy' : null };
+      const title = b ? filmTitle(w.seed, b.film, w.films.get('installment', b.film)) : null;
+      return { label: `${quarterName(q)} ${yearOf(q)}`, state: k === 0 ? 'now' as const : isBooked ? 'booked' as const : 'free' as const, what: title ? (b?.directing ? `Directing ${title}` : title) : isBooked ? 'Busy' : null };
     });
     return { year: yearOf(w.q), season: quarterName(w.q), age: this.age(), quarters };
   }
 
   inbox(): InboxView[] {
     const w = this.w;
-    return w.player.inbox.map((item) => ({
-      id: item.id, kind: item.kind, title: item.title, body: item.body,
-      options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '',
-    }));
+    return w.player.inbox.map((item) => {
+      const t = item.film >= 0 ? filmTitle(w.seed, item.film, w.films.get('installment', item.film)) : '';
+      const text = itemText(w.seed, item.kind, item.about, t);
+      return { id: item.id, kind: item.kind, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
+    });
   }
 
   stance(): { key: Stance; label: string; detail: string } {
@@ -122,36 +155,93 @@ export class Game {
     const st = { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
     const g = Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i));
     const t = Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as Col, i));
-    const credits = pl.credits.length;
+    const kv = Array.from({ length: 6 }, (_, k) => p.get(`k${k}` as Col, i));
+    const h = this.hist();
+    const credits = h.credits.length;
     const leg = legibility(g, t);
     const agent = p.get('agent', i);
-    const people = slotsOf(w.edges, i).slice(0, 8).map((row) => {
-      const o = w.edges.get('other', row);
-      const roles = p.get('role', o);
-      return {
-        name: personName(w.seed, o), role: roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor',
-        relation: EDGE_WORDS[edgeWord(w.edges.get('aff', row), w.edges.get('shared', row), w.edges.get('clash', row))],
-        owesYou: w.edges.get('owed', row) > 0, filmsTogether: w.edges.get('shared', row),
-      };
-    });
+    const topKind = topIndex(kv);
+    const lastYear = h.years[h.years.length - 1];
     return {
       name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? pl.background, age: this.age(), year: yearOf(w.q), season: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
+      meters: { heat: Math.round(st.heat), prestige: Math.round(st.prestige), affection: Math.round(st.affection), notoriety: Math.round(st.notoriety) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000,
       persona: credits === 0 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
+      saysYesTo: credits >= 3 && (kv[topKind] as number) >= 35 ? `They think you mostly do ${KIND_WORDS[KINDS[topKind] ?? 'studio']}s.` : null,
       legibility: legibilityBand(leg),
-      ambition: { key: pl.ambition, name: AMBITION_NAMES[pl.ambition], progress: progressWords(w), refocused: pl.refocusedAt !== null },
-      drive: pl.years[pl.years.length - 1]?.drive ?? 'You want this.',
+      ambition: { key: pl.ambition, name: AMBITION_NAMES[pl.ambition], progress: progressWords(h, pl.ambition), refocused: pl.refocusedAt !== null },
+      drive: lastYear ? driveSentence(Number(lastYear.d.drive), true) : 'You want this.',
       agent: agent >= 0 ? `${personName(w.seed, agent)}, ${agencyKind(standingScore({ heat: p.get('heat', agent), prestige: p.get('prestige', agent), affection: p.get('affection', agent), notoriety: p.get('notoriety', agent) })) === 'big' ? 'a big agency' : 'a boutique'}` : null,
       gift: credits >= 3 ? (p.get('gift', i) >= 60 ? 'The camera loves you.' : p.get('gift', i) >= 40 ? 'The camera is on your side, mostly.' : 'You have to work for every frame.') : null,
-      people, stance: pl.stance, credits, honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },
-      promptsThisYear: pl.promptsThisYear, isOver: this.isOver(), endReason: pl.endReason,
-      lastYear: pl.years[pl.years.length - 1] ?? null,
+      people: this.people(), stance: pl.stance, credits, honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },
+      promptsThisYear: h.events.filter((e) => e.kind === 'asked' && yearOf(e.t) === yearOf(w.q)).length, isOver: this.isOver(), endReason: pl.endReason,
+      lastYear: lastYear ? yearCard(h, pl.ambition, lastYear.year) : null,
     };
   }
 
   isOver(): boolean {
     return this.w.player.endedAt !== null || this.age() >= MAX_AGE;
+  }
+
+  // ---- §11.9: the career's history (pull, never pushed) ----------------------------------------
+
+  filmography() {
+    return filmography(this.hist());
+  }
+
+  timeline() {
+    const h = this.hist();
+    const collaborators = new Set<number>();
+    for (const c of h.credits) for (const x of c.cast) collaborators.add(x[0] as number);
+    collaborators.delete(h.person);
+    const deaths: { year: number; who: number }[] = [];
+    for (const e of this.w.log.since(0)) if (e.kind === 'died' && collaborators.has(e.actors[0] ?? -1)) deaths.push({ year: yearOf(e.t), who: e.actors[0] as number });
+    return timeline(h, this.w.player.ambition, deaths);
+  }
+
+  roadNotTaken() {
+    const h = this.hist();
+    const wanted = new Set(h.events.filter((e) => e.kind === 'passed_role').map((e) => Number(e.data.film)));
+    const releases = new Map<number, WorldEvent>();
+    if (wanted.size) for (const e of this.w.log.since(0)) if (e.kind === 'released' && wanted.has(Number(e.data.film))) releases.set(Number(e.data.film), e);
+    return roadNotTaken(h, releases);
+  }
+
+  /** The Rolodex lens: the top eight people, how you know them, and what you've been through. */
+  people() {
+    const w = this.w;
+    const p = w.people;
+    const i = w.player.id;
+    const h = this.hist();
+    const rival = new Set(rivals(h));
+    return slotsOf(w.edges, i).slice(0, 8).map((row) => {
+      const o = w.edges.get('other', row);
+      const roles = p.get('role', o);
+      const t = together(h, o);
+      return {
+        id: o, name: t.name, role: roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor',
+        relation: rival.has(o) ? EDGE_WORDS.rival : EDGE_WORDS[edgeWord(w.edges.get('aff', row), w.edges.get('shared', row), w.edges.get('clash', row))],
+        owesYou: w.edges.get('owed', row) > 0, met: t.met, films: t.films, favours: t.favours, fallings: t.fallings,
+        alive: (p.get('flags', o) & FLAG.alive) !== 0,
+      };
+    });
+  }
+
+  /** Anyone's history with anyone (§11.9: the same history exists for every NPC). */
+  person(id: number) {
+    const w = this.w;
+    if (id < 0 || id >= w.people.count) throw new Error(`no such person: ${id}`);
+    const h = history(w.log, w.seed, id, w.people.get('born', id));
+    return { name: personName(w.seed, id), age: yearOf(w.q) - w.people.get('born', id), alive: (w.people.get('flags', id) & FLAG.alive) !== 0, films: filmography(h), withYou: together(this.hist(), id) };
+  }
+
+  eras() {
+    return eras(this.hist());
+  }
+
+  trades(year = yearOf(this.w.q) - 1): string[] {
+    return trades(this.w.log, this.w.seed, year);
   }
 
   // ---- writes ------------------------------------------------------------------------------
@@ -160,6 +250,7 @@ export class Game {
     if (!(key in STANCES)) throw new Error(`unknown stance: ${key}`);
     const d = new WorldDraft(this.w);
     setPlayer(d, () => ({ stance: key }));
+    d.emit('stance', [this.w.player.id], { stance: key });
     this.w = d.seal();
   }
 
@@ -181,21 +272,20 @@ export class Game {
     if (why) throw new Error(why);
     const d = new WorldDraft(this.w);
     setPlayer(d, (p) => ({ inbox: p.inbox.filter((x) => x.id !== itemId) }));
-    const removed = d.seal();
-    this.w = a.perform(removed, this.rngFor(optionId)).state;
+    d.emit('answered', [this.w.player.id], { item: itemId, kind: item.kind, choice: a.key, option: optionId, default: optionId === item.options[item.defaultIndex]?.id }, [item.event]);
+    this.w = a.perform(d.seal(), this.rngFor(optionId)).state;
     return this.freshNews();
   }
 
-  /** Run the world until something needs an answer, or the year ends. Quiet quarters fold into one line (§11.7). */
+  /** Run the world until something needs an answer, or the year ends. Quiet quarters fold (§11.7). */
   advance(): AdvanceResult {
     if (this.isOver()) return { waiting: false, news: this.freshNews(), reckoning: null, over: true };
     if (this.w.player.inbox.length) return { waiting: true, news: this.freshNews(), reckoning: null, over: false };
     let reckoning: YearCard | null = null;
     for (let guard = 0; guard < 8; guard++) {
-      const before = this.w.player.years.length;
       const out = step(this.w);
       this.w = out.world;
-      if (this.w.player.years.length > before) reckoning = this.w.player.years[this.w.player.years.length - 1] ?? null;
+      if (out.result === 'year') reckoning = yearCard(this.hist(), this.w.player.ambition, yearOf(this.w.q) - 1);
       if (out.result === 'input' || out.result === 'year' || this.isOver()) break;
     }
     return { waiting: this.w.player.inbox.length > 0, news: this.freshNews(), reckoning, over: this.isOver() };
@@ -206,77 +296,71 @@ export class Game {
     const p = w.people;
     const pl = w.player;
     const i = pl.id;
-    const sc = scores(w);
+    const h = this.hist();
+    const v = viewAt(h);
     const main = pl.ambition;
-    const hidden = [...pl.credits].filter((c) => !c.directing).sort((a, b) => (b.performance - b.notices) - (a.performance - a.notices))[0];
-    const collaborators = slotsOf(w.edges, i).filter((row) => w.edges.get('shared', row) > 0).slice(0, 6)
-      .map((row) => ({ name: personName(w.seed, w.edges.get('other', row)), films: w.edges.get('shared', row), relation: EDGE_WORDS[edgeWord(w.edges.get('aff', row), w.edges.get('shared', row), w.edges.get('clash', row))] }));
-    const passed = pl.passed.slice(-12).map((x) => {
-      const f = x.film;
-      const out = w.films.get('critic', f) > 0 ? `${criticWord(w.films.get('critic', f))}, ${roiWord(w.films.get('roi', f))}` : 'never finished';
-      return { title: x.title, year: x.year, billing: x.billing, tookIt: x.tookIt >= 0 ? personName(w.seed, x.tookIt) : 'nobody', outcome: out };
-    });
+    const score = (a: Ambition): number => MILESTONES[a].filter((m) => m.reached(v)).length / 4;
+    const hidden = [...h.credits].filter((c) => !c.directing).sort((a, b) => (b.performance - b.notices) - (a.performance - a.notices))[0];
     return {
       name: pl.name, born: p.get('born', i), age: this.age(), ended: pl.endReason ?? 'still working',
-      ambition: { key: main, name: AMBITION_NAMES[main], measure: measureWords(w, main), verdict: verdict(sc[main]), refocusedAt: pl.refocusedAt !== null ? yearOf(pl.refocusedAt) : null },
-      others: AMBITIONS.filter((a) => a !== main && sc[a] >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(w, a)}`),
-      credits: pl.credits.map((c) => ({ title: c.title, year: c.year, part: c.directing ? 'director' : c.billing, performance: c.directing ? null : performanceWord(c.performance), notices: c.directing ? null : performanceWord(c.notices), critics: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi) })),
-      bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year, performance: performanceWord(hidden.performance), notices: performanceWord(hidden.notices) } : null,
-      honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },
-      money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(p.get('peakCash', i) * 10) / 10,
-      passed, collaborators, workingYears: p.get('workYears', i),
+      ambition: { key: main, name: AMBITION_NAMES[main], measure: measureWords(v, main), verdict: verdict(score(main)), reached: milestones(h, main).map((m) => m.text), refocusedAt: pl.refocusedAt !== null ? yearOf(pl.refocusedAt) : null },
+      others: AMBITIONS.filter((a) => a !== main && score(a) >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(v, a)}`),
+      credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
+      bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
+      honours: { nominations: v.noms, wins: v.wins },
+      money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(v.peakCash * 10) / 10,
+      passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
+      workingYears: new Set(h.credits.map((c) => c.year)).size, eras: eras(h),
     };
   }
 
-  /** Plain data about the scripts and seeds behind this game (for tools, never for play). */
+  /** Plain numbers about the world, for tools (never for play). */
   debug() {
     const w = this.w;
-    let people = 0;
-    for (let i = 0; i < w.people.count; i++) if ((w.people.get('flags', i) & FLAG.alive) !== 0) people++;
-    return { seed: w.seed, quarter: w.q, year: yearOf(w.q), season: quarterOf(w.q), alive: people, films: w.films.count, live: w.live.length, era: w.era };
+    let alive = 0;
+    for (let k = 0; k < w.people.count; k++) if ((w.people.get('flags', k) & FLAG.alive) !== 0) alive++;
+    return { seed: w.seed, quarter: w.q, year: yearOf(w.q), alive, films: w.films.count, live: w.live.length, era: w.era, logSize: w.log.size };
   }
 
   // ---- internals ---------------------------------------------------------------------------
+
+  private hist(): History {
+    if (this.cache?.seen === this.w.log.size) return this.cache;
+    this.cache = extendHistory(this.cache ?? { seed: this.w.seed, person: this.w.player.id, born: this.w.people.get('born', this.w.player.id), events: [], credits: [], years: [], awards: new Map(), seen: 0 }, this.w.log);
+    return this.cache;
+  }
 
   private age(): number {
     return yearOf(this.w.q) - this.w.people.get('born', this.w.player.id);
   }
 
   private view(a: WorldAction): ChoiceView {
-    const v = a.describe(this.w);
-    return { ...v, blocked: a.blocked(this.w) };
+    return { ...a.describe(this.w), blocked: a.blocked(this.w) };
   }
 
   private rngFor(id: string) {
-    let h = 0;
-    for (let k = 0; k < id.length; k++) h = (Math.imul(h, 31) + id.charCodeAt(k)) | 0;
-    return stream(this.w.seed, Purpose.player, hashKey(h), this.w.q, this.w.player.itemSeq);
+    let x = 0;
+    for (let k = 0; k < id.length; k++) x = (Math.imul(x, 31) + id.charCodeAt(k)) | 0;
+    return stream(this.w.seed, Purpose.player, hashKey(x), this.w.q, this.w.player.itemSeq);
+  }
+
+  /** Quarters the player was booked, from the log (offers taken, films pitched, small work). */
+  private busyQuarters(h: History): Set<number> {
+    const busy = new Set<number>();
+    for (const e of h.events) {
+      if (e.kind === 'took_role') {
+        const offer = this.w.log.get(e.causes[0] ?? -1);
+        if (offer) for (let k = 0; k < Number(offer.data.quarters); k++) busy.add(Number(offer.data.start) + k);
+      }
+      if (e.kind === 'pitched' && e.data.success) for (let k = 0; k < Number(e.data.quarters); k++) busy.add(Number(e.data.start) + k);
+    }
+    return busy;
   }
 
   private freshNews(): NewsView[] {
-    const all = this.w.player.news;
-    const fresh = all.slice(this.newsSeen);
-    this.newsSeen = all.length;
-    const out: NewsView[] = [];
-    let quiet: { from: number; to: number; text: string } | null = null;
-    const flush = () => {
-      if (!quiet) return;
-      const span = quiet.from === quiet.to ? quarterWords(quiet.from, this.w.q) : `${quarterWords(quiet.from, this.w.q)} to ${quarterWords(quiet.to, this.w.q)}`;
-      out.push({ when: span, kind: 'quiet', text: `${span[0]?.toUpperCase()}${span.slice(1)}: ${quiet.text}.`, lines: [] });
-      quiet = null;
-    };
-    for (const n of fresh) {
-      if (n.kind === 'quiet') {
-        if (quiet && quiet.text === n.text && n.q === quiet.to + 1) quiet.to = n.q;
-        else { flush(); quiet = { from: n.q, to: n.q, text: n.text }; }
-        continue;
-      }
-      flush();
-      out.push({ when: quarterWords(n.q, this.w.q), kind: n.kind, text: n.text, lines: n.lines ?? [] });
-    }
-    flush();
+    const h = this.hist();
+    const out = news(h, this.w.log, this.newsFrom, this.w.log.size, this.w.q, this.w.player.stance, this.busyQuarters(h));
+    this.newsFrom = this.w.log.size;
     return out;
   }
 }
-
-export { filmTitle };

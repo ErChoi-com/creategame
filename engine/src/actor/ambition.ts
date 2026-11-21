@@ -22,24 +22,9 @@ export const AMBITION_LINES: Record<Ambition, string> = {
   voice: 'To make your own films, your own way.',
 };
 
-/** Film kinds, read by §11.1's offer-mix table. */
+/** Film kinds: what a studio is making. */
 export const KINDS = ['indie', 'studio', 'tentpole', 'sequel', 'prestige', 'tv'] as const;
 export type FilmKind = (typeof KINDS)[number];
-
-/**
- * §11.1's table as numbers: for each kind, how much each ambition wants it (+1 "more of",
- * −1 "less of"). The town reads what you want and includes you as a candidate with weight
- * 1 + 1.5 × (this row · your weights), so a full-weight match is about 2.5:1 against a mismatch.
- */
-export const KIND_APPEAL: Record<FilmKind, Weights> = {
-  //          work prize fortune run franchise voice
-  indie:    [0.6, 0.3, -0.6, 0.0, -0.6, 0.8],
-  studio:   [0.0, -0.2, 0.4, 0.6, 0.0, -0.6],
-  tentpole: [-0.8, -0.6, 1.0, -0.4, 0.4, -0.8],
-  sequel:   [-0.4, -0.8, 0.6, 0.2, 1.0, -0.6],
-  prestige: [0.8, 1.0, -0.4, 0.0, -0.8, 0.4],
-  tv:       [0.0, -0.4, 0.2, 1.0, 0.0, -0.4],
-};
 
 export function dot(a: Weights | readonly number[], b: Weights | readonly number[]): number {
   let s = 0;
@@ -47,9 +32,40 @@ export function dot(a: Weights | readonly number[], b: Weights | readonly number
   return s;
 }
 
-/** How strongly the town puts you up for a film of this kind (always ≥ 0.25). */
-export function kindTilt(w: Weights | readonly number[], kind: FilmKind): number {
-  return Math.max(0.25, 1 + 1.5 * dot(w, KIND_APPEAL[kind]));
+/** The facts about a role that a person can see when deciding (world-sim §4.2: perceived inputs). */
+export interface RoleFacts {
+  /** The script as this person reads it (true quality plus their own noise). */
+  readonly scriptRead: number;
+  readonly directorSkill: number;
+  readonly directorPrestige: number;
+  readonly fee: number;
+  readonly quote: number;
+  readonly budget: number;
+  readonly franchise: boolean;
+  readonly series: boolean;
+  readonly billing: number;
+}
+
+/**
+ * What a role offers each ambition, from its facts (world-sim §4.2's f_k), never from a table of
+ * kinds (§12.3). Each value is roughly −1..1.
+ */
+export function roleFeatures(f: RoleFacts): Weights {
+  const script = clamp((f.scriptRead - 55) / 25, -1, 1);
+  const auteur = clamp((f.directorPrestige - 40) / 40, -1, 1);
+  return [
+    clamp(script + 0.5 * (f.directorSkill - 50) / 30, -1, 1.2),
+    clamp(0.6 * script + 0.6 * auteur + (f.billing === 0 ? 0.2 : 0), -1, 1.2),
+    clamp(Math.log((f.fee + 0.005) / (f.quote + 0.005)) / 2 + (f.budget >= 60 ? 0.2 : 0), -1, 1.2),
+    clamp((f.series ? 0.9 : 0.4) + (f.billing === 2 ? -0.2 : 0), -1, 1.2),
+    f.franchise ? 1 : f.budget >= 60 ? 0.4 : -0.3,
+    clamp(auteur + (f.budget < 10 ? 0.3 : -0.3), -1, 1.2),
+  ];
+}
+
+/** How much a person wants a role: their weights over its features (the vector as w_k). */
+export function appeal(w: Weights | readonly number[], f: RoleFacts): number {
+  return dot(w, roleFeatures(f));
 }
 
 /** Derived temperament (§11.1, never stored). */

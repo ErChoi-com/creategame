@@ -12,6 +12,8 @@ const RANK: Record<string, number> = {
   core: 0,
   actor: 1, director: 1,
   rolodex: 2, leverage: 2, life: 2, awards: 2, world: 2, studio: 2, genre: 2,
+  // The story layer reads the log and never the simulation (§12.1): it may not import game.
+  story: 2,
   game: 3,
 };
 

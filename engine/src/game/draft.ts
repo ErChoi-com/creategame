@@ -4,6 +4,8 @@
  * every table nobody touched. Systems and actions are pure: World in, World out.
  */
 import type { TableDraft } from '../core/store.ts';
+import type { EventValue } from '../core/events.ts';
+import { slotsOf } from '../rolodex/edges.ts';
 import type { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, World } from './world.ts';
 
 export class WorldDraft {
@@ -31,6 +33,36 @@ export class WorldDraft {
 
   set<K extends keyof World>(k: K, v: World[K]): void {
     this.patch[k] = v;
+  }
+
+  /** Append a fact to the world event log; returns its id (for later `causes`). */
+  emit(kind: string, actors: readonly number[], data: { readonly [k: string]: EventValue }, causes: readonly number[] = []): number {
+    const out = this.field('log').append({ t: this.field('q'), kind, actors, data, causes });
+    this.set('log', out.log);
+    return out.id;
+  }
+
+  private nearSet?: Set<number>;
+
+  /**
+   * The player and anyone within two steps of them (§12.2): they get full-detail events;
+   * everyone else gets coarse ones.
+   */
+  near(person: number): boolean {
+    if (!this.nearSet) {
+      const s = new Set<number>();
+      const me = this.field('player').id;
+      if (me >= 0) {
+        s.add(me);
+        for (const r of slotsOf(this.edges, me)) {
+          const o = this.edges.get('other', r);
+          s.add(o);
+          for (const r2 of slotsOf(this.edges, o)) s.add(this.edges.get('other', r2));
+        }
+      }
+      this.nearSet = s;
+    }
+    return this.nearSet.has(person);
   }
 
   seal(): World {

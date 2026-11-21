@@ -6,14 +6,12 @@
 import { SystemPipeline, type Outcome, type System } from '../core/interfaces.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { WorldDraft } from './draft.ts';
-import { player, setPlayer } from './inbox.ts';
 import { beats } from './beats.ts';
 import { casting, slate } from './market.ts';
 import { release, shoot } from './production.ts';
 import { stanceQuarter } from './playeractions.ts';
-import { agentsTurn, ambitions, awards, contention, life, population, reckoning, worldTurn } from './yearly.ts';
+import { agentsTurn, ambitions, awards, contention, life, population, summary, worldTurn } from './yearly.ts';
 import { quarterOf, yearOf, type World } from './world.ts';
-import type { News } from './player.ts';
 
 class Step implements System<World> {
   constructor(readonly key: string, readonly phase: number, readonly cadence: 'quarterly' | 'yearly', private readonly run: (d: WorldDraft, seed: number) => void) {}
@@ -37,7 +35,7 @@ export const SYSTEMS: readonly System<World>[] = [
   new Step('population', 5, 'yearly', population),
   new Step('world', 6, 'yearly', worldTurn),
   new Step('agents', 7, 'yearly', agentsTurn),
-  new Step('reckoning', 8, 'yearly', (d) => reckoning(d)),
+  new Step('summary', 8, 'yearly', (d) => summary(d)),
 ];
 
 const QUARTERLY = new SystemPipeline(SYSTEMS, 'quarterly');
@@ -52,15 +50,6 @@ function closeQuarter(w: World): World {
   const p = d.people;
   const booked = p.write('booked');
   for (let i = 0; i < p.size; i++) booked[i] = (booked[i] as number) >> 1;
-  const pl = player(d);
-  if (pl.id >= 0 && pl.endedAt === null) {
-    const q = d.field('q');
-    const quiet = !pl.news.some((n) => n.q === q) && !pl.bookings.some((b) => q >= b.start && q < b.start + b.quarters);
-    if (quiet) {
-      const line: News = { q, kind: 'quiet', text: pl.stance === 'side' ? 'side work' : pl.stance === 'low' ? 'lying low' : 'auditions, nothing landed' };
-      setPlayer(d, (x) => ({ news: [...x.news, line] }));
-    }
-  }
   d.set('q', d.field('q') + 1);
   d.set('cursor', null);
   return d.seal();

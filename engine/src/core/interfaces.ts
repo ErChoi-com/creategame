@@ -4,6 +4,7 @@
  * core imports nothing above it.
  */
 import type { Rng } from './rng.ts';
+import type { WorldEvent } from './events.ts';
 
 /** What an action costs, said out loud before the player commits (§2 goal 1). */
 export interface Cost {
@@ -13,14 +14,12 @@ export interface Cost {
 
 export const FREE: Cost = { quarters: 0, money: 0 };
 
-/** A typed event. Every event type is a plain readonly object with a `kind` tag. */
-export interface GameEvent {
-  readonly kind: string;
-  /** null = for everyone (a trades line). */
-  readonly person: number | null;
-  /** The player-facing sentence. */
-  readonly text: string;
-}
+/**
+ * Events are core/events.ts's WorldEvent: typed facts with causes and no prose (§12.1 resolves
+ * §4.1's `text()`: the story layer writes the sentence; `describe()` stays on actions because it
+ * presents a choice, it doesn't interpret what happened).
+ */
+export type GameEvent = WorldEvent;
 
 /** Plain data for the UI: everything a screen shows about an action. */
 export interface ActionView {

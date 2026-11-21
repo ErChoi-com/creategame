@@ -1,10 +1,10 @@
 /**
- * design/open-calendar-redesign.md §3.1 — the inbox (someone asking you) and the news (what
- * happened). Only inbox items wait for an answer; they are the prompts part-00 §0.2 budgets, and
- * every one is counted here.
+ * design/open-calendar-redesign.md §3.1 — the inbox: someone asking you. Only inbox items wait for
+ * an answer; they are the prompts part-00 §0.2 budgets. Each one is recorded in the log as an
+ * `asked` fact, so the prompt count is read from history, not kept as a counter.
  */
 import type { WorldDraft } from './draft.ts';
-import type { InboxItem, News, PlayerState } from './player.ts';
+import type { InboxItem, PlayerState } from './player.ts';
 
 export function player(d: WorldDraft): PlayerState {
   return d.field('player');
@@ -15,24 +15,20 @@ export function setPlayer(d: WorldDraft, f: (p: PlayerState) => Partial<PlayerSt
   d.set('player', Object.freeze({ ...p, ...f(p) }));
 }
 
-export function pushItem(d: WorldDraft, item: Omit<InboxItem, 'id'>): string {
+export function pushItem(d: WorldDraft, item: Omit<InboxItem, 'id' | 'event'>, causes: readonly number[] = []): string {
   const p = player(d);
   if (p.id < 0) return '';
   const id = `i${p.itemSeq}`;
-  setPlayer(d, (x) => ({ inbox: [...x.inbox, Object.freeze({ ...item, id })], itemSeq: x.itemSeq + 1, promptsThisYear: x.promptsThisYear + 1 }));
+  const event = d.emit('asked', [p.id], { item: id, kind: item.kind, film: item.film, about: item.about, options: item.options.map((o) => o.key) }, causes);
+  setPlayer(d, (x) => ({ inbox: [...x.inbox, Object.freeze({ ...item, id, event })], itemSeq: x.itemSeq + 1 }));
   return id;
-}
-
-export function removeItem(d: WorldDraft, id: string): void {
-  setPlayer(d, (x) => ({ inbox: x.inbox.filter((i) => i.id !== id) }));
-}
-
-export function pushNews(d: WorldDraft, n: Omit<News, 'q'>): void {
-  const p = player(d);
-  if (p.id < 0) return;
-  setPlayer(d, (x) => ({ news: [...x.news, Object.freeze({ ...n, q: d.field('q') })] }));
 }
 
 export function isPlayer(d: WorldDraft, person: number): boolean {
   return person >= 0 && person === player(d).id;
+}
+
+/** Add a log id to the player's booking for `film` (its release will cite it). */
+export function noteOnBooking(d: WorldDraft, film: number, event: number): void {
+  setPlayer(d, (p) => ({ bookings: p.bookings.map((b) => (b.film === film ? { ...b, events: [...b.events, event] } : b)) }));
 }

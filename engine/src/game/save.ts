@@ -1,0 +1,68 @@
+/**
+ * design/open-calendar-redesign.md §12.2 — a save is the seed, a state snapshot and the event log,
+ * as one JSON value. Tables are saved as base64 columns; inbox options (Action objects) are revived
+ * through a registry keyed by each action's stable `key`, never by class name (a build may rename
+ * classes).
+ */
+import { EventLog, type WorldEvent } from '../core/events.ts';
+import { Table } from '../core/store.ts';
+import type { WorldAction } from './actions.ts';
+import { ChoosePrep, HoldOut, PlayMoment, SignAsIs, TakeFee, TakePoints } from './beats.ts';
+import { PassRole, TakeRole } from './market.ts';
+import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
+import { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, type World } from './world.ts';
+import type { InboxItem, PlayerState } from './player.ts';
+
+/** Every action that can sit in an inbox, by its `key` (test/game.test.ts checks these match). */
+export const REVIVE: Record<string, object> = {
+  take_role: TakeRole.prototype, pass_role: PassRole.prototype, prep: ChoosePrep.prototype, moment: PlayMoment.prototype,
+  deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, sign: SignAsIs.prototype, holdout: HoldOut.prototype,
+  campaign: Campaign.prototype, sign_agent: SignAgent.prototype, no_agent: NoAgent.prototype,
+};
+
+export const SAVE_FORMAT = 'callback-save';
+export const SAVE_VERSION = 1;
+
+export interface SaveFile {
+  readonly format: typeof SAVE_FORMAT;
+  readonly v: number;
+  readonly seed: number;
+  readonly snapshot: Record<string, unknown>;
+  readonly log: readonly WorldEvent[];
+}
+
+function plainAction(a: WorldAction): Record<string, unknown> {
+  return { ...a };
+}
+
+function reviveAction(o: Record<string, unknown>): WorldAction {
+  const proto = REVIVE[String(o.key)];
+  if (!proto) throw new Error(`cannot load an action of kind ${String(o.key)}`);
+  return Object.freeze(Object.assign(Object.create(proto), o)) as WorldAction;
+}
+
+export function toSave(w: World): SaveFile {
+  const player = { ...w.player, inbox: w.player.inbox.map((i) => ({ ...i, options: i.options.map(plainAction) })) };
+  return {
+    format: SAVE_FORMAT, v: SAVE_VERSION, seed: w.seed, log: w.log.toArray(),
+    snapshot: {
+      q: w.q, live: w.live, genreHeat: w.genreHeat, era: w.era, nextEraYear: w.nextEraYear, cursor: w.cursor, targets: w.targets, player,
+      people: w.people.snapshot(), edges: w.edges.snapshot(), films: w.films.snapshot(), cast: w.cast.snapshot(), studios: w.studios.snapshot(), franchises: w.franchises.snapshot(),
+    },
+  };
+}
+
+type Snap = { count: number; cols: Record<string, string> };
+
+export function fromSave(s: SaveFile): World {
+  if (s.format !== SAVE_FORMAT || s.v !== SAVE_VERSION) throw new Error('not a Callback save of this version');
+  const x = s.snapshot as Record<string, unknown>;
+  const saved = x.player as Omit<PlayerState, 'inbox'> & { inbox: (Omit<InboxItem, 'options'> & { options: Record<string, unknown>[] })[] };
+  const player: PlayerState = Object.freeze({ ...saved, inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })) });
+  return Object.freeze({
+    seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], era: x.era as number, nextEraYear: x.nextEraYear as number,
+    cursor: x.cursor as World['cursor'], targets: x.targets as World['targets'], player, log: EventLog.from(s.log),
+    people: Table.restore(PEOPLE, x.people as Snap), edges: Table.restore(EDGES, x.edges as Snap), films: Table.restore(FILMS, x.films as Snap),
+    cast: Table.restore(CAST, x.cast as Snap), studios: Table.restore(STUDIOS, x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),
+  });
+}

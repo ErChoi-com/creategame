@@ -2,32 +2,30 @@
  * world-sim-plan §5.3–§5.4: production and release. At the wrap every cast member's Performance is
  * rolled (part-04 §4.7, private); two quarters later the film is released and reviewed apart from
  * its cast (§4.10, pillar 1), Standing moves (§4.3), the Persona updates (§4.2), relationships form
- * on set (§4.12), franchises start and grow (§9.5), and the player gets the reveal with its causes
- * (part-00 Rule 2).
+ * on set (§4.12), franchises start and grow (§9.5). The release is one fact in the log with every
+ * number a reveal, a filmography row or an obituary needs, citing its causes (§12.2).
  */
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/casting.ts';
 import { notices, resolvePerformance } from '../actor/performance.ts';
-import { GENRES, legibility, resetTowardMiddle, staleness, TYPES, updatePersona } from '../actor/persona.ts';
+import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { resolveReception } from '../actor/reception.ts';
 import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { directorCommand, directorSkill } from '../director/director.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
 import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
-import { KIND_GATEKEEPER, KIND_WORDS } from '../studio/studios.ts';
-import { selfRead } from '../actor/onset.ts';
+import { KIND_GATEKEEPER } from '../studio/studios.ts';
 import type { WorldDraft } from './draft.ts';
-import { player, pushNews, setPlayer } from './inbox.ts';
-import { filmTitle, personName } from './names.ts';
-import { BILLING, STAGE, yearOf, type PEOPLE, type Trade } from './world.ts';
-import type { Credit } from './player.ts';
-import { audienceWord, criticWord, performanceWord, roiWord } from './words.ts';
+import { player, setPlayer } from './inbox.ts';
+import { BILLING, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
+const r1 = (x: number): number => Math.round(x * 10) / 10;
+const r2 = (x: number): number => Math.round(x * 100) / 100;
 
 function vec(d: WorldDraft, i: number, prefix: 'g' | 't', n: number): number[] {
   return Array.from({ length: n }, (_, k) => d.people.get(`${prefix}${k}` as Col, i));
@@ -59,23 +57,22 @@ export function shoot(d: WorldDraft, seed: number): void {
       const g = p.get(`g${f.get('genre', film)}` as Col, i);
       const t = p.get(`t${c.get('type', row)}` as Col, i);
       const fit = fitScore(c.get('charAge', row), age, g, t, 0.4, KIND_GATEKEEPER[kind], legibility(vec(d, i, 'g', 10), vec(d, i, 't', 6)));
-      const w0 = p.get('w0', i);
-      const prep = c.get('prep', row) > 0 ? c.get('prep', row) : clamp(40 + 30 * w0 + 0.1 * p.get('craft', i), 0, 100);
+      const prep = c.get('prep', row) > 0 ? c.get('prep', row) : clamp(40 + 30 * p.get('w0', i) + 0.1 * p.get('craft', i), 0, 100);
       const res = resolvePerformance(
-        { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: clamp(50 + r.gauss(0, 12), 0, 100), command, skill,
-          condition: condition(p.get('drive', i)) },
+        { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: clamp(50 + r.gauss(0, 12), 0, 100), command, skill, condition: condition(p.get('drive', i)) },
         { z: r.gauss(), uTranscend: r.float(), uAmount: r.float() },
       );
       c.set('perf', row, clamp(res.performance + c.get('mod', row), 0, 100));
+      if (res.transcendent) c.set('flags', row, c.get('flags', row) | 4);
       p.set('yIncome', i, p.get('yIncome', i) + c.get('fee', row));
       // Craft grows from the work itself (part-00 §0.5: no lessons button).
-      p.set('craft', i, clamp(p.get('craft', i) + 0.6 + 0.4 * BW[c.get('billing', row)]! , 0, 100));
+      p.set('craft', i, clamp(p.get('craft', i) + 0.6 + 0.4 * (BW[c.get('billing', row)] as number), 0, 100));
     }
     f.set('stage', film, STAGE.post);
   }
 }
 
-/** Release: reception, Standing, Persona, credits, relationships, franchises, the reveal. */
+/** Release: reception, Standing, Persona, credits, relationships, franchises; one fact in the log. */
 export function release(d: WorldDraft, seed: number): void {
   const q = d.field('q');
   const year = yearOf(q);
@@ -84,11 +81,13 @@ export function release(d: WorldDraft, seed: number): void {
   const p = d.people;
   const pid = player(d).id;
   const keep: number[] = [];
-  const trades: Trade[] = [];
   for (const film of d.field('live')) {
     const stage = f.get('stage', film);
     if (stage === STAGE.dead) {
-      if (pid >= 0) dropBooking(d, film, 'The film fell apart before cameras rolled.');
+      if (player(d).bookings.some((b) => b.film === film)) {
+        d.emit('collapsed', [pid], { film });
+        setPlayer(d, (x) => ({ bookings: x.bookings.filter((b) => b.film !== film) }));
+      }
       continue;
     }
     if (stage !== STAGE.post || f.get('release', film) > q) { keep.push(film); continue; }
@@ -114,9 +113,10 @@ export function release(d: WorldDraft, seed: number): void {
     const dirSkill = dir >= 0 ? directorSkill(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45;
     const leadStanding = lead >= 0 ? { heat: p.get('heat', lead), prestige: p.get('prestige', lead), affection: p.get('affection', lead), notoriety: p.get('notoriety', lead) } : { heat: 10, prestige: 10, affection: 10, notoriety: 5 };
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
+    const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
     const rec = resolveReception({
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
-      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: starPower(leadStanding), demand: d.field('genreHeat')[f.get('genre', film)] ?? 50,
+      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: starPower(leadStanding), demand,
     }, z);
     f.set('quality', film, rec.quality);
     f.set('critic', film, rec.critic);
@@ -127,7 +127,8 @@ export function release(d: WorldDraft, seed: number): void {
     const profit = 0.62 * rec.gross - budget - rec.marketing;
     d.studios.set('cash', f.get('studio', film), d.studios.get('cash', f.get('studio', film)) + profit);
 
-    // Everyone in it.
+    const castOut: number[][] = [];
+    const favours: number[] = [];
     for (let k = 0; k < n; k++) {
       const row = c0 + k;
       const i = c.get('person', row);
@@ -141,7 +142,8 @@ export function release(d: WorldDraft, seed: number): void {
       const gIdx = f.get('genre', film);
       const tIdx = c.get('type', row);
       const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
-      p.set('heat', i, clamp(p.get('heat', i) + deltaHeat(bw, credits, budget, rec.roi, rec.audience), 0, 100));
+      const heat0 = p.get('heat', i);
+      p.set('heat', i, clamp(heat0 + deltaHeat(bw, credits, budget, rec.roi, rec.audience), 0, 100));
       p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt), 0, 100));
       p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience), 0, 100));
       p.set('recognition', i, clamp(p.get('recognition', i) + 0.42 * Math.max(0, nt - 51) * (b > 0 ? 1 : 0.5), 0, 100));
@@ -169,14 +171,17 @@ export function release(d: WorldDraft, seed: number): void {
       if (b === 0) flags |= 16;
       p.set('yFlags', i, flags);
       const points = c.get('points', row);
-      if (points > 0) p.set('yIncome', i, p.get('yIncome', i) + points * Math.max(0, profit));
-      if (dir >= 0) workedTogether(d.edges, dir, i, 4 + 0.25 * (nt - 55) + 0.1 * (rec.critic - 55), year);
+      const backend = points > 0 ? points * Math.max(0, profit) : 0;
+      if (backend > 0) p.set('yIncome', i, p.get('yIncome', i) + backend);
+      if (dir >= 0 && dir !== i) workedTogether(d.edges, dir, i, 4 + 0.25 * (nt - 55) + 0.1 * (rec.critic - 55), year);
+      if (lead >= 0 && lead !== i) workedTogether(d.edges, lead, i, 3 + 0.1 * (rec.audience - 55), year);
       // Making a director look good earns a favour (part-06 §6.2).
       if (dir >= 0 && dir !== i && nt >= 66 && rec.critic >= 55) {
         const owe = ensure(d.edges, dir, i, year);
         d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1));
+        favours.push(i);
       }
-      if (lead >= 0 && lead !== i) workedTogether(d.edges, lead, i, 3 + 0.1 * (rec.audience - 55), year);
+      castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r2(c.get('fee', row) + backend), c.get('flags', row), r1(p.get('heat', i) - heat0)]);
     }
     if (dir >= 0) {
       const dc = p.get('dirCredits', dir) + 1;
@@ -188,19 +193,24 @@ export function release(d: WorldDraft, seed: number): void {
       p.set('yIncome', dir, p.get('yIncome', dir) + 0.03 * budget);
       p.set('lastCredit', dir, year);
     }
-    franchiseAfter(d, film, lead, rec.audience, rec.roi, year, r.float());
-    const title = filmTitle(d.base.seed, film, f.get('installment', film));
-    if (rec.gross >= 400 || rec.critic >= 82 || (rec.roi >= 3 && budget >= 5)) {
-      const who = lead >= 0 ? personName(d.base.seed, lead) : 'its cast';
-      trades.push({ year, text: rec.critic >= 82 ? `Critics are calling ${title} the film of the year. ${who} leads it.` : `${title} is a runaway hit for ${who}.`, people: lead >= 0 ? [lead] : [] });
-    }
-    if (pid >= 0) reveal(d, film, title, kind, rec, z[0]);
+    const prevRelease = f.get('franchise', film) >= 0 ? d.franchises.get('ev', f.get('franchise', film)) : -1;
+    const mine = player(d).bookings.find((b) => b.film === film);
+    const causes = [...(mine?.events ?? []), ...(prevRelease >= 0 ? [prevRelease] : [])];
+    const ev = d.emit('released', [...(dir >= 0 ? [dir] : []), ...castOut.map((x) => x[0] as number)], {
+      film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r1(budget), director: dir,
+      franchise: f.get('franchise', film), installment: f.get('installment', film),
+      quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r1(rec.gross), roi: r2(rec.roi),
+      edit: r2(z[0]), demand: r1(demand), cast: castOut,
+    }, causes);
+    f.set('ev', film, ev);
+    for (const i of favours) if (d.near(i)) d.emit('favour_owed', [dir, i], { film, from: dir, to: i }, [ev]);
+    franchiseAfter(d, film, lead, rec.audience, rec.roi, year, r.float(), ev);
+    if (mine) setPlayer(d, (x) => ({ bookings: x.bookings.filter((b) => b.film !== film) }));
   }
   d.set('live', keep);
-  if (trades.length) d.set('trades', [...d.field('trades'), ...trades].slice(-300));
 }
 
-function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: number, roi: number, year: number, u: number): void {
+function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: number, roi: number, year: number, u: number, ev: number): void {
   const f = d.films;
   const fr = d.franchises;
   const p = d.people;
@@ -209,6 +219,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('installments', k, f.get('installment', film));
     fr.set('audience', k, audience);
     fr.set('lastYear', k, year);
+    fr.set('ev', k, ev);
     if (lead >= 0 && fr.get('lead', k) === lead) fr.set('indisp', k, clamp(fr.get('indisp', k) + indispensabilityGain(audience), 0, 100));
     else if (lead >= 0) { fr.set('lead', k, lead); fr.set('indisp', k, 12); }
     if (audience < 40 && fr.get('installments', k) >= 3) fr.set('alive', k, 0);
@@ -225,59 +236,14 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('audience', id, audience);
     fr.set('alive', id, 1);
     fr.set('first', id, film);
+    fr.set('ev', id, ev);
     f.set('franchise', film, id);
     f.set('installment', film, 1);
+    d.emit('franchise_started', [lead], { franchise: id, film }, [ev]);
   }
   const kk = f.get('franchise', film);
   if (kk >= 0 && lead >= 0) {
     const s = strength(fr.get('installments', kk), fr.get('audience', kk));
     if (s > p.get('bestFranchise', lead)) p.set('bestFranchise', lead, s);
   }
-}
-
-function dropBooking(d: WorldDraft, film: number, why: string): void {
-  const b = player(d).bookings.find((x) => x.film === film);
-  if (!b) return;
-  setPlayer(d, (p) => ({ bookings: p.bookings.filter((x) => x.film !== film) }));
-  pushNews(d, { kind: 'work', text: `${b.title}: ${why}` });
-}
-
-interface Rec { readonly critic: number; readonly audience: number; readonly gross: number; readonly roi: number; readonly quality: number }
-
-/** The reveal (§3.3): the player's film, with its causes in order (part-00 Rule 2). */
-function reveal(d: WorldDraft, film: number, title: string, kind: FilmKind, rec: Rec, postLuckZ: number): void {
-  const pl = player(d);
-  const f = d.films;
-  const c = d.cast;
-  const c0 = f.get('cast0', film);
-  const isDirector = f.get('director', film) === pl.id;
-  let row = -1;
-  for (let k = 0; k < f.get('castN', film); k++) if (c.get('person', c0 + k) === pl.id) row = c0 + k;
-  // A role you passed on: say what became of it.
-  const passed = pl.passed.find((x) => x.film === film);
-  if (passed && row < 0 && !isDirector) {
-    const who = passed.tookIt >= 0 ? personName(d.base.seed, passed.tookIt) : 'Someone else';
-    if (rec.critic >= 70 || rec.roi >= 2) pushNews(d, { kind: 'trades', text: `${title}, the part you passed on: ${who} took it. ${rec.critic >= 70 ? 'The critics loved it.' : 'It made a fortune.'}` });
-    return;
-  }
-  if (row < 0 && !isDirector) return;
-  const perf = row >= 0 ? c.get('perf', row) : 0;
-  const nt = row >= 0 ? c.get('notices', row) : 0;
-  const dir = f.get('director', film);
-  // Knowing the director means films together before this one (§4.7's sharpening read).
-  const knows = dir >= 0 && dir !== pl.id && pl.credits.some((x) => x.film !== film && d.films.get('director', x.film) === dir);
-  const read = selfRead(perf, d.people.get('craft', pl.id), knows, stream(d.base.seed, Purpose.player, film, 7).gauss());
-  const edit = postLuckZ > 0.6 ? 'The edit was kind to it.' : postLuckZ < -0.6 ? 'The edit buried it.' : 'The edit did its job.';
-  const lines: [string, string][] = isDirector && row < 0
-    ? [['Your film', criticWord(rec.critic)], ['The edit', edit], ['Audience', audienceWord(rec.audience)], ['Box office', `${roiWord(rec.roi)}, $${rec.gross.toFixed(0)}M`]]
-    : [['Your work', `${performanceWord(nt)} notices. On the day it felt ${read.word}. ${read.sure}`], ['The edit', edit], ['Reviews', criticWord(rec.critic)], ['Box office', `${roiWord(rec.roi)}, $${rec.gross.toFixed(0)}M`]];
-  const credit: Credit = {
-    film, title, year: yearOf(d.field('q')), genre: GENRES[f.get('genre', film)] ?? 'drama', kind: KIND_WORDS[kind], billing: row >= 0 ? BILLING[c.get('billing', row)] ?? 'bit' : 'director',
-    type: row >= 0 ? TYPES[c.get('type', row)] ?? 'everyman' : 'director', directing: isDirector, performance: perf, notices: nt,
-    critic: rec.critic, audience: rec.audience, gross: rec.gross, roi: rec.roi, fee: row >= 0 ? c.get('fee', row) : 0, causes: lines, honours: [],
-    franchise: f.get('franchise', film), installment: f.get('installment', film),
-    directorPrestige: dir >= 0 ? d.people.get('prestige', dir) : 0,
-  };
-  setPlayer(d, (p) => ({ credits: [...p.credits, credit], bookings: p.bookings.filter((b) => b.film !== film) }));
-  pushNews(d, { kind: 'reveal', text: `${title} is out.`, lines });
 }

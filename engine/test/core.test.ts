@@ -98,7 +98,7 @@ describe('core/store', () => {
 describe('core/SystemPipeline', () => {
   const sys = (key: string, phase: number): System<number[]> => ({
     key, phase, cadence: 'quarterly',
-    tick: (s) => ({ state: [...s, phase], events: [{ kind: 'tick', person: null, text: key }] }),
+    tick: (s) => ({ state: [...s, phase], events: [{ v: 1, id: phase, t: 0, kind: 'tick', actors: [], data: { key }, causes: [] }] }),
   });
   it('runs in phase order and stops when input is needed, then resumes', () => {
     const p = new SystemPipeline([sys('c', 3), sys('a', 1), sys('b', 2)], 'quarterly');

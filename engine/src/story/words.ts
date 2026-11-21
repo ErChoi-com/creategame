@@ -3,7 +3,7 @@
  * player sees is a band in words. Thresholds from callback/engine/simulation/bands.py.
  */
 import { band } from '../actor/standing.ts';
-import { money } from './actions.ts';
+import { money } from './money.ts';
 
 export const performanceWord = (v: number): string => band(v, [[0, 'rough'], [35, 'uneven'], [50, 'solid'], [65, 'strong'], [80, 'extraordinary']]);
 export const criticWord = (v: number): string => band(v, [[0, 'savaged'], [35, 'cold reviews'], [50, 'mixed reviews'], [65, 'warm reviews'], [80, 'raves']]);
@@ -31,3 +31,14 @@ export function movementWord(heat: number, last: number): string {
 export function quarterName(q: number): string {
   return ['Winter', 'Spring', 'Summer', 'Autumn'][q % 4] as string;
 }
+
+const QUARTER_NAMES = ['winter', 'spring', 'summer', 'autumn'];
+const START_YEAR = 2026;
+
+/** "spring", or "spring 2031" when it isn't this year. `q` and `now` are world quarter indexes. */
+export function quarterWords(q: number, now: number): string {
+  const y = START_YEAR + Math.floor(q / 4);
+  return `${QUARTER_NAMES[q % 4]}${y !== START_YEAR + Math.floor(now / 4) ? ` ${y}` : ''}`;
+}
+
+export const yearOfQ = (q: number): number => START_YEAR + Math.floor(q / 4);

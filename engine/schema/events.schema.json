@@ -1,0 +1,1382 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "callback/events.schema.json",
+ "title": "Callback world event, version 1",
+ "description": "One fact in the world event log (design/open-calendar-redesign.md §12.2). Facts only: ids and numbers, never prose. `id` is the record's position in the log; `causes` lists the ids of the events that produced it. `actors` lists everyone involved; a person's history is the log filtered by their id. Names and titles are derived from ids and the world seed.",
+ "type": "object",
+ "required": [
+  "v",
+  "id",
+  "t",
+  "kind",
+  "actors",
+  "data",
+  "causes"
+ ],
+ "properties": {
+  "v": {
+   "const": 1
+  },
+  "id": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "t": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "World quarter index from 2026 Q1."
+  },
+  "kind": {
+   "enum": [
+    "agent_approached",
+    "agent_declined",
+    "agent_dropped",
+    "agent_left",
+    "agent_search",
+    "agent_signed",
+    "answered",
+    "asked",
+    "became_director",
+    "campaign",
+    "collapsed",
+    "cut_floor",
+    "deal",
+    "debut",
+    "died",
+    "disappeared",
+    "era",
+    "favour_called",
+    "favour_owed",
+    "franchise_started",
+    "genres",
+    "holdout",
+    "honour",
+    "moment",
+    "nominated",
+    "offer",
+    "passed_role",
+    "pitched",
+    "prep",
+    "refocused",
+    "released",
+    "retired",
+    "short",
+    "small_work",
+    "stance",
+    "took_role",
+    "won",
+    "year"
+   ]
+  },
+  "actors": {
+   "type": "array",
+   "items": {
+    "type": "integer"
+   }
+  },
+  "data": {
+   "type": "object"
+  },
+  "causes": {
+   "type": "array",
+   "items": {
+    "type": "integer",
+    "minimum": 0
+   }
+  }
+ },
+ "additionalProperties": false,
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "asked"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "about",
+       "film",
+       "item",
+       "kind",
+       "options"
+      ],
+      "properties": {
+       "item": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "film": {
+        "type": "integer"
+       },
+       "about": {
+        "type": "string"
+       },
+       "options": {
+        "type": "array"
+       }
+      }
+     }
+    },
+    "description": "The player was asked something (an inbox item). Prompts are counted from these."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "answered"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "choice",
+       "default",
+       "item",
+       "kind",
+       "option"
+      ],
+      "properties": {
+       "item": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "choice": {
+        "type": "string"
+       },
+       "option": {
+        "type": "string"
+       },
+       "default": {
+        "type": "boolean"
+       }
+      }
+     }
+    },
+    "description": "The player's answer; causes = the asked event."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "offer"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "billing",
+       "budget",
+       "director",
+       "fee",
+       "film",
+       "genre",
+       "installment",
+       "kind",
+       "quarters",
+       "row",
+       "start",
+       "studio",
+       "via"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "row": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "fee": {
+        "type": "number"
+       },
+       "start": {
+        "type": "integer"
+       },
+       "quarters": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "integer"
+       },
+       "genre": {
+        "type": "integer"
+       },
+       "budget": {
+        "type": "number"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "director": {
+        "type": "integer"
+       },
+       "installment": {
+        "type": "integer"
+       },
+       "via": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "description": "A production offered the player a part. via: 'applied' or 'seen'."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "took_role"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "billing",
+       "fee",
+       "film",
+       "row"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "row": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "fee": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "description": "The player took a part; causes = the offer."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "passed_role"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "billing",
+       "film",
+       "row",
+       "tookIt"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "row": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "tookIt": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "description": "The player passed; tookIt = who got it (-1 nobody)."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "prep"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "choice",
+       "film"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "choice": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "moment"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "choice",
+       "delta",
+       "film",
+       "gamble",
+       "landed",
+       "moment"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "moment": {
+        "type": "string"
+       },
+       "choice": {
+        "type": "string"
+       },
+       "landed": {
+        "type": "boolean"
+       },
+       "delta": {
+        "type": "number"
+       },
+       "gamble": {
+        "type": "boolean"
+       }
+      }
+     }
+    },
+    "description": "Something happened on set and the player chose; delta = the change to the performance."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "deal"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "choice",
+       "fee",
+       "film"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "choice": {
+        "type": "string"
+       },
+       "fee": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "holdout"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "held",
+       "result"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "held": {
+        "type": "boolean"
+       },
+       "result": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "collapsed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       }
+      }
+     }
+    },
+    "description": "A film the player was booked on died before shooting."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "released"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "audience",
+       "budget",
+       "cast",
+       "critic",
+       "demand",
+       "director",
+       "edit",
+       "film",
+       "franchise",
+       "genre",
+       "gross",
+       "installment",
+       "kind",
+       "quality",
+       "roi",
+       "studio"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "integer"
+       },
+       "genre": {
+        "type": "integer"
+       },
+       "budget": {
+        "type": "number"
+       },
+       "director": {
+        "type": "integer"
+       },
+       "franchise": {
+        "type": "integer"
+       },
+       "installment": {
+        "type": "integer"
+       },
+       "quality": {
+        "type": "number"
+       },
+       "critic": {
+        "type": "number"
+       },
+       "audience": {
+        "type": "number"
+       },
+       "gross": {
+        "type": "number"
+       },
+       "roi": {
+        "type": "number"
+       },
+       "edit": {
+        "type": "number"
+       },
+       "demand": {
+        "type": "number"
+       },
+       "cast": {
+        "type": "array"
+       }
+      }
+     }
+    },
+    "description": "A film came out. cast rows are [person, billing (0 lead, 1 supporting, 2 bit), type, notices, performance (hidden in play), fee $M, flags (1 transformation, 2 broke type, 4 transcendent take), heat change]. causes = the player's choices on it and the previous installment."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "favour_owed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "from",
+       "to"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "from": {
+        "type": "integer"
+       },
+       "to": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "franchise_started"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "franchise"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "film": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "honour"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "category",
+       "film",
+       "kind"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "category": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "description": "A critics' or festival prize."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "nominated"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "category",
+       "film"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "category": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "description": "actors[0] is the nominee; the rest are the other nominees."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "won"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "category",
+       "film"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "category": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "description": "actors[0] won; the rest were nominated."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "campaign"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "caught",
+       "film",
+       "fraud",
+       "spend"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "spend": {
+        "type": "number"
+       },
+       "fraud": {
+        "type": "boolean"
+       },
+       "caught": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "died"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "age",
+       "credits",
+       "noms",
+       "wins"
+      ],
+      "properties": {
+       "age": {
+        "type": "integer"
+       },
+       "credits": {
+        "type": "integer"
+       },
+       "wins": {
+        "type": "integer"
+       },
+       "noms": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "retired"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "age"
+      ],
+      "properties": {
+       "age": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "debut"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "age",
+       "role"
+      ],
+      "properties": {
+       "role": {
+        "type": "integer"
+       },
+       "age": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "became_director"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "age"
+      ],
+      "properties": {
+       "age": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "era"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "era",
+       "fell",
+       "rose"
+      ],
+      "properties": {
+       "era": {
+        "type": "integer"
+       },
+       "rose": {
+        "type": "integer"
+       },
+       "fell": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "genres"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "heat"
+      ],
+      "properties": {
+       "heat": {
+        "type": "array"
+       }
+      }
+     }
+    },
+    "description": "Genre demand at the year's end."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_approached"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "agent"
+      ],
+      "properties": {
+       "agent": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_signed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "agent",
+       "client"
+      ],
+      "properties": {
+       "agent": {
+        "type": "integer"
+       },
+       "client": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_dropped"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "agent",
+       "client"
+      ],
+      "properties": {
+       "agent": {
+        "type": "integer"
+       },
+       "client": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_declined"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "agent"
+      ],
+      "properties": {
+       "agent": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_left"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "agent"
+      ],
+      "properties": {
+       "agent": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "agent_search"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "found"
+      ],
+      "properties": {
+       "found": {
+        "type": "array"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "year"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "affection",
+       "agent",
+       "cash",
+       "credits",
+       "drive",
+       "floor",
+       "genre",
+       "heat",
+       "heatLast",
+       "kind",
+       "legibility",
+       "notoriety",
+       "prestige",
+       "recognition",
+       "stance",
+       "standing",
+       "type",
+       "weights"
+      ],
+      "properties": {
+       "heat": {
+        "type": "number"
+       },
+       "heatLast": {
+        "type": "number"
+       },
+       "prestige": {
+        "type": "number"
+       },
+       "affection": {
+        "type": "number"
+       },
+       "notoriety": {
+        "type": "number"
+       },
+       "recognition": {
+        "type": "number"
+       },
+       "standing": {
+        "type": "number"
+       },
+       "cash": {
+        "type": "number"
+       },
+       "floor": {
+        "type": "number"
+       },
+       "drive": {
+        "type": "integer"
+       },
+       "weights": {
+        "type": "array"
+       },
+       "genre": {
+        "type": "integer"
+       },
+       "type": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "integer"
+       },
+       "legibility": {
+        "type": "integer"
+       },
+       "credits": {
+        "type": "integer"
+       },
+       "agent": {
+        "type": "integer"
+       },
+       "stance": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "description": "The player's state at the year's end."
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "small_work"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "auto",
+       "kind",
+       "met"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string"
+       },
+       "met": {
+        "type": "integer"
+       },
+       "auto": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "short"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "festival",
+       "met",
+       "quality"
+      ],
+      "properties": {
+       "festival": {
+        "type": "boolean"
+       },
+       "quality": {
+        "type": "integer"
+       },
+       "met": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "pitched"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "scale",
+       "success"
+      ],
+      "properties": {
+       "scale": {
+        "type": "string"
+       },
+       "success": {
+        "type": "boolean"
+       },
+       "film": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "favour_called"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "from"
+      ],
+      "properties": {
+       "from": {
+        "type": "integer"
+       },
+       "film": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "disappeared"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "cut_floor"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "floor"
+      ],
+      "properties": {
+       "floor": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "refocused"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "ambition"
+      ],
+      "properties": {
+       "ambition": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "stance"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "stance"
+      ],
+      "properties": {
+       "stance": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  }
+ ]
+}

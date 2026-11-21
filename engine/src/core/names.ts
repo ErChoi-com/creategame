@@ -2,7 +2,7 @@
  * Names for people, studios and films (world-sim-plan §2.1: identity). Derived from the id with a
  * hash, so nothing is stored and the same seed always names the same people.
  */
-import { hashKey } from '../core/rng.ts';
+import { hashKey } from './rng.ts';
 
 const FIRST = ['Alex', 'Sam', 'Jordan', 'Maya', 'Leo', 'Nora', 'Theo', 'Iris', 'Jonah', 'Ruth', 'Marcus', 'Ines', 'Felix', 'Hana', 'Omar', 'Clara', 'Diego', 'Vera', 'Kai', 'Lena', 'Rafael', 'June', 'Elias', 'Mira', 'Owen', 'Sofia', 'Abel', 'Tess', 'Hugo', 'Ada', 'Silas', 'Rosa', 'Ezra', 'Lucia', 'Milo', 'Greta', 'Isaac', 'Pilar', 'Noah', 'Wren', 'Dev', 'Anya', 'Cole', 'Freya', 'Jules', 'Priya', 'Reid', 'Zara', 'Tomas', 'Elle', 'Bram', 'Celia', 'Dante', 'Faye', 'Gil', 'Hazel', 'Ivo', 'Joan', 'Kit', 'Lior'];
 const LAST = ['Reyes', 'Walsh', 'Okafor', 'Lindqvist', 'Marsh', 'Castellano', 'Ward', 'Nakamura', 'Doyle', 'Varga', 'Ashby', 'Moreau', 'Kapoor', 'Hale', 'Brennan', 'Sato', 'Quill', 'Mendes', 'Harlow', 'Petrov', 'Calloway', 'Duarte', 'Finch', 'Grady', 'Holt', 'Ibarra', 'Jensen', 'Kowalski', 'Lowe', 'Madsen', 'Navarro', 'Oduya', 'Pryce', 'Rourke', 'Sterling', 'Thorne', 'Ueda', 'Vance', 'Whitlock', 'Yoon', 'Zielinski', 'Abara', 'Beaumont', 'Cho', 'Delacroix', 'Ekström', 'Fontaine', 'Garza', 'Hollis', 'Ivers', 'Juarez', 'Kerr', 'Lacroix', 'Monroe', 'Novak', 'Ortega', 'Park', 'Quinlan', 'Rasmussen', 'Soto'];

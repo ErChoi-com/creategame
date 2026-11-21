@@ -4,6 +4,7 @@
  * (core/store); the player's full-grain detail (world-sim §3.2 L0) is plain frozen data.
  */
 import { Table, type Schema, type TableDraft } from '../core/store.ts';
+import type { EventLog } from '../core/events.ts';
 import type { Standing } from '../actor/standing.ts';
 import type { Weights } from '../actor/ambition.ts';
 import type { PlayerState } from './player.ts';
@@ -23,9 +24,10 @@ export const PEOPLE = {
   craft: 'f32', gift: 'f32',
   heat: 'f32', prestige: 'f32', affection: 'f32', notoriety: 'f32', heatLast: 'f32', recognition: 'f32',
   g0: 'f32', g1: 'f32', g2: 'f32', g3: 'f32', g4: 'f32', g5: 'f32', g6: 'f32', g7: 'f32', g8: 'f32', g9: 'f32',
-  t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32', sameLane: 'u8',
+  t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32',
+  k0: 'f32', k1: 'f32', k2: 'f32', k3: 'f32', k4: 'f32', k5: 'f32', sameLane: 'u8',
   cash: 'f32', floor: 'f32', peak: 'f32',
-  agent: 'i32', booked: 'u16',
+  agent: 'i32', clients: 'u16', booked: 'u16',
   credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
   noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
   // Year scratch: reset every year; the inputs of drive and Heat decay, not stats.
@@ -38,7 +40,7 @@ export const FILMS = {
   studio: 'i16', director: 'i32', genre: 'u8', kind: 'u8', budget: 'f32', script: 'f32', stage: 'u8',
   start: 'i32', quarters: 'u8', release: 'i32', franchise: 'i32', installment: 'u8',
   quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
-  cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32',
+  cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
 } as const satisfies Schema;
 
 export const CAST = {
@@ -48,18 +50,12 @@ export const CAST = {
 export const STUDIOS = { kind: 'u8', cash: 'f32' } as const satisfies Schema;
 
 export const FRANCHISES = {
-  studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32',
+  studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32', ev: 'i32',
 } as const satisfies Schema;
 
 export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5 } as const;
 export const BILLING = ['lead', 'supporting', 'bit'] as const;
 export type BillingName = (typeof BILLING)[number];
-
-export interface Trade {
-  readonly year: number;
-  readonly text: string;
-  readonly people: readonly number[];
-}
 
 export interface World {
   readonly seed: number;
@@ -76,7 +72,8 @@ export interface World {
   readonly genreHeat: readonly number[];
   readonly era: number;
   readonly nextEraYear: number;
-  readonly trades: readonly Trade[];
+  /** The world event log (§12.2): the single source of history. */
+  readonly log: EventLog;
   readonly player: PlayerState;
   /** Which stage of the current quarter or year has run (resumable pipeline position). */
   readonly cursor: { readonly cadence: 'quarterly' | 'yearly'; readonly next: number } | null;
