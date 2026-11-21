@@ -51,11 +51,7 @@ function closeQuarter(w: World): World {
   stanceQuarter(d, stream(w.seed, Purpose.player, 1, w.q));
   const p = d.people;
   const booked = p.write('booked');
-  const yq = p.write('yQuarters');
-  for (let i = 0; i < p.size; i++) {
-    if ((booked[i] as number) & 1) yq[i] = (yq[i] as number) + 1;
-    booked[i] = (booked[i] as number) >> 1;
-  }
+  for (let i = 0; i < p.size; i++) booked[i] = (booked[i] as number) >> 1;
   const pl = player(d);
   if (pl.id >= 0 && pl.endedAt === null) {
     const q = d.field('q');

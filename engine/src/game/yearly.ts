@@ -10,7 +10,7 @@ import { AMBITIONS, AMBITION_NAMES, drift, driveSentence, nextDrive, type Weight
 import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, standingBand, standingScore } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signChance } from '../leverage/agents.ts';
-import { deathChance, healthWords, nextHealth, nextStrain, nextTrouble, TROUBLE } from '../life/health.ts';
+import { deathChance, retireChance } from '../life/mortality.ts';
 import { moneyYear } from '../life/money.ts';
 import { clashed } from '../rolodex/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
@@ -145,7 +145,7 @@ function honour(d: WorldDraft, person: number, points: number, news: string | nu
   if (news && person === player(d).id) pushNews(d, { kind: 'awards', text: news });
 }
 
-/** Phase 3: health, strain, trouble, death and retirement; then money. */
+/** Phase 3: death and retirement by age (no health is stored, §12.3), then money. */
 export function life(d: WorldDraft, seed: number): void {
   const p = d.people;
   const year = yearOf(d.field('q'));
@@ -155,28 +155,14 @@ export function life(d: WorldDraft, seed: number): void {
     const r = stream(seed, Purpose.life, i, year);
     const age = year - p.get('born', i);
     const isPlayer = i === pl.id;
-    const lyingLow = isPlayer ? pl.lowQuarters >= 2 : p.get('yQuarters', i) === 0;
-    const strain = nextStrain(p.get('strain', i), p.get('yQuarters', i), lyingLow);
-    p.set('strain', i, strain);
-    const trouble0 = p.get('trouble', i);
-    const broke = p.get('cash', i) < 0;
-    const trouble = nextTrouble(trouble0, strain, p.get('drive', i), broke, r.float());
-    p.set('trouble', i, trouble);
-    p.set('health', i, nextHealth(p.get('health', i), age, strain, trouble, r.gauss()));
-    if (isPlayer && trouble !== trouble0 && trouble > 0 && trouble < 4) {
-      const cause = p.get('drive', i) < 40 ? 'You stopped wanting it, and something filled the space.' : strain > 50 ? 'You worked yourself past the point of rest.' : broke ? 'The money worries never stop.' : 'It started as something to take the edge off.';
-      pushNews(d, { kind: 'life', text: `${healthWords(p.get('health', i), strain, trouble) ?? TROUBLE[trouble]} ${cause}` });
-    }
-    if (r.chance(deathChance(age, p.get('health', i), trouble)) || age >= 90) {
+    if (age >= 90 || (!isPlayer && r.chance(deathChance(age)))) {
       p.set('flags', i, p.get('flags', i) & ~FLAG.alive);
-      if (isPlayer) setPlayer(d, () => ({ endedAt: d.field('q'), endReason: age >= 90 ? 'age' : 'died' }));
+      if (isPlayer) setPlayer(d, () => ({ endedAt: d.field('q'), endReason: 'age' }));
       continue;
     }
-    if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director))) {
-      const idle = year - p.get('lastCredit', i);
-      const drive = p.get('drive', i);
-      const quit = (age > 60 ? 0.02 + 0.012 * (age - 60) : 0) + (drive < 25 ? 0.12 : 0) + (idle >= 5 && age > 35 ? 0.05 : 0) + (idle >= 8 ? 0.1 : 0);
-      if (r.chance(quit)) { p.set('flags', i, p.get('flags', i) | FLAG.retired); continue; }
+    if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director)) && r.chance(retireChance(age, p.get('drive', i), year - p.get('lastCredit', i)))) {
+      p.set('flags', i, p.get('flags', i) | FLAG.retired);
+      continue;
     }
     // Money (§11.6): the year's income after the agent's cut; the floor ratchets.
     const agent = p.get('agent', i);
@@ -346,7 +332,7 @@ export function reckoning(d: WorldDraft): void {
     const st = standingScore({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
     const films = pl.credits.filter((c) => c.year === year).map((c) => c.title);
     const lean = AMBITIONS.filter((a) => a !== pl.ambition).map((a, k) => [a, p.get(`w${AMBITIONS.indexOf(a)}` as Col, i), k] as const).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    const extra = lean && pl.secondLean && lean !== pl.secondLean ? `You find yourself wanting ${AMBITION_NAMES[lean].replace('The ', '').toLowerCase()} more than you used to.` : healthWords(p.get('health', i), p.get('strain', i), p.get('trouble', i));
+    const extra = lean && pl.secondLean && lean !== pl.secondLean ? `You find yourself wanting ${AMBITION_NAMES[lean].replace('The ', '').toLowerCase()} more than you used to.` : null;
     setPlayer(d, (x) => ({
       years: [...x.years, {
         year, age: year - p.get('born', i), films, standing: standingBand(st), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
@@ -356,5 +342,5 @@ export function reckoning(d: WorldDraft): void {
       promptsThisYear: 0, lowQuarters: 0, secondLean: lean,
     }));
   }
-  for (const col of ['yIncome', 'yNotices', 'yBilling', 'yFlags', 'yHonours', 'yQuarters'] as const) d.people.write(col).fill(0);
+  for (const col of ['yIncome', 'yNotices', 'yBilling', 'yFlags', 'yHonours'] as const) d.people.write(col).fill(0);
 }

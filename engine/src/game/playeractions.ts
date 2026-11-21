@@ -411,12 +411,11 @@ export function stanceQuarter(d: WorldDraft, r: Rng): void {
     p.set('yIncome', i, p.get('yIncome', i) + def.pay);
     p.set('recognition', i, clamp(p.get('recognition', i) + def.recognition * 0.6, 0, 100));
     p.set('craft', i, clamp(p.get('craft', i) + def.craft * 0.5, 0, 100));
-    p.set('yQuarters', i, p.get('yQuarters', i) + 1);
     if (r.chance(0.3)) meet(d, r, def.meet, 6, false);
   } else if (pl.stance === 'low') {
     const p = d.people;
-    p.set('strain', pl.id, clamp(p.get('strain', pl.id) - 8, 0, 100));
-    p.set('health', pl.id, clamp(p.get('health', pl.id) + 1, 0, 100));
+    // Lying low restores the wanting (drive), which feeds the performance roll (§4.7 Condition).
+    p.set('drive', pl.id, clamp(p.get('drive', pl.id) + 5, 0, 100));
     setPlayer(d, (x) => ({ lowQuarters: x.lowQuarters + 1 }));
   }
 }

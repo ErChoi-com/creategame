@@ -11,7 +11,7 @@ export type Stance = 'audition' | 'side' | 'low';
 export const STANCES: Record<Stance, { label: string; detail: string }> = {
   audition: { label: 'Keep auditioning', detail: 'Applications go out every free quarter. Offers arrive in your inbox.' },
   side: { label: 'Take side work', detail: 'A play, a commercial, a day on set: small money, a little craft. You audition half as much.' },
-  low: { label: 'Lie low', detail: 'Nothing goes out. You rest and recover. The town forgets a little faster.' },
+  low: { label: 'Lie low', detail: 'Nothing goes out. You remember why you wanted this. The town forgets a little faster.' },
 };
 
 export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'favour';

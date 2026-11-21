@@ -24,13 +24,12 @@ export const PEOPLE = {
   heat: 'f32', prestige: 'f32', affection: 'f32', notoriety: 'f32', heatLast: 'f32', recognition: 'f32',
   g0: 'f32', g1: 'f32', g2: 'f32', g3: 'f32', g4: 'f32', g5: 'f32', g6: 'f32', g7: 'f32', g8: 'f32', g9: 'f32',
   t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32', sameLane: 'u8',
-  strain: 'f32', health: 'f32', trouble: 'u8',
   cash: 'f32', floor: 'f32', peak: 'f32',
   agent: 'i32', booked: 'u16',
   credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
   noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
   // Year scratch: reset every year; the inputs of drive and Heat decay, not stats.
-  yIncome: 'f32', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', yQuarters: 'u8', peakCash: 'f32',
+  yIncome: 'f32', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', peakCash: 'f32',
 } as const satisfies Schema;
 
 export const EDGES = EDGE_SCHEMA;

@@ -56,7 +56,6 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   p.set('recognition', i, clamp(s.recognition, 0, 100));
   for (let g = 0; g < 10; g++) p.set(`g${g}` as Col, i, g === s.genreLane ? 20 + s.laneStrength : 20);
   for (let t = 0; t < 6; t++) p.set(`t${t}` as Col, i, t === s.typeLane ? 20 + s.laneStrength : 20);
-  p.set('health', i, 80);
   p.set('cash', i, s.cash);
   p.set('agent', i, -1);
   p.set('credits', i, s.credits);

@@ -9,7 +9,6 @@ import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
-import { healthWords } from '../life/health.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
 import { WorldDraft } from './draft.ts';
 import { setPlayer } from './inbox.ts';
@@ -143,7 +142,6 @@ export class Game {
       legibility: legibilityBand(leg),
       ambition: { key: pl.ambition, name: AMBITION_NAMES[pl.ambition], progress: progressWords(w), refocused: pl.refocusedAt !== null },
       drive: pl.years[pl.years.length - 1]?.drive ?? 'You want this.',
-      health: healthWords(p.get('health', i), p.get('strain', i), p.get('trouble', i)),
       agent: agent >= 0 ? `${personName(w.seed, agent)}, ${agencyKind(standingScore({ heat: p.get('heat', agent), prestige: p.get('prestige', agent), affection: p.get('affection', agent), notoriety: p.get('notoriety', agent) })) === 'big' ? 'a big agency' : 'a boutique'}` : null,
       gift: credits >= 3 ? (p.get('gift', i) >= 60 ? 'The camera loves you.' : p.get('gift', i) >= 40 ? 'The camera is on your side, mostly.' : 'You have to work for every frame.') : null,
       people, stance: pl.stance, credits, honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },

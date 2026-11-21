@@ -13,16 +13,13 @@ A value that does neither is cut. *Derived* values are computed, never stored.
 | `role` | actor, director, agent, producer, critic (bits) | "actor-director" | Who can be cast, hired or sign clients. One person type (world-sim §2.2). |
 | `born`, `alive`, `retired` | year, flags | age | The age cliff (§4.9) and the end at 90. |
 | **`ambition[6]`** | Work, Prize, Fortune, Run, Franchise, Voice; sum 1 | the main one; progress in words | **The whole personality** (§11.1). Weights the offer mix, every NPC choice, drive, and the obituary. |
-| **`drive`** | 0–100 | one Reckoning sentence, never a number | How far the career serves what the person wants (§11.1). Low drive feeds trouble and early retirement, always named as the cause; high drive carries a dry spell. |
+| **`drive`** | 0–100 | one Reckoning sentence, never a number | How far the career serves what the person wants (§11.1). It is the Condition input of the performance roll (55 + 0.45 × drive: wanting it shows on camera). Low drive makes NPCs drift and retire early. *Lie low* restores it. |
 | `craft` | 0–100 | the director's read of your work, which gets surer as you work | Learned. Raises the performance floor and narrows its spread: the reliable career (§4.1, §4.7). Grows with work, theatre and prep. |
 | `gift` | 0–100 | a read in words after a few credits ("the camera loves you" / "you have to work for every frame") | Innate presence and instinct, merged. Raises the ceiling and the chance of a transcendent take: the lottery-ticket career. Fades a little after 55. |
 | `heat`, `prestige`, `affection`, `notoriety` | 0–100 | Standing band, plus "rising / holding / fading" | Standing (§4.3). Each gatekeeper weights them differently, so a scandal reroutes a career instead of ending it. Heat jumps on a hit and fades fast (§11.4). |
 | `recognition` | 0–100 | "people are starting to know your face" | The way in from small work (§4.3 v9, §11.2). Small work and good notices in small parts raise it; it puts you in front of casting for supporting parts. Fades once Standing takes over. |
 | `genre[10]`, `type[6]` | 0–100 | "the town sees you as: a thriller villain", and how sharply | Persona (§4.2): typecasting, the cost of breaking type, staleness with critics. |
 | `sameLane` | count | "your fourth thriller in a row" | Critics' staleness penalty (§4.2). |
-| `strain` | 0–100 | only once it shows ("you're running on fumes") | Burnout (§4.8): back-to-back bookings raise it; *Lie low* lowers it. Feeds health and trouble. |
-| `health` | 0–100 | only once it matters | Condition in the performance roll (§11.1); illness costs quarters; death. |
-| `trouble` | none, using, dependent, crisis, recovering | only once it shows | Addiction as an arc (§11.2), fed by strain, low drive and money pressure. |
 | `cash`, `floor`, `peakIncome` | $M | money in words and $ | The going-broke ratchet (§11.6): the floor is stickier than the career. |
 | `agent` | a person id, or none | "repped by Dana Reyes at a boutique" | The agent is a real person (§11.3). Their own ambition decides which packages they push; their Standing is their reach. Both kinds take a cut. |
 | `booked` | 16-bit mask of the next 16 quarters | the calendar row | Every yes is a no (pillar 4). Offers name a future start quarter; a clash is shown in words; one booking per quarter is enforced. |
@@ -122,7 +119,8 @@ milestones, the Reckoning and the trades are news: they never wait for an answer
 
 | Cut | Why |
 |---|---|
-| Voice, Physicality, Look, Resilience; Instinct and Presence as two values | Gates collapse into age fit and the persona; Instinct + Presence become `gift`; Resilience folds into strain and drive. |
+| Voice, Physicality, Look, Resilience; Instinct and Presence as two values | Gates collapse into age fit and the persona; Instinct + Presence become `gift`; Resilience folds into drive. |
+| Health, strain (burnout) and addiction (user cut, §12.3) | No stored health: NPCs retire and die by an age hazard; the player's career ends at 90. Prep's body costs became calendar and relationship costs (*Physically transform* books a quarter after the shoot; *Live it* costs goodwill on set). |
 | Palette, dials, positions, per-scene reads | §11.5: the dial reads moved critics by two points. The shoot is on-set moments (§5.12). |
 | 15 genres × 10 archetypes | 10 genres and 6 types carry the typecasting idea. |
 | Seven agendas, temperament roll, eight archetype policies | The ambition vector is the personality (§11.1, merged). |
@@ -133,7 +131,7 @@ milestones, the Reckoning and the trades are news: they never wait for an answer
 
 The critic's points and the answers: real calendar storage (`booked` mask, future start quarters,
 offers batched per quarter); spark/presence had no read (merged into `gift`, read in words);
-burnout missing (`strain`); favours, goodwill, rivals missing (`owed`, studio goodwill, `clash`);
+burnout missing (`strain`, later cut with health by the user); favours, goodwill, rivals missing (`owed`, studio goodwill, `clash`);
 the agent was an enum (now a person); no director quality (derived from the director's talents);
 Recognition restored as the bridge out of small work; Run measured years working, not leads;
 Prize gained a first rung and a defined lifetime honour; Work uses best 10, billing-weighted;

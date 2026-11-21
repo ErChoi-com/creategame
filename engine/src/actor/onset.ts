@@ -1,7 +1,7 @@
 /**
  * design/part-05-the-work.md §5.12 (the moments on set) and part-04 §4.6 (prep as one choice):
  * open-calendar §11.5's "only real choices". Each option trades something you can feel: the
- * performance against the director's trust, a co-star's goodwill, your health or your nerves.
+ * performance against the director's trust, a co-star's goodwill, or your appetite for it (drive).
  */
 
 export interface MomentOption {
@@ -15,8 +15,8 @@ export interface MomentOption {
   readonly director: number;
   readonly costar: number;
   readonly script: number;
-  readonly strain: number;
-  readonly health: number;
+  /** Cost to drive: an exhausting choice. */
+  readonly drive: number;
   readonly notoriety: number;
   /** If set, the outcome turns on craft (win when craft beats this plus noise). */
   readonly craftCheck: number | null;
@@ -32,7 +32,7 @@ export interface Moment {
 }
 
 const o = (key: string, label: string, detail: string, p: Partial<MomentOption>): MomentOption => ({
-  key, label, detail, perf: 0, risk: 0, director: 0, costar: 0, script: 0, strain: 0, health: 0, notoriety: 0, craftCheck: null, ...p,
+  key, label, detail, perf: 0, risk: 0, director: 0, costar: 0, script: 0, drive: 0, notoriety: 0, craftCheck: null, ...p,
 });
 
 export const MOMENTS: readonly Moment[] = [
@@ -49,7 +49,7 @@ export const MOMENTS: readonly Moment[] = [
   { key: 'discovery', when: 'always', title: 'The discovery', body: 'Something happened in rehearsal that isn’t in the script.', options: [
     o('offer', 'Offer it to the director', 'Shared credit. They like you for it.', { perf: 1, director: 6 }),
     o('keep', 'Keep it for the take', 'A surprise on camera. High variance.', { perf: 2, risk: 6, costar: 2 }),
-    o('rebuild', 'Rebuild the performance around it', 'A full swing, mid-shoot. Exhausting.', { perf: 4, risk: 9, strain: 8 }),
+    o('rebuild', 'Rebuild the performance around it', 'A full swing, mid-shoot. Exhausting.', { perf: 4, risk: 9, drive: -3 }),
   ] },
   { key: 'costar', when: 'costar', title: 'Your scene partner is struggling', body: 'They keep going up on their lines. The light is going.', options: [
     o('carry', 'Carry them through it', 'You give them the scene. They won’t forget it.', { perf: -2, costar: 12 }),
@@ -57,11 +57,11 @@ export const MOMENTS: readonly Moment[] = [
     o('take_scene', 'Take the scene', 'Notices for you, a grudge from them, a story in the trades.', { perf: 4, costar: -14, notoriety: 3 }),
   ] },
   { key: 'stunt', when: 'action', title: 'The stunt', body: 'The coordinator says you could do this one yourself.', options: [
-    o('do_it', 'Do it yourself', 'It reads on camera. Bodies don’t always agree.', { perf: 3, risk: 3, health: -6 }),
+    o('do_it', 'Do it yourself', 'It reads on camera, if you land it. A wide swing.', { perf: 3, risk: 7 }),
     o('double', 'Use the double', 'Safe. The cut is a little less alive.', { perf: -1 }),
   ] },
   { key: 'pages', when: 'chaos', title: 'New pages under the door', body: 'An hour before call, the scene you prepared has been rewritten.', options: [
-    o('learn', 'Learn it overnight', 'You’ll be ready. You won’t be rested.', { perf: 1, strain: 10, director: 3 }),
+    o('learn', 'Learn it overnight', 'You’ll be ready. It takes something out of you.', { perf: 1, drive: -4, director: 3 }),
     o('push_back', 'Push back on the pages', 'You might save the scene. You might be “difficult”.', { script: 2, director: -4, craftCheck: 58 }),
   ] },
 ];
@@ -72,18 +72,21 @@ export interface PrepOption {
   readonly detail: string;
   readonly prep: number;
   readonly craft: number;
-  readonly health: number;
-  readonly strain: number;
+  /** An extra quarter booked after the shoot (the body takes time to come back). */
+  readonly extraQuarter: boolean;
+  /** Cost with the people around you on set. */
+  readonly costar: number;
+  readonly drive: number;
   readonly transformation: boolean;
 }
 
 /** §4.6's six approaches, collapsed to five (dialect folds into research). */
 export const PREP: readonly PrepOption[] = [
-  { key: 'table', label: 'Table work with a coach', detail: 'Solid preparation, and a little craft that stays with you.', prep: 55, craft: 0.6, health: 0, strain: 0, transformation: false },
-  { key: 'research', label: 'Research the world', detail: 'Deep preparation. Worth more on a period or true story.', prep: 65, craft: 0.2, health: 0, strain: 3, transformation: false },
-  { key: 'transform', label: 'Physically transform', detail: 'The kind of work that wins awards. Your body pays for it.', prep: 75, craft: 0, health: -8, strain: 6, transformation: true },
-  { key: 'live_it', label: 'Live it', detail: 'Method. Huge preparation, and it costs the people around you.', prep: 85, craft: 0, health: -2, strain: 22, transformation: true },
-  { key: 'wing_it', label: 'Wing it', detail: 'Nothing planned. A gifted actor can survive this. Most can’t.', prep: 20, craft: 0, health: 0, strain: -5, transformation: false },
+  { key: 'table', label: 'Table work with a coach', detail: 'Solid preparation, and a little craft that stays with you.', prep: 55, craft: 0.6, extraQuarter: false, costar: 0, drive: 0, transformation: false },
+  { key: 'research', label: 'Research the world', detail: 'Deep preparation. Worth more on a period or true story.', prep: 65, craft: 0.2, extraQuarter: false, costar: 0, drive: -1, transformation: false },
+  { key: 'transform', label: 'Physically transform', detail: 'The kind of work that wins awards. It costs a quarter after the shoot to come back from.', prep: 75, craft: 0, extraQuarter: true, costar: 0, drive: 0, transformation: true },
+  { key: 'live_it', label: 'Live it', detail: 'Method. Huge preparation, and the people on set pay for it.', prep: 85, craft: 0, extraQuarter: false, costar: -8, drive: -3, transformation: true },
+  { key: 'wing_it', label: 'Wing it', detail: 'Nothing planned. A gifted actor can survive this. Most can’t.', prep: 20, craft: 0, extraQuarter: false, costar: 0, drive: 2, transformation: false },
 ];
 
 export const DEFAULT_PREP = 'table';

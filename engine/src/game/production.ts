@@ -15,7 +15,7 @@ import { resolveReception } from '../actor/reception.ts';
 import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { directorCommand, directorSkill } from '../director/director.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
-import { condition } from '../life/health.ts';
+import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER, KIND_WORDS } from '../studio/studios.ts';
 import { selfRead } from '../actor/onset.ts';
@@ -63,7 +63,7 @@ export function shoot(d: WorldDraft, seed: number): void {
       const prep = c.get('prep', row) > 0 ? c.get('prep', row) : clamp(40 + 30 * w0 + 0.1 * p.get('craft', i), 0, 100);
       const res = resolvePerformance(
         { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: clamp(50 + r.gauss(0, 12), 0, 100), command, skill,
-          condition: condition(p.get('health', i), p.get('strain', i), p.get('trouble', i)) },
+          condition: condition(p.get('drive', i)) },
         { z: r.gauss(), uTranscend: r.float(), uAmount: r.float() },
       );
       c.set('perf', row, clamp(res.performance + c.get('mod', row), 0, 100));

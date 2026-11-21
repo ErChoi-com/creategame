@@ -340,7 +340,7 @@ export function roleAppeal(d: WorldDraft, person: number, film: number, billing:
   const ambitionFit = dot(w, KIND_APPEAL[kind]);
   const s = standingScore(standing(p, person));
   const starNoBitParts = (s / 100) * (billing === 2 ? 2.5 : billing === 1 ? 0.8 : 0);
-  const tired = p.get('strain', person) / 120 + (p.get('trouble', person) === 3 ? 1 : 0);
+  const tired = p.get('drive', person) < 25 ? 0.6 : 0;
   const old = age(p, person, q) > 70 ? 0.4 : 0;
   return 1.1 + 0.6 * ambitionFit + (w[2] as number) * feeTerm * 1.5 + (w[3] as number) * runTerm * 0.5 + billingTerm * 0.5 - starNoBitParts - tired - old;
 }

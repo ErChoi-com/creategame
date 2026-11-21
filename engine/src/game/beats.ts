@@ -131,7 +131,7 @@ export class ChoosePrep extends WorldAction {
   }
   describe(): ActionView {
     const o = PREP.find((x) => x.key === this.prep);
-    return { id: this.id, group: 'prep', label: o?.label ?? this.prep, detail: o?.detail ?? '', cost: o && o.health < 0 ? 'costs your health' : o && o.strain > 10 ? 'costs your nerves' : 'free' };
+    return { id: this.id, group: 'prep', label: o?.label ?? this.prep, detail: o?.detail ?? '', cost: o?.extraQuarter ? 'a quarter after the shoot' : o && o.costar < 0 ? 'goodwill on set' : 'free' };
   }
   apply(d: WorldDraft): GameEvent[] {
     const o = PREP.find((x) => x.key === this.prep);
@@ -143,8 +143,22 @@ export class ChoosePrep extends WorldAction {
     d.cast.set('prep', this.castRow, clamp(o.prep + (o.key === 'research' && period ? 15 : 0), 0, 100));
     if (o.transformation) d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | 1);
     p.set('craft', i, clamp(p.get('craft', i) + o.craft, 0, 100));
-    p.set('health', i, clamp(p.get('health', i) + o.health, 0, 100));
-    p.set('strain', i, clamp(p.get('strain', i) + o.strain, 0, 100));
+    p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
+    const f = d.films;
+    if (o.extraQuarter) {
+      const off = f.get('start', film) + f.get('quarters', film) - d.field('q');
+      if (off >= 0 && off < 16) p.set('booked', i, p.get('booked', i) | (1 << off));
+    }
+    if (o.costar) {
+      const c0 = f.get('cast0', film);
+      const year = yearOf(d.field('q'));
+      for (let k = 0; k < f.get('castN', film); k++) {
+        const other = d.cast.get('person', c0 + k);
+        if (other >= 0 && other !== i) nudge(d.edges, other, i, o.costar, year);
+      }
+      const dir = f.get('director', film);
+      if (dir >= 0) nudge(d.edges, dir, i, o.costar / 3, year);
+    }
     return [];
   }
 }
@@ -161,7 +175,7 @@ export class PlayMoment extends WorldAction {
   }
   describe(): ActionView {
     const o = this.def();
-    return { id: this.id, group: 'moment', label: o?.label ?? this.option, detail: o?.detail ?? '', cost: o && o.health < 0 ? 'risks your health' : 'free' };
+    return { id: this.id, group: 'moment', label: o?.label ?? this.option, detail: o?.detail ?? '', cost: o && o.drive < 0 ? 'takes something out of you' : o && o.risk >= 6 ? 'a gamble' : 'free' };
   }
   apply(d: WorldDraft, r: Rng): GameEvent[] {
     const o = this.def();
@@ -190,8 +204,7 @@ export class PlayMoment extends WorldAction {
         }
       }
     }
-    p.set('strain', i, clamp(p.get('strain', i) + o.strain, 0, 100));
-    p.set('health', i, clamp(p.get('health', i) + o.health, 0, 100));
+    p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
     p.set('notoriety', i, clamp(p.get('notoriety', i) + o.notoriety, 0, 100));
     const text = o.craftCheck !== null ? (landed ? 'It worked. They went with you.' : 'It didn’t land. They noticed.') : o.risk >= 5 ? (swing > o.perf ? 'Something happened on that take.' : 'You’re not sure it worked.') : 'Done.';
     return [event('moment', i, text)];
