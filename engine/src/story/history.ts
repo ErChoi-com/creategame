@@ -424,15 +424,20 @@ export function yearCard(h: History, ambition: Ambition, year: number): YearCard
 
 export interface NewsLine { readonly when: string; readonly kind: string; readonly text: string; readonly lines: readonly (readonly [string, string])[] }
 
-/** Sentences for the player's events with ids in [from, to). Quiet quarters fold into one line (§11.7). */
-export function news(h: History, all: EventLog, from: number, to: number, now: number, stance: string, busyQuarters: ReadonlySet<number>): NewsLine[] {
+const quietKinds = new Set(['asked', 'answered', 'year', 'genres', 'stance']);
+
+/**
+ * Sentences for the player's events with ids in [from, to), for quarters fromQ..now. A quarter that
+ * has finished with nothing in it is folded with its neighbours into one line (§11.7).
+ */
+export function news(h: History, from: number, to: number, fromQ: number, now: number, stance: string, busyQuarters: ReadonlySet<number>): NewsLine[] {
   const out: NewsLine[] = [];
   const mine = h.events.filter((e) => e.id >= from && e.id < to);
   const seen = new Set<number>();
-  const firstQ = all.get(from)?.t ?? now;
-  for (let q = firstQ; q < now; q++) {
-    const here = mine.filter((e) => e.t === q && e.kind !== 'asked' && e.kind !== 'year' && e.kind !== 'genres');
-    if (!here.length && !busyQuarters.has(q)) {
+  for (let q = fromQ; q <= now; q++) {
+    const here = mine.filter((e) => e.t === q && !quietKinds.has(e.kind));
+    const anything = here.length > 0 || h.events.some((e) => e.t === q && !quietKinds.has(e.kind));
+    if (q < now && !anything && !busyQuarters.has(q)) {
       const text = stance === 'side' ? 'side work' : stance === 'low' ? 'lying low' : 'auditions, nothing landed';
       const prev = out[out.length - 1];
       if (prev?.kind === 'quiet' && prev.text.endsWith(`${text}.`)) {

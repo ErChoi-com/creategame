@@ -61,10 +61,12 @@ export interface CreateOptions {
 
 export class Game {
   private newsFrom: number;
+  private newsQ: number;
   private cache: (History & { seen: number }) | null = null;
 
   private constructor(private w: World) {
     this.newsFrom = w.log.size;
+    this.newsQ = w.q;
   }
 
   static options() {
@@ -97,6 +99,7 @@ export class Game {
   static load(save: SaveFile): Game {
     const g = new Game(fromSave(save));
     g.newsFrom = g.w.log.size;
+    g.newsQ = g.w.q;
     return g;
   }
 
@@ -367,8 +370,9 @@ export class Game {
 
   private freshNews(): NewsView[] {
     const h = this.hist();
-    const out = news(h, this.w.log, this.newsFrom, this.w.log.size, this.w.q, this.w.player.stance, this.busyQuarters(h));
+    const out = news(h, this.newsFrom, this.w.log.size, this.newsQ, this.w.q, this.w.player.stance, this.busyQuarters(h));
     this.newsFrom = this.w.log.size;
+    this.newsQ = this.w.q;
     return out;
   }
 }

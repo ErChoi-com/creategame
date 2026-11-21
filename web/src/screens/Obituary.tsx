@@ -1,47 +1,45 @@
-import { useCallback, useState } from 'react';
-import type { Status } from '../api';
-import { Attribution, Busy, ErrorNote, Ledger } from '../components/Data';
-import { useOnce } from '../components/Flow';
+// part-11 §11.8 and open-calendar §12.3: the obituary, a story-layer view over the whole log,
+// scored against the ambition you chose.
+import { downloadLog, type Game } from '../engine';
+import { KeyValueList, Ledger } from '../components/Data';
 import { Button } from '../components/Inputs';
 import { Section } from '../components/Layout';
-import { genreLabel, standingPhrase } from '../lib/copy';
-import type { Game } from '../lib/game';
 
-export function Obituary({ game, status, onAgain }: { game: Game; status: Status; onAgain: () => void }) {
-  const [error, setError] = useState<string | null>(null);
-  const ob = useOnce(useCallback(() => game.api.obituary(), [game]), (e) => setError(String(e)));
+export function Obituary({ game, onAgain }: { game: Game; onAgain: () => void }) {
+  const ob = game.obituary();
   return (
-    <main className="shell" style={{ paddingTop: 'clamp(48px, 12vh, 140px)', paddingBottom: 96, maxWidth: 880 }}>
-      <p className="eyebrow rise">In memoriam · {status.age}</p>
-      <h1 className="display rise" style={{ marginTop: 18, fontSize: 'clamp(44px, 8vw, 104px)' }}>
-        A life in <em>pictures</em>
-      </h1>
-      <ErrorNote error={error} />
-      {!ob ? <Busy label="Writing it up" /> : (
-        <>
-          <p className="lede rise" style={{ marginTop: 28 }}>
-            They came to chase {game.ambition.toLowerCase()}. They left {standingPhrase(status.standing_summary)}.
-          </p>
-          <div style={{ marginTop: 40 }}>
-            <Attribution lines={[
-              ['Credits', String(ob.credits)],
-              ['Roles turned down', String(ob.declined.length)],
-              ['Relationships kept', String(ob.kept)],
-              ['Relationships lost', String(ob.lost)],
-            ]} />
-          </div>
-          {ob.best_hidden_performance && (
-            <Section title="The one nobody noticed">
-              <p className="dim">A {genreLabel(ob.best_hidden_performance.genre).toLowerCase()} film: {ob.best_hidden_performance.band} work, and almost nobody saw it.</p>
-            </Section>
-          )}
-          <Section title="The ones that got away" hint="Roles you passed on, and what became of them.">
-            <Ledger items={ob.declined.slice(0, 6).map((d) => `A ${genreLabel(d.genre).toLowerCase()} film: ${d.roi_band}, ${d.critic_band} reviews.`)}
-              empty="You said yes to everything. Some would call that a career." />
-          </Section>
-          <div style={{ marginTop: 48 }}><Button variant="primary" onClick={onAgain}>Another life →</Button></div>
-        </>
-      )}
+    <main className="shell" style={{ paddingTop: 'clamp(48px, 10vh, 120px)', paddingBottom: 96 }}>
+      <header className="rise">
+        <p className="eyebrow">{ob.born}–{ob.born + ob.age}</p>
+        <h1 className="display" style={{ marginTop: 18 }}>{ob.name}</h1>
+        <p className="lede" style={{ marginTop: 28 }}>{ob.ambition.verdict}</p>
+      </header>
+      <Section title={ob.ambition.name} index="What they wanted">
+        <KeyValueList rows={[
+          ['Measured by', ob.ambition.measure],
+          ['Reached', ob.ambition.reached.join(' ') || 'none of it'],
+          ['Changed what they wanted', ob.ambition.refocusedAt ? String(ob.ambition.refocusedAt) : null],
+          ['Also', ob.others.join('; ') || null],
+          ['Honours', `${ob.honours.wins} wins, ${ob.honours.nominations} nominations`],
+          ['Years with real work', String(ob.workingYears)],
+          ['Money', `${ob.money} At the peak, $${ob.peakMoney}M.`],
+          ['The best work nobody saw', ob.bestHiddenPerformance ? `${ob.bestHiddenPerformance.title} (${ob.bestHiddenPerformance.year})` : null],
+        ]} />
+      </Section>
+      <Section title="By decade" index="A life"><Ledger items={ob.eras.map((e) => `${e.label}: ${e.standing}. ${e.money}`)} /></Section>
+      <Section title="The films" index={`${ob.credits.length} credits`}>
+        <Ledger items={ob.credits.map((c) => `${c.year}: ${c.title} — ${c.part}. ${c.reviews}, ${c.boxOffice}.${c.awards.length ? ` ${c.awards.join(', ')}.` : ''}${c.whatItDid ? ` ${c.whatItDid}` : ''}`)} empty="No credits." />
+      </Section>
+      <Section title="The roles they turned down" index="And what became of them">
+        <Ledger items={ob.passed.map((p) => `${p.year}: ${p.title} (${p.part}). ${p.tookIt} took it. ${p.outcome}`)} empty="They never said no." />
+      </Section>
+      <Section title="The people" index="Who was there">
+        <Ledger items={ob.collaborators.map((c) => `${c.name}: ${c.films} film(s) together, ${c.relation}.`)} empty="They worked alone." />
+      </Section>
+      <footer className="spread" style={{ marginTop: 64 }}>
+        <Button variant="ghost" onClick={() => downloadLog(game)}>Export the world’s log (.json)</Button>
+        <Button variant="primary" onClick={onAgain}>Another life →</Button>
+      </footer>
     </main>
   );
 }

@@ -118,7 +118,7 @@ export class MakeShort extends WorldAction {
   override cost(): Cost { return { quarters: 1, money: 0.02 }; }
   override blocked(w: World): string | null {
     if (!freeNow(w)) return 'You’re booked.';
-    return w.people.get('cash', w.player.id) < 0.02 ? 'You can’t afford it.' : null;
+    return w.people.get('cash', w.player.id) + 1e-6 < 0.02 ? 'You can’t afford it.' : null;
   }
   describe(): ActionView {
     return { id: this.id, group: 'small work', label: 'Make your own short', detail: 'Write it, shoot it, star in it. If it’s good, it might play a festival.', cost: costWords(this.cost()) };

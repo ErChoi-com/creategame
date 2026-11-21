@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, gameApi, type NewGame, type Options, type Status } from './api';
-import { CharacterCreation } from './screens/CharacterCreation';
+// The screens, in order: character creation, the hub (with its pushed decisions and the Reckoning),
+// the obituary. The engine runs in-process; there is no server.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { clearSave, loadGame, newGame, saveGame, type Game } from './engine';
+import { CharacterCreation, type Begin } from './screens/CharacterCreation';
 import { Hub } from './screens/Hub';
 import { Obituary } from './screens/Obituary';
 import { Busy, ErrorNote } from './components/Data';
-import type { Game } from './lib/game';
-
-const SAVE_KEY = 'callback.game';
 
 export default function App() {
-  const [options, setOptions] = useState<Options | null>(null);
-  const [game, setGame] = useState<Game | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
+  const game = useRef<Game | null>(null);
+  const [stage, setStage] = useState<'loading' | 'menu' | 'building' | 'playing' | 'over'>('loading');
+  const [, setTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   // Pointer parallax for the key light (styles.css .stage::before).
@@ -24,47 +23,46 @@ export default function App() {
     return () => window.removeEventListener('pointermove', onMove);
   }, []);
 
+  // Resume a saved career.
   useEffect(() => {
-    api.options().then(setOptions).catch((e) => setError(`Can't reach the engine: ${e.message}. Is web_server.py running?`));
-  }, []);
-
-  // Resume a game still held by the server after a page reload.
-  useEffect(() => {
-    let saved: { id: string; seed: number; intro: string; ambition: string } | null = null;
-    try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null'); } catch { /* storage unavailable */ }
-    if (!saved) return;
-    const g = { ...saved, api: gameApi(saved.id) };
-    g.api.status().then((s) => { setGame(g); setStatus(s); }).catch(() => {
-      try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+    void loadGame().then((g) => {
+      game.current = g;
+      setStage(g ? (g.isOver() ? 'over' : 'playing') : 'menu');
     });
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (game) setStatus(await game.api.status());
-  }, [game]);
+  const changed = useCallback(() => {
+    setTick((t) => t + 1);
+    if (game.current?.isOver()) setStage('over');
+  }, []);
 
-  const begin = (ng: NewGame, ambition: string) => {
-    const g = { id: ng.game_id, seed: ng.seed, intro: ng.intro, ambition, api: gameApi(ng.game_id) };
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ id: g.id, seed: g.seed, intro: g.intro, ambition })); } catch { /* ignore */ }
-    setGame(g);
-    setStatus(ng.status);
+  const begin = async (b: Begin) => {
+    setStage('building');
+    setError(null);
+    try {
+      game.current = await newGame({ seed: b.seed, background: b.background, ambition: b.ambition, name: b.name, size: 'full' });
+      await saveGame(game.current);
+      setStage('playing');
+    } catch (e) {
+      setError((e as Error).message);
+      setStage('menu');
+    }
   };
 
-  const quit = () => {
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-    setGame(null);
-    setStatus(null);
+  const quit = async () => {
+    await clearSave();
+    game.current = null;
+    setStage('menu');
   };
 
   return (
     <div className="stage">
-      {!options && !error && <div className="shell"><Busy label="Loading the reel" /></div>}
       <div className="shell"><ErrorNote error={error} /></div>
-      {options && !game && <CharacterCreation options={options} onBegin={begin} />}
-      {options && game && status && !status.is_over && (
-        <Hub game={game} options={options} status={status} setStatus={setStatus} refresh={refresh} onQuit={quit} />
-      )}
-      {game && status?.is_over && <Obituary game={game} status={status} onAgain={quit} />}
+      {stage === 'loading' && <div className="shell"><Busy label="Loading the reel" /></div>}
+      {stage === 'building' && <div className="shell" style={{ paddingTop: '30vh' }}><Busy label="Building the industry: twelve thousand careers, a hundred studios" /></div>}
+      {stage === 'menu' && <CharacterCreation onBegin={begin} />}
+      {stage === 'playing' && game.current && <Hub game={game.current} changed={changed} onQuit={quit} />}
+      {stage === 'over' && game.current && <Obituary game={game.current} onAgain={quit} />}
     </div>
   );
 }
