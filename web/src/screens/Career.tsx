@@ -49,6 +49,7 @@ function Films({ game, open, setOpen }: { game: Game; open: number | null; setOp
           <div style={{ marginTop: 16 }}>
             {f.costars.length > 0 && <p className="dim">With {f.costars.join(' and ')}.</p>}
             <Attribution lines={f.reveal.map(([k, v]) => [k, v] as [string, string])} />
+            <KeyValueList rows={f.finance.map(([k, v]) => [k, v] as [string, string])} />
           </div>
         )}
       </div>

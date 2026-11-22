@@ -7,12 +7,78 @@
  * (§12.3), never engine events.
  */
 import type { EventLog, WorldEvent } from '../core/events.ts';
-import { filmTitle, personName } from '../core/names.ts';
+import { filmTitle, personName, studioName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand } from '../actor/standing.ts';
 import { audienceWord, criticWord, moneyWords, movementWord, performanceWord, quarterWords, roiWord, yearOfQ } from './words.ts';
+import { money } from './money.ts';
+import { KINDS } from '../actor/ambition.ts';
+import { stream, Purpose } from '../core/rng.ts';
 import { MILESTONES, type MilestoneDef } from './milestones.ts';
+
+/**
+ * PLACEHOLDERS. None of these numbers comes from a design source or from real-world box office.
+ * They are tunable guesses that set how the revenue is split for display.
+ *
+ * Scope is set here:
+ *   domestic share  = domesticBase[kind] + domesticTilt[genre] + domesticSpread × gauss (theatrical
+ *                     only: TV has no domestic or international split, so its share is null),
+ *                     clamped to [domesticFloor, domesticCeiling];
+ *   TV licensing    = licensingBase + licensingSpread × gauss, clamped to [licensingFloor,
+ *                     licensingCeiling]. Advertising is the rest of TV revenue.
+ *
+ * Display-only: these shares are worked out when a history is read. They never change gross, ROI,
+ * profit or studio cash. Randomness comes from the world seed and the film id, so one world always
+ * splits a film the same way, and different films differ.
+ */
+export const SPLIT = {
+  domesticBase: { indie: 0.55, studio: 0.5, tentpole: 0.45, sequel: 0.5, prestige: 0.55 } as Readonly<Record<string, number>>,
+  domesticTilt: {
+    comedy: 0.04, family: 0.03, romance: 0.03, period: 0.02, drama: 0, crime: 0,
+    horror: -0.02, thriller: -0.02, scifi: -0.03, action: -0.04,
+  } as Readonly<Record<string, number>>,
+  domesticSpread: 0.1,
+  domesticFloor: 0.2,
+  domesticCeiling: 0.8,
+  licensingBase: 0.6,
+  licensingSpread: 0.12,
+  licensingFloor: 0.3,
+  licensingCeiling: 0.9,
+};
+
+export interface RevenueSplit {
+  /** Share of gross taken at home. Null for TV, which has no domestic or international split. */
+  readonly domesticShare: number | null;
+  /** TV only: share of revenue from licensing (advertising is the rest). Null for theatrical. */
+  readonly licensingShare: number | null;
+}
+
+const clampTo = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+
+/** The display split for one release. Draws from its own stream (Purpose.split), keyed by film. */
+export function revenueSplit(seed: number, film: number, kind: string, genre: string): RevenueSplit {
+  const r = stream(seed, Purpose.split, film);
+  const dz = r.gauss();
+  const lz = r.gauss();
+  // Both draws always happen, in this order, so TV's licensing draw is the same whatever kind it is.
+  const domesticShare = kind === 'tv'
+    ? null
+    : clampTo(
+      (SPLIT.domesticBase[kind] ?? 0.5) + (SPLIT.domesticTilt[genre] ?? 0) + SPLIT.domesticSpread * dz,
+      SPLIT.domesticFloor, SPLIT.domesticCeiling,
+    );
+  const licensingShare = kind === 'tv'
+    ? clampTo(SPLIT.licensingBase + SPLIT.licensingSpread * lz, SPLIT.licensingFloor, SPLIT.licensingCeiling)
+    : null;
+  return { domesticShare, licensingShare };
+}
+
+/** Domestic gross in $M, rounded to $1K, or null when there is no split (TV). International is the rest. */
+export function domesticGross(c: CreditFact): number | null {
+  if (c.domesticShare === null) return null;
+  return Math.round(c.gross * c.domesticShare * 1000) / 1000;
+}
 
 const BILLING_WORDS = ['the lead', 'a supporting part', 'a small part'];
 const KIND_WORDS = ['an indie', 'a studio picture', 'a tentpole', 'a sequel', 'a prestige drama', 'a TV season'];
@@ -38,12 +104,27 @@ export interface CreditFact {
   readonly gross: number;
   readonly roi: number;
   readonly edit: number;
+  /** You directed it (even if you also acted in it). */
   readonly directing: boolean;
+  /** You are in its cast. A film you direct and star in is both `directing` and `acting` (§14.9). */
+  readonly acting: boolean;
   readonly billing: number;
   readonly type: number;
   readonly notices: number;
   readonly performance: number;
   readonly fee: number;
+  /** Marketing spend, $M. Null on releases logged before the field existed. */
+  readonly marketing: number | null;
+  /** Studio profit, $M: 62% of gross, less budget and marketing (production.ts). Null when unlogged. */
+  readonly profit: number | null;
+  /** The studio that released it, named from its id at read time (names stay out of the log). */
+  readonly studioName: string | null;
+  /** Your back-end share (net points), $M, kept apart from the guaranteed fee. Null when unlogged. */
+  readonly bonus: number | null;
+  /** Display split: share of gross at home (see SPLIT). Null for TV. Derived from seed and film, never logged. */
+  readonly domesticShare: number | null;
+  /** TV only: licensing share of revenue (see SPLIT). Null for theatrical. */
+  readonly licensingShare: number | null;
   readonly flags: number;
   readonly heatDelta: number;
   readonly cast: readonly (readonly number[])[];
@@ -77,9 +158,14 @@ function credit(seed: number, person: number, e: WorldEvent): CreditFact | null 
   return {
     ev: e.id, t: e.t, year: yearOfQ(e.t), film: num(d.film), title: filmTitle(seed, num(d.film), num(d.installment)), kind: num(d.kind), genre: num(d.genre),
     budget: num(d.budget), director: num(d.director), franchise: num(d.franchise), installment: num(d.installment), critic: num(d.critic), audience: num(d.audience),
-    gross: num(d.gross), roi: num(d.roi), edit: num(d.edit), directing: directing && !mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
+    // A film you direct is a directed film, even when you also act in it (§14.9: acting and directing together).
+    gross: num(d.gross), roi: num(d.roi), edit: num(d.edit), directing, acting: !!mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
     notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: mine ? (mine[5] as Num) : 0, flags: mine ? (mine[6] as Num) : 0,
-    heatDelta: mine ? (mine[7] as Num) : 0, cast, causes: e.causes,
+    heatDelta: mine ? (mine[7] as Num) : 0, marketing: typeof d.marketing === 'number' ? d.marketing : null,
+    profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : null,
+    bonus: mine && typeof mine[8] === 'number' ? (mine[8] as Num) : null,
+    ...revenueSplit(seed, num(d.film), KINDS[num(d.kind)] ?? '', GENRES[num(d.genre)] ?? ''),
+    cast, causes: e.causes,
   };
 }
 
@@ -113,7 +199,7 @@ export function extendHistory(prev: History & { seen: number }, log: EventLog): 
 
 /** A breakout: Heat jumped by 10 or more on one film, from a small film or a small part. */
 export function isBreakout(c: CreditFact): boolean {
-  return !c.directing && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1);
+  return c.acting && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1);
 }
 
 /** The film after which the town only saw one thing in you (legibility crossed 70 that year). */
@@ -219,11 +305,41 @@ export function selfRead(h: History, c: CreditFact): string {
   return `On the day it felt ${felt}. ${sure}`;
 }
 
+/**
+ * The money lines of a release, in the same units and one-decimal $M format Python's release
+ * result uses (session.py: gross_millions, budget_millions, marketing_millions, roi, 2 dp).
+ * Lines whose value was never logged are left out rather than shown as $0 or NaN.
+ */
+export function financeLines(c: CreditFact): (readonly [string, string])[] {
+  const out: (readonly [string, string])[] = [];
+  if (c.studioName !== null) out.push(['Studio', c.studioName]);
+  // TV earns revenue, not box office: licensing plus advertising, then the same home/abroad split.
+  const isTV = KINDS[c.kind] === 'tv';
+  out.push(['Budget', money(c.budget)], [isTV ? 'Revenue' : 'Gross', money(c.gross)]);
+  if (c.licensingShare !== null) {
+    const lic = Math.round(c.gross * c.licensingShare * 1000) / 1000;
+    out.push(['Licensing', money(lic)], ['Advertising', money(c.gross - lic)]);
+  }
+  const dom = domesticGross(c);
+  if (dom !== null) out.push(['Domestic', money(dom)], ['International', money(c.gross - dom)]);
+  if (c.marketing !== null) out.push(['Marketing', money(c.marketing)]);
+  out.push(['ROI', `${c.roi.toFixed(2)}x`]);
+  if (c.profit !== null) out.push(['Studio profit', money(c.profit)]);
+  if (c.acting) {
+    // Logged releases carry the guaranteed fee and the bonus apart. Older ones carry only one
+    // figure, which already includes any bonus, so the bonus line is left out for them.
+    out.push(['Your pay', money(c.fee)]);
+    if (c.bonus !== null && c.bonus > 0) out.push(['Box-office bonus', money(c.bonus)]);
+  }
+  return out;
+}
+
 export function revealLines(h: History, c: CreditFact): (readonly [string, string])[] {
   const edit = c.edit > 0.6 ? 'The edit was kind to it.' : c.edit < -0.6 ? 'The edit buried it.' : 'The edit did its job.';
-  const box = `${roiWord(c.roi)}, $${c.gross.toFixed(0)}M`;
-  if (c.directing) return [['Your film', criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], ['Box office', box]];
-  return [['Your work', `${performanceWord(c.notices)} notices. ${selfRead(h, c)}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], ['Box office', box]];
+  const box = `${roiWord(c.roi)}, ${money(c.gross)}`;
+  const boxLabel = KINDS[c.kind] === 'tv' ? 'Revenue' : 'Box office';
+  if (c.directing) return [['Your film', criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], [boxLabel, box]];
+  return [['Your work', `${performanceWord(c.notices)} notices. ${selfRead(h, c)}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], [boxLabel, box]];
 }
 
 // ---- the filmography (§11.9) ----------------------------------------------------------------------
@@ -243,7 +359,10 @@ export interface FilmRow {
   readonly boxOffice: string;
   readonly awards: readonly string[];
   readonly whatItDid: string | null;
+  /** The four-line words card (ux/05). Money is kept out of it; see `finance`. */
   readonly reveal: readonly (readonly [string, string])[];
+  /** The release's money lines, for the numbers view. */
+  readonly finance: readonly (readonly [string, string])[];
 }
 
 export function filmography(h: History): FilmRow[] {
@@ -254,19 +373,19 @@ export function filmography(h: History): FilmRow[] {
     const others = c.cast.filter((x) => x[0] !== h.person).sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 2).map((x) => personName(h.seed, x[0] as number));
     let did: string | null = null;
     if (k === 0) did = 'Your first credit.';
-    if (!c.directing && c.billing === 0 && leads++ === 0 && k > 0) did = 'Your first lead.';
+    if (c.acting && c.billing === 0 && leads++ === 0 && k > 0) did = 'Your first lead.';
     if (isBreakout(c)) did = 'Your breakout.';
     if (c.directing && h.credits.filter((x) => x.directing && x.ev < c.ev).length === 0) did = 'Your first film as a director.';
     if (tc !== null && c.year === tc && h.credits.filter((x) => x.year === tc).at(-1)?.ev === c.ev) did = 'The one that typecast you.';
-    if (!c.directing && c.billing <= 1 && c.notices > best + 4 && k > 2) { best = c.notices; did ??= 'The best work of your career, so far.'; }
-    if (!c.directing && c.heatDelta <= -6) did ??= 'It cost you.';
-    if (!c.directing) best = Math.max(best, c.notices);
+    if (c.acting && c.billing <= 1 && c.notices > best + 4 && k > 2) { best = c.notices; did ??= 'The best work of your career, so far.'; }
+    if (c.acting && c.heatDelta <= -6) did ??= 'It cost you.';
+    if (c.acting) best = Math.max(best, c.notices);
     const aw = (h.awards.get(c.film) ?? []).map((a) => (a === 'won' ? 'won' : a === 'nominated' ? 'nominated' : a === 'critics' ? 'a critics’ prize' : 'a festival prize'));
     return {
       film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: c.directing ? 'director' : BILLING_WORDS[c.billing] ?? 'a part',
       kind: KIND_WORDS[c.kind] ?? 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? 'you' : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
       costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: did,
-      reveal: revealLines(h, c),
+      reveal: revealLines(h, c), finance: financeLines(c),
     };
   });
 }
@@ -280,7 +399,7 @@ export function timeline(h: History, ambition: Ambition, collaboratorDeaths: rea
   const add = (year: number, text: string): void => { out.push({ year, age: year - h.born, text }); };
   const first = h.credits[0];
   if (first) add(first.year, `Your first credit: ${first.title}.`);
-  const firstLead = h.credits.find((c) => !c.directing && c.billing === 0);
+  const firstLead = h.credits.find((c) => c.acting && c.billing === 0);
   if (firstLead && firstLead !== first) add(firstLead.year, `Your first lead: ${firstLead.title}.`);
   for (const c of h.credits) if (isBreakout(c)) add(c.year, `${c.title} made people notice you.`);
   for (const c of comebacks(h)) add(c.year, `${c.title} brought you back.`);
@@ -433,6 +552,14 @@ export function yearCard(h: History, ambition: Ambition, year: number): YearCard
 
 export interface NewsLine { readonly when: string; readonly kind: string; readonly text: string; readonly lines: readonly (readonly [string, string])[] }
 
+/** News for a hire: who it was, and whether they signed, refused, or left (life/team.ts). */
+function hireText(s: number, d: Record<string, unknown>): string {
+  const who = d.job === 'agent' ? 'agent' : 'publicist';
+  if (d.outcome === 'left') return `You let your ${who} go.`;
+  if (d.outcome === 'refused') return `No ${who} would take you on at that price.`;
+  return `You hired ${personName(s, num(d.person))} as your ${who}.`;
+}
+
 const quietKinds = new Set(['asked', 'answered', 'year', 'genres', 'stance']);
 
 /**
@@ -483,6 +610,10 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'agent_search': return (d.found as readonly number[]).length ? null : { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you.' };
     case 'agent_signed': return { kind: 'agent', text: `You signed with ${personName(s, num(d.agent))}.` };
     case 'agent_dropped': return { kind: 'agent', text: `${personName(s, num(d.agent))} let you go. Nobody is calling on your behalf now.` };
+    case 'hire': return { kind: 'team', text: hireText(s, d) };
+    case 'directing_offer': return { kind: 'work', text: d.outcome === 'asked' ? `A studio wants you to direct ${filmTitle(s, num(d.film), 0)}.` : d.outcome === 'accepted' ? `You are directing ${filmTitle(s, num(d.film), 0)}.` : `You turned down ${filmTitle(s, num(d.film), 0)}.` };
+    case 'cast_filled': return { kind: 'work', text: `The casting director filled ${num(d.open)} part${num(d.open) === 1 ? '' : 's'} you left open in ${filmTitle(s, num(d.film), 0)}.` };
+    case 'cast_named': return { kind: 'work', text: `You named ${personName(s, num(d.person))} for a part in ${filmTitle(s, num(d.film), 0)}.` };
     case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${filmTitle(s, num(d.film), 0)}.` } : null;
     case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${filmTitle(s, num(d.film), 0)}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };
     case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${filmTitle(s, num(d.film), 0)}.` : `A critics’ prize for ${filmTitle(s, num(d.film), 0)}.` };
@@ -490,6 +621,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'holdout': return d.held ? { kind: 'work', text: d.result === 'paid' ? `They paid. Your fee on ${title()} went up.` : d.result === 'recast' ? `They called your bluff and recast you. ${personName(s, num(d.tookIt))} is in ${title()} now.` : `They didn’t budge. You’re still in ${title()}.` } : null;
     case 'era': return { kind: 'world', text: `The industry has turned. ${GENRE_WORDS[GENRES[num(d.rose)] ?? 'drama']} is suddenly everywhere; ${GENRE_WORDS[GENRES[num(d.fell)] ?? 'drama']} can’t get made.` };
     case 'cut_floor': return { kind: 'money', text: 'You sold the second house. The staff are gone. You sleep better.' };
+    case 'spending': return { kind: 'money', text: 'You settle on a new way of living.' };
     case 'disappeared': return { kind: 'work', text: 'You go quiet. People notice, eventually.' };
     case 'refocused': return { kind: 'drive', text: `You want something different now: ${AMBITION_NAMES[d.ambition as Ambition] ?? ''}.` };
     case 'passed_role': return null;

@@ -32,6 +32,10 @@
     "agent_declined",
     "agent_dropped",
     "agent_left",
+    "hire",
+    "cast_named",
+    "cast_filled",
+    "directing_offer",
     "agent_search",
     "agent_signed",
     "answered",
@@ -41,6 +45,7 @@
     "collapsed",
     "connected",
     "cut_floor",
+    "spending",
     "deal",
     "debut",
     "died",
@@ -66,7 +71,10 @@
     "stance",
     "took_role",
     "won",
-    "year"
+    "year",
+    "world_year",
+    "studio_year",
+    "franchise_installment"
    ]
   },
   "actors": {
@@ -240,7 +248,7 @@
       }
      }
     },
-    "description": "A production offered the player a part. via: 'applied' or 'seen'."
+    "description": "A production offered the player a part. via: 'applied', 'seen' or 'direct' (no audition)."
    }
   },
   {
@@ -546,6 +554,12 @@
        "gross": {
         "type": "number"
        },
+       "marketing": {
+        "type": "number"
+       },
+       "profit": {
+        "type": "number"
+       },
        "roi": {
         "type": "number"
        },
@@ -561,7 +575,7 @@
       }
      }
     },
-    "description": "A film came out. cast rows are [person, billing (0 lead, 1 supporting, 2 bit), type, notices, performance (hidden in play), fee $M, flags (1 transformation, 2 broke type, 4 transcendent take), heat change]. causes = the player's choices on it and the previous installment."
+    "description": "A film came out. cast rows are [person, billing (0 lead, 1 supporting, 2 bit), type, notices, performance (hidden in play), fee $M (guaranteed), flags (1 transformation, 2 broke type, 4 transcendent take), heat change, back-end bonus $M (net points; optional, absent before this field was logged)]. causes = the player's choices on it and the previous installment."
    }
   },
   {
@@ -1028,6 +1042,126 @@
    "if": {
     "properties": {
      "kind": {
+      "const": "hire"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "job",
+       "person",
+       "outcome"
+      ],
+      "properties": {
+       "job": {
+        "type": "string"
+       },
+       "person": {
+        "type": "integer"
+       },
+       "outcome": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "cast_named"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "billing",
+       "person"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "person": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "cast_filled"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "open"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "open": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "directing_offer"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "outcome"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "outcome": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
       "const": "agent_left"
      }
     }
@@ -1339,6 +1473,30 @@
    "if": {
     "properties": {
      "kind": {
+      "const": "spending"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "floor"
+      ],
+      "properties": {
+       "floor": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
       "const": "refocused"
      }
     }
@@ -1382,6 +1540,137 @@
      }
     }
    }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "world_year"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "alive",
+       "deaths",
+       "films",
+       "gross",
+       "installments",
+       "retirements",
+       "studioCash",
+       "year"
+      ],
+      "properties": {
+       "year": {
+        "type": "integer"
+       },
+       "alive": {
+        "type": "integer"
+       },
+       "deaths": {
+        "type": "integer"
+       },
+       "retirements": {
+        "type": "integer"
+       },
+       "films": {
+        "type": "integer"
+       },
+       "studioCash": {
+        "type": "number"
+       },
+       "installments": {
+        "type": "integer"
+       },
+       "gross": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Yearly totals for the world (design §16.4): audit fact recorded once a year."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "studio_year"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "cashDelta",
+       "films",
+       "profit",
+       "studio",
+       "year"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "cashDelta": {
+        "type": "number"
+       },
+       "films": {
+        "type": "integer"
+       },
+       "profit": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Yearly audit fact per studio (design §16.3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "franchise_installment"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "franchise",
+       "gross",
+       "installment"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "film": {
+        "type": "integer"
+       },
+       "installment": {
+        "type": "integer"
+       },
+       "gross": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when a franchise sequel releases (design §16.3)."
   }
  ]
 }

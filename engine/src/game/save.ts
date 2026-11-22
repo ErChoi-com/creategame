@@ -5,11 +5,16 @@
  * classes).
  */
 import { EventLog, type WorldEvent } from '../core/events.ts';
+import { SPENDING_MIN } from '../life/money.ts';
 import { Table } from '../core/store.ts';
 import type { WorldAction } from './actions.ts';
 import { ChoosePrep, HoldOut, PlayMoment, SignAsIs, TakeFee, TakePoints } from './beats.ts';
 import { PassRole, TakeRole } from './market.ts';
-import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
+import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
+import { AcceptDirecting, DeclineDirecting } from './market.ts';
+import { NO_TEAM, type TeamState } from '../life/team.ts';
+import { agencyKind } from '../leverage/agents.ts';
+import { standingScore } from '../actor/standing.ts';
 import { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, type World } from './world.ts';
 import type { InboxItem, PlayerState } from './player.ts';
 
@@ -18,6 +23,8 @@ export const REVIVE: Record<string, object> = {
   take_role: TakeRole.prototype, pass_role: PassRole.prototype, prep: ChoosePrep.prototype, moment: PlayMoment.prototype,
   deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, sign: SignAsIs.prototype, holdout: HoldOut.prototype,
   campaign: Campaign.prototype, sign_agent: SignAgent.prototype, no_agent: NoAgent.prototype,
+  hire_publicist: HirePublicist.prototype, fire_publicist: FirePublicist.prototype,
+  accept_directing: AcceptDirecting.prototype, decline_directing: DeclineDirecting.prototype,
 };
 
 export const SAVE_FORMAT = 'callback-save';
@@ -54,15 +61,39 @@ export function toSave(w: World): SaveFile {
 
 type Snap = { count: number; cols: Record<string, string> };
 
+/** Older saves can hold a spending amount below the minimum; a life never spends less than it. */
+function clampPlayerSpending(people: Table<typeof PEOPLE>, id: number): Table<typeof PEOPLE> {
+  if (id < 0 || people.get('floor', id) >= SPENDING_MIN) return people;
+  const d = people.draft();
+  d.set('floor', id, SPENDING_MIN);
+  return d.seal();
+}
+
+/**
+ * The team of a save. Saves from before the team existed have none, but a signed agent is still
+ * a real agent: it becomes a standard-terms hire, so its cut is still paid.
+ */
+function teamFor(saved: { team?: TeamState; id: number }, people: Table<typeof PEOPLE>): TeamState {
+  if (saved.team) return saved.team;
+  const agent = people.get('agent', saved.id);
+  if (agent < 0) return NO_TEAM;
+  const standing = { heat: people.get('heat', agent), prestige: people.get('prestige', agent), affection: people.get('affection', agent), notoriety: people.get('notoriety', agent) };
+  const quality = standingScore(standing);
+  return { agent: { person: agent, terms: standardAgentTerms(agencyKind(quality)), quality }, publicist: null };
+}
+
 export function fromSave(s: SaveFile): World {
   if (s.format !== SAVE_FORMAT || s.v !== SAVE_VERSION) throw new Error('not a Callback save of this version');
   const x = s.snapshot as Record<string, unknown>;
   const saved = x.player as Omit<PlayerState, 'inbox'> & { inbox: (Omit<InboxItem, 'options'> & { options: Record<string, unknown>[] })[] };
-  const player: PlayerState = Object.freeze({ ...saved, inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })) });
+  const people = clampPlayerSpending(Table.restore(PEOPLE, x.people as Snap), saved.id);
+  const player: PlayerState = Object.freeze({
+    ...saved, team: teamFor(saved, people), named: saved.named ?? [], directing: saved.directing ?? [], inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
+  });
   return Object.freeze({
     seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], era: x.era as number, nextEraYear: x.nextEraYear as number,
     cursor: x.cursor as World['cursor'], targets: x.targets as World['targets'], player, log: EventLog.from(s.log),
-    people: Table.restore(PEOPLE, x.people as Snap), edges: Table.restore(EDGES, x.edges as Snap), films: Table.restore(FILMS, x.films as Snap),
+    people, edges: Table.restore(EDGES, x.edges as Snap), films: Table.restore(FILMS, x.films as Snap),
     cast: Table.restore(CAST, x.cast as Snap), studios: Table.restore(STUDIOS, x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),
   });
 }

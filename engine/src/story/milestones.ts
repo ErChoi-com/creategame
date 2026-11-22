@@ -8,11 +8,11 @@ import type { MilestoneView } from './history.ts';
 
 export interface MilestoneDef { readonly key: string; readonly text: string; readonly reached: (v: MilestoneView) => boolean }
 
-const parts = (v: MilestoneView) => v.credits.filter((c) => !c.directing && c.billing <= 1).map((c) => c.notices - (c.billing === 1 ? 4 : 0)).sort((a, b) => b - a);
+const parts = (v: MilestoneView) => v.credits.filter((c) => c.acting && c.billing <= 1).map((c) => c.notices - (c.billing === 1 ? 4 : 0)).sort((a, b) => b - a);
 const best10 = (v: MilestoneView): number => { const n = parts(v).slice(0, 10); return n.length ? n.reduce((a, b) => a + b, 0) / n.length : 0; };
 const ledInstallments = (v: MilestoneView): number => {
   const by = new Map<number, number>();
-  for (const c of v.credits) if (!c.directing && c.billing === 0 && c.franchise >= 0) by.set(c.franchise, Math.max(by.get(c.franchise) ?? 0, c.installment));
+  for (const c of v.credits) if (c.acting && c.billing === 0 && c.franchise >= 0) by.set(c.franchise, Math.max(by.get(c.franchise) ?? 0, c.installment));
   return Math.max(0, ...by.values());
 };
 const directed = (v: MilestoneView) => v.credits.filter((c) => c.directing);
@@ -23,7 +23,7 @@ export const MILESTONES: Record<Ambition, readonly MilestoneDef[]> = {
   work: [
     { key: 'work1', text: 'A performance people talk about.', reached: (v) => parts(v).some((n) => n >= 65) },
     { key: 'work2', text: 'Five performances people talk about.', reached: (v) => parts(v).filter((n) => n >= 65).length >= 5 },
-    { key: 'work3', text: 'A showcase for a great director.', reached: (v) => v.credits.some((c) => !c.directing && c.notices >= 70 && c.critic >= 70) },
+    { key: 'work3', text: 'A showcase for a great director.', reached: (v) => v.credits.some((c) => c.acting && c.notices >= 70 && c.critic >= 70) },
     { key: 'work4', text: 'A body of work: your best ten average 66 or better.', reached: (v) => parts(v).length >= 10 && best10(v) >= 66 },
   ],
   prize: [
@@ -45,7 +45,7 @@ export const MILESTONES: Record<Ambition, readonly MilestoneDef[]> = {
     { key: 'run4', text: 'A real part after 65.', reached: (v) => v.credits.some((c) => (c.directing || c.billing <= 1) && c.year - v.born > 65) },
   ],
   franchise: [
-    { key: 'franchise1', text: 'Your first sequel.', reached: (v) => v.credits.some((c) => !c.directing && c.installment >= 2) },
+    { key: 'franchise1', text: 'Your first sequel.', reached: (v) => v.credits.some((c) => c.acting && c.installment >= 2) },
     { key: 'franchise2', text: 'The third installment of something you lead.', reached: (v) => ledInstallments(v) >= 3 },
     { key: 'franchise3', text: 'They can’t make it without you.', reached: (v) => v.asked('holdout') },
     { key: 'franchise4', text: 'Five installments.', reached: (v) => ledInstallments(v) >= 5 },

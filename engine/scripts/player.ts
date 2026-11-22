@@ -22,7 +22,10 @@ function offerScore(o: ChoiceView, ambition: Ambition): number {
   return s;
 }
 
-export function pick(item: InboxView, ambition: Ambition, cash: number): string {
+/** Switches for experiments: a behaviour named here is turned off (directing, publicist, selfcast). */
+export type Off = ReadonlySet<string>;
+
+export function pick(item: InboxView, ambition: Ambition, cash: number, off: Off = new Set()): string {
   const open = item.options.filter((o) => !o.blocked);
   if (item.kind === 'offers') {
     const offers = open.filter((o) => o.group === 'offer' && !o.id.startsWith('pass'));
@@ -39,6 +42,9 @@ export function pick(item: InboxView, ambition: Ambition, cash: number): string 
   if (item.kind === 'holdout' && ambition === 'franchise') return open.find((o) => o.label.startsWith('Hold out'))?.id ?? item.defaultOption;
   if (item.kind === 'deal' && ambition === 'fortune') return open.find((o) => o.label === 'Take points')?.id ?? item.defaultOption;
   if (item.kind === 'agent') return open.find((o) => o.label.startsWith('Sign'))?.id ?? item.defaultOption;
+  // A studio's offer to direct: a career built on films of its own, or on a franchise, says yes.
+  if (item.kind === 'directing' && off.has('directing')) return open.find((o) => o.id.startsWith('direct:no'))?.id ?? item.defaultOption;
+  if (item.kind === 'directing') return (ambition === 'voice' || ambition === 'franchise' ? open.find((o) => o.id.startsWith('direct:yes')) : open.find((o) => o.id.startsWith('direct:no')))?.id ?? item.defaultOption;
   // The prep card says what each approach is for; a player picks the one that sounds like them.
   if (item.kind === 'prep') {
     const want = ambition === 'work' ? 'Research the world' : ambition === 'prize' ? 'Physically transform' : ambition === 'voice' ? 'Live it' : null;
@@ -72,7 +78,7 @@ export interface CareerStats {
 }
 
 /** Play one whole career with the UI-like policy. */
-export function playCareer(g: Game, ambition: Ambition, background: string, seed: number): CareerStats {
+export function playCareer(g: Game, ambition: Ambition, background: string, seed: number, off: Off = new Set()): CareerStats {
   const prompts: number[] = [];
   const busyYears: boolean[] = [];
   let peakBand = 0;
@@ -83,10 +89,20 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   let lastPitch = -10;
   let lastSeek = -10;
   for (let guard = 0; guard < 6000 && !g.isOver(); guard++) {
-    for (const item of g.inbox()) {
+    // Re-read the inbox after each answer: one answer can make another item's options clash (a booked quarter).
+    for (let guard = 0, item = g.inbox()[0]; item && guard < 20; guard++, item = g.inbox()[0]) {
       if (item.kind === 'awards') awardsAsked = true;
       if (item.kind === 'deal' || item.kind === 'holdout') forkAsked = true;
-      g.answer(item.id, pick(item, ambition, g.status().cash));
+      // A choice that clashes with what you already booked is not open: take the first one that is.
+      const chosen = pick(item, ambition, g.status().cash, off);
+      // Nothing open: decline, which is always possible (pass, no agent, not this one).
+      const decline = item.options.find((o) => /^(pass|no_agent|direct:no)/.test(o.id));
+      const open = item.options.find((o) => o.id === chosen && !o.blocked) ?? item.options.find((o) => !o.blocked) ?? decline ?? item.options[0];
+      try {
+        g.answer(item.id, open?.id ?? chosen);
+      } catch (e) {
+        throw new Error(`${(e as Error).message} [item ${item.kind}: ${item.options.map((o) => `${o.id}${o.blocked ? '(blocked)' : ''}`).join(', ')}]`);
+      }
     }
     const s = g.status();
     const cal = g.calendar();
@@ -103,6 +119,14 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       else if (ambition === 'fortune' && free('small:commercial')) { g.perform('small:commercial'); busyThisYear = true; }
       else if (s.credits < 4 && free('small:theatre')) { g.perform('small:theatre'); busyThisYear = true; }
       else if (s.credits < 4 && free('small:student')) { g.perform('small:student'); busyThisYear = true; }
+      else if (!off.has('publicist') && s.credits >= 3 && s.cash > 0.2 && !s.team.some((l) => l.startsWith('Publicist')) && free('publicist:percent:0.05')) { g.perform('publicist:percent:0.05'); busyThisYear = true; }
+    }
+    // A voice career casts itself in its own film when no lead is set (§14.9).
+    if (ambition === 'voice' && !off.has('selfcast')) {
+      for (const proj of g.projects()) {
+        const me = g.findPeople(s.name).find((h) => h.name === s.name);
+        if (me && !proj.slots.some((x) => x.part === 'lead' && x.person === s.name)) { try { g.castNamed(proj.film, 0, me.id); } catch { /* not casting any more */ } }
+      }
     }
     const out = g.advance();
     const now = g.status();

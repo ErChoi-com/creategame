@@ -13,7 +13,7 @@ import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, sta
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
-import { forcedCut, moneyYear } from '../life/money.ts';
+import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendYear } from '../life/money.ts';
 import { clashed } from '../rolodex/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
 import type { WorldDraft } from './draft.ts';
@@ -162,13 +162,25 @@ export function life(d: WorldDraft, seed: number): void {
       continue;
     }
     const agent = p.get('agent', i);
-    // net_income already takes an agent's 10%; a big agency takes 5% more, no agent 10% less.
-    const cut = agent >= 0 ? agentCut(agencyKind(standingScore(standing(p, agent)))) - 0.1 : -0.1;
-    const m = forcedCut(moneyYear({ cash: p.get('cash', i), peak: p.get('peak', i), floor: p.get('floor', i) }, p.get('yIncome', i) * (1 - cut), 0, r.float()));
+    // An NPC pays only their own agent's cut (their agency's rate; none without an agent). The player's
+    // team is paid in spendYear, from the terms they agreed (life/team.ts).
+    const agentRate = !isPlayer && agent >= 0 ? agentCut(agencyKind(standingScore(standing(p, agent)))) : 0;
+    const u = r.float();
+    const before = { cash: p.get('cash', i), peak: p.get('peak', i), floor: p.get('floor', i) };
+    const gross = p.get('yIncome', i);
+    // The player spends a fixed amount they chose (§11.6 analog); everyone else keeps the income ratchet.
+    const m = isPlayer ? forcedSpendCut(spendYear(before, gross, u, pl.team)) : forcedCut(npcMoneyYear(before, gross * (1 - agentRate), 0, u));
     p.set('cash', i, m.cash);
     p.set('peak', i, m.peak);
     p.set('floor', i, m.floor);
     p.set('peakCash', i, Math.max(p.get('peakCash', i), m.cash));
+    if (isPlayer) {
+      // Spending buys a little standing each year; the meters' own decay (ambitions) takes it back over time.
+      const b = spendingBonus(m.floor);
+      if (b > 0) {
+        for (const meter of ['heat', 'prestige', 'notoriety'] as const) p.set(meter, i, clamp(p.get(meter, i) + b, 0, 100));
+      }
+    }
   }
 }
 
@@ -248,13 +260,32 @@ export function population(d: WorldDraft, seed: number): void {
 export function worldTurn(d: WorldDraft, seed: number): void {
   const year = yearOf(d.field('q'));
   const f = d.films;
+  const s = d.studios;
+  const p = d.people;
   const sums = Array(10).fill(0) as number[];
   const counts = Array(10).fill(0) as number[];
+  const studioFilms = Array(s.size).fill(0) as number[];
+  const studioProfits = Array(s.size).fill(0) as number[];
+  let filmsReleasedYear = 0;
+  let totalGrossYear = 0;
+  let installmentsYear = 0;
+
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
+    filmsReleasedYear++;
+    const gross = f.get('gross', film);
+    const budget = f.get('budget', film);
+    totalGrossYear += gross;
+    if (f.get('installment', film) >= 2) installmentsYear++;
     const g = f.get('genre', film);
     sums[g] = (sums[g] as number) + clamp((f.get('roi', film) - 1) / 2, -1, 1);
     counts[g] = (counts[g] as number) + 1;
+    const st = f.get('studio', film);
+    if (st >= 0 && st < s.size) {
+      studioFilms[st] = (studioFilms[st] as number) + 1;
+      const profit = 0.62 * gross - budget;
+      studioProfits[st] = (studioProfits[st] as number) + profit;
+    }
   }
   const hits = sums.map((s, g) => ((counts[g] as number) ? s / (counts[g] as number) : 0));
   const r = stream(seed, Purpose.era, 0, year);
@@ -268,8 +299,46 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   }
   d.set('genreHeat', heat);
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
-  const s = d.studios;
-  for (let st = 0; st < s.size; st++) s.set('cash', st, s.get('cash', st) * 0.9 + 30);
+
+  let studioCashTotal = 0;
+  for (let st = 0; st < s.size; st++) {
+    const oldCash = s.get('cash', st);
+    const newCash = oldCash * 0.9 + 30;
+    s.set('cash', st, newCash);
+    studioCashTotal += newCash;
+    const cashDelta = newCash - oldCash;
+    d.emit('studio_year', [], {
+      studio: st,
+      year,
+      cashDelta: Math.round(cashDelta * 10) / 10,
+      films: studioFilms[st] as number,
+      profit: Math.round((studioProfits[st] as number) * 10) / 10,
+    });
+  }
+
+  let alive = 0;
+  let deaths = 0;
+  let retirements = 0;
+  for (let i = 0; i < p.size; i++) {
+    const flags = p.get('flags', i);
+    if (flags & FLAG.alive) alive++;
+  }
+  for (const e of d.field('log').since(0)) {
+    if (yearOf(e.t) !== year) continue;
+    if (e.kind === 'died') deaths++;
+    if (e.kind === 'retired') retirements++;
+  }
+
+  d.emit('world_year', [], {
+    year,
+    alive,
+    deaths,
+    retirements,
+    films: filmsReleasedYear,
+    studioCash: Math.round(studioCashTotal * 10) / 10,
+    installments: installmentsYear,
+    gross: Math.round(totalGrossYear * 10) / 10,
+  });
 }
 
 function clientFacts(p: Reader, i: number, year: number): ClientFacts {
@@ -281,6 +350,12 @@ function clientFacts(p: Reader, i: number, year: number): ClientFacts {
 }
 
 /** Phase 7: agents sign and drop clients by their own utility (§11.3, §12.3). */
+/** An agent lets go of a client. If the client is the player, the team's agent goes too (§13.1). */
+function dropAgentOf(d: WorldDraft, i: number): void {
+  d.people.set('agent', i, -1);
+  if (i === player(d).id) setPlayer(d, (x) => ({ team: { ...x.team, agent: null } }));
+}
+
 export function agentsTurn(d: WorldDraft, seed: number): void {
   const p = d.people;
   const year = yearOf(d.field('q'));
@@ -292,7 +367,7 @@ export function agentsTurn(d: WorldDraft, seed: number): void {
   for (let i = 0; i < p.size; i++) {
     const a = p.get('agent', i);
     if (a < 0) continue;
-    if (!working(p, a) || !working(p, i)) { p.set('agent', i, -1); continue; }
+    if (!working(p, a) || !working(p, i)) { dropAgentOf(d, i); continue; }
     clients.set(a, (clients.get(a) ?? 0) + 1);
   }
   for (const a of agents) p.set('clients', a, clients.get(a) ?? 0);
@@ -306,7 +381,7 @@ export function agentsTurn(d: WorldDraft, seed: number): void {
     const w = [p.get('w0', a), p.get('w1', a), p.get('w2', a), p.get('w3', a), p.get('w4', a), p.get('w5', a)];
     const kind = agencyKind(standingScore(standing(p, a)));
     if (signUtility(w, clientFacts(p, i, year), clients.get(a) ?? 0, kind) < -0.6) {
-      p.set('agent', i, -1);
+      dropAgentOf(d, i);
       clients.set(a, (clients.get(a) ?? 1) - 1);
       if (d.near(i)) d.emit('agent_dropped', [i, a], { agent: a, client: i });
     }

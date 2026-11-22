@@ -1,7 +1,9 @@
 /**
  * design/part-11-the-life.md §11.6 — money and the going-broke ratchet: the lifestyle floor is
- * stickier than the career. Ported from callback/engine/life/money.py, constants unchanged.
+ * stickier than the career. Ported from callback/engine/life/money.py. The NPC path below keeps
+ * those constants. The player's costs come only from the team they hired (life/team.ts, §13.1).
  */
+import { NO_TEAM, teamCosts, type TeamState } from './team.ts';
 
 export interface Money {
   readonly cash: number;
@@ -26,16 +28,28 @@ export function netIncome(gross: number, taxRate = TAX_RATE): number {
   return Math.max(0, afterTeam * (1 - BUSINESS_MANAGER) * (1 - taxRate));
 }
 
-/** One year of money. `u` is the embezzlement draw (uniform). */
-export function moneyYear(m: Money, gross: number, windfall: number, u: number): Money {
-  const income = netIncome(gross + windfall);
-  const lifestyleIncome = gross + WINDFALL_WEIGHT * windfall;
+/** The ratchet (§11.6): the lifestyle floor follows the peak, and falls slowly when income stops. */
+function settle(m: Money, income: number, lifestyleIncome: number, u: number): Money {
   const peak = Math.max(lifestyleIncome, m.peak * FLOOR_DECAY);
   const target = FLOOR_RATIO * peak;
   const floor = Math.max(0, target > m.floor ? target : m.floor * FLOOR_DECAY);
   let cash = m.cash + income - floor;
   if (u < EMBEZZLEMENT_CHANCE) cash *= 1 - EMBEZZLEMENT_LOSS;
   return { cash, peak, floor };
+}
+
+/** One year of money. `u` is the embezzlement draw (uniform). This is the Python reference's formula, kept for parity. */
+export function moneyYear(m: Money, gross: number, windfall: number, u: number): Money {
+  return settle(m, netIncome(gross + windfall), gross + WINDFALL_WEIGHT * windfall, u);
+}
+
+/**
+ * An NPC's year. Only what they really pay is taken: their own agent's cut (applied by the caller,
+ * since it depends on who signed them), then tax. No hidden team fees (§13.1).
+ */
+export function npcMoneyYear(m: Money, grossAfterAgent: number, windfall: number, u: number): Money {
+  const income = Math.max(0, grossAfterAgent + windfall) * (1 - TAX_RATE);
+  return settle(m, income, grossAfterAgent + WINDFALL_WEIGHT * windfall, u);
 }
 
 /**
@@ -48,4 +62,56 @@ export function forcedCut(m: Money): Money {
 
 export function cutFloor(m: Money, newFloor: number): Money {
   return { ...m, floor: Math.min(m.floor, Math.max(0, newFloor)) };
+}
+
+/**
+ * Player-set spending (analog, $M a year). It is a fixed amount the player chooses, not a share of
+ * income: a windfall does not raise it. $60K is the least you can spend; the bonus curve below
+ * is the accepted levels: $150K gives +1 and $300K gives +2 to heat, prestige and notoriety.
+ */
+export const SPENDING_MIN = 0.06;
+export const SPENDING_MAX = 1;
+const SPENDING_BONUS_POINTS: readonly (readonly [number, number])[] = [
+  [SPENDING_MIN, 0],
+  [0.15, 1],
+  [0.3, 2],
+];
+
+export function clampSpending(amount: number): number {
+  return Math.min(SPENDING_MAX, Math.max(SPENDING_MIN, amount));
+}
+
+/** Piecewise-linear bonus per year to each of heat, prestige and notoriety; flat past the last point. */
+export function spendingBonus(spend: number): number {
+  const pts = SPENDING_BONUS_POINTS;
+  const last = pts[pts.length - 1] as readonly [number, number];
+  if (spend <= (pts[0] as readonly [number, number])[0]) return 0;
+  if (spend >= last[0]) return last[1];
+  for (let k = 1; k < pts.length; k++) {
+    const [x1, y1] = pts[k] as readonly [number, number];
+    const [x0, y0] = pts[k - 1] as readonly [number, number];
+    if (spend <= x1) return y0 + ((spend - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return last[1];
+}
+
+/**
+ * What the player keeps from a year's gross: less the team's costs, then tax on what is left. A
+ * set fee is paid even in a year with no income, so the result can go negative.
+ */
+export function playerNet(gross: number, team: TeamState = NO_TEAM, taxRate = TAX_RATE): number {
+  const after = gross - teamCosts(team, gross);
+  return after - taxRate * Math.max(0, after);
+}
+
+/** One year of player money with a fixed spending amount: the floor never moves on its own. */
+export function spendYear(m: Money, gross: number, u: number, team: TeamState = NO_TEAM): Money {
+  let cash = m.cash + playerNet(gross, team) - m.floor;
+  if (u < EMBEZZLEMENT_CHANCE) cash *= 1 - EMBEZZLEMENT_LOSS;
+  return { cash, peak: Math.max(gross, m.peak * FLOOR_DECAY), floor: m.floor };
+}
+
+/** Broke at year's end with a fixed spend: creditors force the same half-cut, never below the minimum. */
+export function forcedSpendCut(m: Money): Money {
+  return m.cash >= 0 ? m : { ...m, floor: Math.max(SPENDING_MIN, m.floor * 0.5), peak: m.peak * 0.5 };
 }

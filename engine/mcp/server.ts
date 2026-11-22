@@ -104,6 +104,30 @@ const TOOLS: Tool[] = [
     run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g) }; },
   },
   {
+    name: 'find_person',
+    description: 'Find people by name. Names repeat, so every match comes back with its id, role, age and whether they are alive. Use an id with cast().',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.') }, required: ['game_id', 'name'] },
+    run: (a) => ({ people: game(a.game_id).findPeople(String(a.name)) }),
+  },
+  {
+    name: 'my_projects',
+    description: 'Films you direct that are still casting, with the part slots and who holds each. Use the film id with cast().',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => ({ projects: game(a.game_id).projects() }),
+  },
+  {
+    name: 'cast',
+    description: 'Name anyone alive for a part in a film you direct while it is casting. billing: 0 lead, 1 supporting, 2 small part. You can name yourself. The named person decides for themselves when casting runs; you always say yes.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
+    run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g) }; },
+  },
+  {
+    name: 'set_spending',
+    description: 'Set how much you spend a year, in thousands of dollars: from $60K up to $1,000K. The amount is fixed until you change it, and a higher spend gives a small bonus to heat, prestige and notoriety. You cannot raise it while you owe money.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), thousands: { type: 'number', description: 'Yearly spending, in thousands of dollars.' } }, required: ['game_id', 'thousands'] },
+    run: (a) => { const g = game(a.game_id); const news = g.setSpending(a.thousands); return { news, ...hub(g) }; },
+  },
+  {
     name: 'set_stance',
     description: 'Choose what your free quarters do: keep auditioning, take side work, or lie low.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), stance: str('Stance key.', { enum: opts.stances.map((s) => s.key) }) }, required: ['game_id', 'stance'] },

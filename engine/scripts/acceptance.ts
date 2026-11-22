@@ -11,15 +11,26 @@ import { playCareer, type CareerStats } from './player.ts';
 
 const BACKGROUNDS: BackgroundKey[] = ['drama_school', 'internet_famous', 'stage_veteran', 'industry_family'];
 
-function job(k: number): { seed: number; ambition: Ambition; background: BackgroundKey } {
-  return { seed: 1000 + k, ambition: AMBITIONS[k % 6] as Ambition, background: BACKGROUNDS[Math.floor(k / 6) % 4] as BackgroundKey };
+/** Seeds are 1000 + offset + k. A second offset checks a result is not fitted to one seed set. */
+function job(k: number, offset = 0): { seed: number; ambition: Ambition; background: BackgroundKey } {
+  return { seed: 1000 + offset + k, ambition: AMBITIONS[k % 6] as Ambition, background: BACKGROUNDS[Math.floor(k / 6) % 4] as BackgroundKey };
 }
 
-async function worker(from: number, to: number, size: 'small' | 'medium' | 'full'): Promise<void> {
+/** Parses `off=a,b` into a set of switched-off behaviours (see scripts/player.ts). */
+function offSet(args: readonly string[]): Set<string> {
+  return new Set((args.find((a) => a.startsWith('off=')) ?? '').slice(4).split(',').filter(Boolean));
+}
+
+async function worker(from: number, to: number, size: 'small' | 'medium' | 'full', offset: number, off: Set<string>): Promise<void> {
   for (let k = from; k < to; k++) {
-    const j = job(k);
-    const g = Game.create({ seed: j.seed, background: j.background, ambition: j.ambition, size });
-    process.stdout.write(`${JSON.stringify(playCareer(g, j.ambition, j.background, j.seed))}\n`);
+    const j = job(k, offset);
+    // A career that throws must say so: a silent drop skews every measure.
+    try {
+      const g = Game.create({ seed: j.seed, background: j.background, ambition: j.ambition, size });
+      process.stdout.write(`${JSON.stringify(playCareer(g, j.ambition, j.background, j.seed, off))}\n`);
+    } catch (e) {
+      console.error(`career ${k} (${j.ambition}, seed ${j.seed}) failed:`, (e as Error).stack ?? e);
+    }
   }
 }
 
@@ -65,12 +76,16 @@ function report(all: CareerStats[]): void {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === '--worker') {
-    await worker(Number(args[1]), Number(args[2]), (args[3] ?? 'medium') as 'small' | 'medium' | 'full');
+    await worker(Number(args[1]), Number(args[2]), (args[3] ?? 'medium') as 'small' | 'medium' | 'full', Number(args[4] ?? 0), offSet(args));
     return;
   }
   const careers = Number(args[0] ?? 240);
   const workers = Number(args[1] ?? 8);
   const size = args[2] ?? 'medium';
+  const offset = Number(args[3] ?? 0);
+  const off = offSet(args);
+  const offList = [...off].join(',');
+  if (off.size) console.log(`switched off: ${offList}`);
   const per = Math.ceil(careers / workers);
   const t0 = performance.now();
   const results: CareerStats[] = [];
@@ -78,7 +93,7 @@ async function main(): Promise<void> {
     const from = w * per;
     const to = Math.min(careers, from + per);
     if (from >= to) return resolve();
-    const child = spawn('npx', ['vite-node', 'scripts/acceptance.ts', '--worker', String(from), String(to), size], { shell: true });
+    const child = spawn('npx', ['vite-node', 'scripts/acceptance.ts', '--worker', String(from), String(to), size, String(offset), ...(off.size ? [`off=${offList}`] : [])], { shell: true });
     let buf = '';
     child.stdout.on('data', (b) => {
       buf += b.toString();
@@ -86,6 +101,8 @@ async function main(): Promise<void> {
       buf = lines.pop() ?? '';
       for (const l of lines) if (l.startsWith('{')) results.push(JSON.parse(l) as CareerStats);
     });
+    // A worker's errors must reach the terminal, not vanish with the child process.
+    (child as unknown as { stderr: { on(event: 'data', fn: (b: { toString(): string }) => void): void } }).stderr.on('data', (b: { toString(): string }) => console.error(b.toString().trimEnd()));
     child.on('close', () => resolve());
   })));
   report(results);

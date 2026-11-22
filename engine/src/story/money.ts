@@ -4,6 +4,8 @@
  */
 export function money(m: number): string {
   const a = Math.abs(m);
-  const s = a >= 1 ? `$${a.toFixed(a >= 10 ? 0 : 1)}M` : `$${Math.max(1, Math.round(a * 1000))}K`;
-  return m < 0 ? `−${s}` : s;
+  // Round to whole thousands first, so $999.6K reads as $1M, not "$1000K".
+  const k = Math.round(a * 1000);
+  const s = k >= 1000 ? `$${a >= 10 ? (k / 1000).toFixed(0) : (k / 1000).toFixed(1)}M` : k === 0 ? '$0' : `$${k}K`;
+  return m < 0 && k > 0 ? `−${s}` : s;
 }

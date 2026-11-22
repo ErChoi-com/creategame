@@ -24,6 +24,7 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       const rank = Number(about);
       return { title: 'Awards season', body: `People are talking about you in ${title}. ${rank <= 2 ? 'You’re one of the favourites.' : 'You’re on the long list.'} A campaign costs money and lunches.` };
     }
+    case 'directing': return { title: 'A studio wants you to direct', body: 'They have the money and the script. They want your name on it.' };
     case 'agent': {
       const ids = about.split(',').map(Number);
       return ids.length > 1

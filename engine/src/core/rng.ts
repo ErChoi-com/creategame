@@ -28,6 +28,10 @@ export const Purpose = {
   names: 15,
   franchise: 16,
   director: 17,
+  /** Display-only revenue splits (story/history.ts): domestic share and TV licensing share. */
+  split: 18,
+  /** Whether the player is considered for a part they did not apply for (§4.4 direct offers). */
+  directOffer: 19,
 } as const;
 
 function fmix32(h: number): number {

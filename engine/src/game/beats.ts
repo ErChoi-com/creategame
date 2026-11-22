@@ -18,6 +18,7 @@ import { money } from '../story/money.ts';
 import { WorldAction } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
 import { noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
+import { publicistShield } from '../life/team.ts';
 import { STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
 
@@ -40,7 +41,8 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
   const kind = KINDS[f.get('kind', film)] as FilmKind;
   const fr = f.get('franchise', film);
   const pid = player(d).id;
-  if (fr >= 0 && d.franchises.get('lead', fr) === pid && d.franchises.get('indisp', fr) >= HOLDOUT_MIN_INDISPENSABILITY) {
+  // You cannot hold out against yourself: a film you direct and act in skips the holdout (§14.9).
+  if (fr >= 0 && d.films.get('director', film) !== pid && d.franchises.get('lead', fr) === pid && d.franchises.get('indisp', fr) >= HOLDOUT_MIN_INDISPENSABILITY) {
     pushItem(d, { kind: 'holdout', film, about: 'holdout', options: [new SignAsIs(castRow), new HoldOut(castRow)], defaultIndex: 0, deadline: q }, [cause]);
     return;
   }
@@ -195,7 +197,9 @@ export class PlayMoment extends WorldAction {
       }
     }
     p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
-    p.set('notoriety', i, clamp(p.get('notoriety', i) + o.notoriety, 0, 100));
+    // A publicist softens bad press (life/team.ts); only the rise in notoriety is softened.
+    const press = o.notoriety > 0 ? o.notoriety * (1 - publicistShield(player(d).team)) : o.notoriety;
+    p.set('notoriety', i, clamp(p.get('notoriety', i) + press, 0, 100));
     const actors = [i, ...(dir >= 0 ? [dir] : []), ...(costar >= 0 ? [costar] : [])];
     noteOnBooking(d, film, d.emit('moment', actors, { film, moment: this.moment, choice: this.option, landed, delta: Math.round(delta * 10) / 10, gamble: o.risk >= 5 }));
   }

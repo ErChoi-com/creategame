@@ -11,8 +11,9 @@ import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition, type FilmKind } fr
 import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { topIndex } from '../actor/persona.ts';
 import { chanceWords, pitchChance } from '../director/director.ts';
-import { AGENCY_WORDS, agencyKind, signUtility } from '../leverage/agents.ts';
-import { CUT_FLOOR_AFFECTION_COST } from '../life/money.ts';
+import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
+import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
+import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../rolodex/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { personName } from '../core/names.ts';
@@ -180,24 +181,63 @@ export class SeekAgent extends WorldAction {
     }
     const ev = d.emit('agent_search', [i, ...yes], { found: yes });
     if (!yes.length) return;
-    const options: WorldAction[] = [...yes.map((a) => new SignAgent(a)), new NoAgent(yes[0] as number)];
+    const options: WorldAction[] = [
+      ...yes.flatMap((a) => [new SignAgent(a), new SignAgent(a, feeAgentTerms(agencyKind(standingScore(standing(p, a)))))]),
+      new NoAgent(yes[0] as number),
+    ];
     pushItem(d, { kind: 'agent', film: -1, about: yes.join(','), options, defaultIndex: options.length - 1, deadline: d.field('q') }, [ev]);
   }
+}
+
+/** An agency's standard terms: its cut of everything you earn (§11.3). */
+export function standardAgentTerms(kind: AgencyKind): Terms {
+  return { kind: 'percent', rate: agentCut(kind) };
+}
+
+/** The same agency for a set yearly fee instead, in $M: a big agency asks more. */
+export function feeAgentTerms(kind: AgencyKind): Terms {
+  return { kind: 'fixed', perYear: kind === 'big' ? 0.12 : 0.04 };
+}
+
+/** What a job costs, in words, for an action label. */
+export function payWords(t: Terms): string {
+  return t.kind === 'percent' ? `${Math.round(t.rate * 100)}% of everything` : `${money(t.perYear)} a year`;
+}
+
+/** One line of news for a hire: it signed, it refused, or it left. The player's team is in the log. */
+function hireOutcome(d: WorldDraft, job: Job, person: number, outcome: 'signed' | 'refused' | 'left'): void {
+  d.emit('hire', [player(d).id, ...(person >= 0 ? [person] : [])], { job, person, outcome });
 }
 
 export class SignAgent extends WorldAction {
   readonly key = 'sign_agent';
   readonly id: string;
-  constructor(readonly agent: number) { super(); this.id = `agent:${agent}`; }
+  /** The offer. Missing means the agency's standard percentage, as in older saves. */
+  constructor(readonly agent: number, readonly terms?: Terms) {
+    super();
+    this.id = terms?.kind === 'fixed' ? `agent:${agent}:fixed` : `agent:${agent}`;
+  }
+  private offer(p: Reader): Terms {
+    return this.terms ?? standardAgentTerms(agencyKind(standingScore(standing(p, this.agent))));
+  }
   describe(w: World): ActionView {
     const kind = agencyKind(standingScore(standing(w.people, this.agent)));
-    return { id: this.id, group: 'agent', label: `Sign with ${personName(w.seed, this.agent)}`, detail: `${AGENCY_WORDS[kind]}. They have ${w.people.get('clients', this.agent)} other clients.`, cost: kind === 'big' ? '15% of everything' : '10% of everything' };
+    const terms = this.offer(w.people);
+    return { id: this.id, group: 'agent', label: `Sign with ${personName(w.seed, this.agent)}`, detail: `${AGENCY_WORDS[kind]}. They have ${w.people.get('clients', this.agent)} other clients.`, cost: payWords(terms) };
   }
-  apply(d: WorldDraft): void {
+  apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
-    d.people.set('agent', i, this.agent);
-    d.people.set('clients', this.agent, d.people.get('clients', this.agent) + 1);
+    const p = d.people;
+    const terms = this.offer(p);
+    const quality = standingScore(standing(p, this.agent));
+    if (r.float() >= acceptChance(quality, standingScore(standing(p, i)), terms)) {
+      hireOutcome(d, 'agent', this.agent, 'refused');
+      return;
+    }
+    p.set('agent', i, this.agent);
+    p.set('clients', this.agent, p.get('clients', this.agent) + 1);
     ensure(d.edges, i, this.agent, yearOf(d.field('q')));
+    setPlayer(d, (x) => ({ team: { ...x.team, agent: { person: this.agent, terms, quality } } }));
     d.emit('agent_signed', [i, this.agent], { agent: this.agent, client: i });
   }
 }
@@ -222,7 +262,69 @@ export class DropAgent extends WorldAction {
     const i = player(d).id;
     const a = d.people.get('agent', i);
     d.people.set('agent', i, -1);
+    setPlayer(d, (x) => ({ team: { ...x.team, agent: null } }));
     d.emit('agent_left', [i, a], { agent: a });
+  }
+}
+
+/** A publicist's pay tiers. A higher fee finds a better publicist (§13.1). */
+export const PUBLICIST_TIERS: readonly Terms[] = [
+  { kind: 'percent', rate: 0.05 },
+  { kind: 'fixed', perYear: 0.06 },
+  { kind: 'fixed', perYear: 0.15 },
+];
+
+/** Random living agents and producers, best standing first: the pool a publicist is found in. */
+function candidates(d: WorldDraft, r: Rng, n: number): { person: number; quality: number }[] {
+  const p = d.people;
+  const out: { person: number; quality: number }[] = [];
+  for (let k = 0; k < 600 && out.length < n; k++) {
+    const c = r.int(0, p.size - 1);
+    if (c === player(d).id || (p.get('flags', c) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    if (!(p.get('role', c) & (ROLE.agent | ROLE.producer))) continue;
+    out.push({ person: c, quality: standingScore(standing(p, c)) });
+  }
+  return out.sort((a, b) => b.quality - a.quality);
+}
+
+export class HirePublicist extends WorldAction {
+  readonly key = 'hire_publicist';
+  readonly id: string;
+  constructor(readonly terms: Terms) {
+    super();
+    this.id = `publicist:${terms.kind}:${terms.kind === 'percent' ? terms.rate : terms.perYear}`;
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (w.player.team.publicist) return 'You already have a publicist.';
+    // Debt has no penalty in the money model, so a set fee you cannot cover is not allowed (as with raising spend).
+    if (this.terms.kind === 'fixed' && w.people.get('cash', w.player.id) < 0) return 'You owe money. You can’t take on a set fee.';
+    return null;
+  }
+  describe(): ActionView {
+    return { id: this.id, group: 'team', label: 'Hire a publicist', detail: 'A publicist softens bad press and lifts a release.', cost: payWords(this.terms) };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const i = player(d).id;
+    const playerScore = standingScore(standing(d.people, i));
+    // Walk the pool from the best down; the first who says yes is hired.
+    const hired = candidates(d, r, 12).find((c) => r.float() < acceptChance(c.quality, playerScore, this.terms));
+    if (!hired) { hireOutcome(d, 'publicist', -1, 'refused'); return; }
+    setPlayer(d, (x) => ({ team: { ...x.team, publicist: { person: hired.person, terms: this.terms, quality: hired.quality } } }));
+    hireOutcome(d, 'publicist', hired.person, 'signed');
+  }
+}
+
+export class FirePublicist extends WorldAction {
+  readonly key = 'fire_publicist';
+  readonly id = 'fire_publicist';
+  describe(): ActionView {
+    return { id: this.id, group: 'team', label: 'Let your publicist go', detail: 'Keep the money. Lose the press.', cost: 'free' };
+  }
+  apply(d: WorldDraft): void {
+    const person = player(d).team.publicist?.person ?? -1;
+    setPlayer(d, (x) => ({ team: { ...x.team, publicist: null } }));
+    hireOutcome(d, 'publicist', person, 'left');
   }
 }
 
@@ -369,7 +471,7 @@ export class CutFloor extends WorldAction {
   apply(d: WorldDraft): void {
     const i = player(d).id;
     const p = d.people;
-    p.set('floor', i, p.get('floor', i) / 2);
+    p.set('floor', i, Math.max(SPENDING_MIN, p.get('floor', i) / 2));
     p.set('peak', i, p.get('peak', i) / 2);
     p.set('affection', i, clamp(p.get('affection', i) - CUT_FLOOR_AFFECTION_COST, 0, 100));
     d.emit('cut_floor', [i], { floor: Math.round(p.get('floor', i) * 1000) / 1000 });
@@ -406,6 +508,8 @@ export function playerActions(w: World): WorldAction[] {
   out.push(new MakeShort());
   if (p.get('agent', i) < 0) out.push(new SeekAgent());
   else out.push(new DropAgent());
+  if (pl.team.publicist) out.push(new FirePublicist());
+  else for (const terms of PUBLICIST_TIERS) out.push(new HirePublicist(terms));
   for (const scale of Object.keys(PITCH_SCALES) as PitchScale[]) out.push(new PitchFilm(scale));
   for (const row of slotsOf(w.edges, i)) {
     const other = w.edges.get('other', row);

@@ -20,12 +20,15 @@ import { ensure, workedTogether } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, setPlayer } from './inbox.ts';
+import { releaseLift } from '../life/team.ts';
 import { BILLING, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 const r2 = (x: number): number => Math.round(x * 100) / 100;
+/** Money in $M to three decimals: $1K resolution, so a $8K fee logs as 0.008, not 0.01. */
+const r3 = (x: number): number => Math.round(x * 1000) / 1000;
 
 function vec(d: WorldDraft, i: number, prefix: 'g' | 't', n: number): number[] {
   return Array.from({ length: n }, (_, k) => d.people.get(`${prefix}${k}` as Col, i));
@@ -145,7 +148,10 @@ export function release(d: WorldDraft, seed: number): void {
       const tIdx = c.get('type', row);
       const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
       const heat0 = p.get('heat', i);
-      p.set('heat', i, clamp(heat0 + deltaHeat(bw, credits, budget, rec.roi, rec.audience), 0, 100));
+      // A publicist lifts the release around you (life/team.ts); it is the player's team only.
+      const heatGain = deltaHeat(bw, credits, budget, rec.roi, rec.audience);
+      const lift = i === player(d).id ? releaseLift(player(d).team, heatGain) : 0;
+      p.set('heat', i, clamp(heat0 + heatGain + lift, 0, 100));
       p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt), 0, 100));
       p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience), 0, 100));
       p.set('recognition', i, clamp(p.get('recognition', i) + 0.42 * Math.max(0, nt - 51) * (b > 0 ? 1 : 0.5), 0, 100));
@@ -183,7 +189,8 @@ export function release(d: WorldDraft, seed: number): void {
         d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1));
         favours.push(i);
       }
-      castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r2(c.get('fee', row) + backend), c.get('flags', row), r1(p.get('heat', i) - heat0)]);
+      // Index 5 is the guaranteed fee; index 8 is the back-end share (net points), logged apart from pay.
+      castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend)]);
     }
     if (dir >= 0) {
       const dc = p.get('dirCredits', dir) + 1;
@@ -199,10 +206,10 @@ export function release(d: WorldDraft, seed: number): void {
     const mine = player(d).bookings.find((b) => b.film === film);
     const causes = [...(mine?.events ?? []), ...(prevRelease >= 0 ? [prevRelease] : [])];
     const ev = d.emit('released', [...(dir >= 0 ? [dir] : []), ...castOut.map((x) => x[0] as number)], {
-      film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r1(budget), director: dir,
+      film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(budget), director: dir,
       franchise: f.get('franchise', film), installment: f.get('installment', film),
-      quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r1(rec.gross), roi: r2(rec.roi),
-      edit: r2(z[0]), demand: r1(demand), cast: castOut,
+      quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r3(rec.gross), roi: r2(rec.roi),
+      edit: r2(z[0]), demand: r1(demand), cast: castOut, marketing: r3(rec.marketing), profit: r3(profit),
     }, causes);
     f.set('ev', film, ev);
     for (const i of favours) if (d.near(i)) d.emit('favour_owed', [dir, i], { film, from: dir, to: i }, [ev]);
@@ -225,6 +232,9 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     if (lead >= 0 && fr.get('lead', k) === lead) fr.set('indisp', k, clamp(fr.get('indisp', k) + indispensabilityGain(audience), 0, 100));
     else if (lead >= 0) { fr.set('lead', k, lead); fr.set('indisp', k, 12); }
     if (audience < 40 && fr.get('installments', k) >= 3) fr.set('alive', k, 0);
+    d.emit('franchise_installment', lead >= 0 ? [lead] : [], {
+      franchise: k, film, installment: f.get('installment', film), gross: r3(f.get('gross', film)),
+    }, [ev]);
   } else {
     const kind = KINDS[f.get('kind', film)];
     if (lead < 0 || u >= franchiseChance(audience, roi, kind === 'tentpole' || kind === 'studio')) return;

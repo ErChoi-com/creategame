@@ -6,6 +6,7 @@
  */
 import type { Ambition } from '../actor/ambition.ts';
 import type { WorldAction } from './actions.ts';
+import { NO_TEAM, type TeamState } from '../life/team.ts';
 
 export type Stance = 'audition' | 'side' | 'low';
 
@@ -15,7 +16,15 @@ export const STANCES: Record<Stance, { label: string; detail: string }> = {
   low: { label: 'Lie low', detail: 'Nothing goes out. You remember why you wanted this. The town forgets a little faster.' },
 };
 
-export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent';
+export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'directing';
+
+/** A studio's offer to direct a film you were not pitching (§14.7). */
+export interface DirectingOffer {
+  readonly film: number;
+  readonly state: 'asked' | 'accepted' | 'declined';
+  /** The year it was asked. A studio asks at most once a year (§14.7). */
+  readonly year: number;
+}
 
 /** Someone asking you something. Every item has a default if left unanswered (§3.1). */
 export interface InboxItem {
@@ -44,6 +53,15 @@ export interface Booking {
   readonly events: readonly number[];
 }
 
+/** A part you named: whoever you name is asked, and the player is always a yes. */
+export interface NamedCast {
+  readonly film: number;
+  readonly billing: number;
+  readonly person: number;
+  /** The salary you offered, in $M. Missing means the standard fee. */
+  readonly salary?: number;
+}
+
 export interface PlayerState {
   readonly id: number;
   readonly name: string;
@@ -63,11 +81,17 @@ export interface PlayerState {
   /** This year's awards campaign choice (set by answering the awards item). */
   readonly campaign: { readonly row: number; readonly spend: number; readonly fraud: boolean } | null;
   readonly awayYear: number;
+  /** The people you hired and what you pay them (life/team.ts). Older saves have none. */
+  readonly team: TeamState;
+  /** Parts you named for your own films, by film, billing slot and person (§14.3). Older saves have none. */
+  readonly named: readonly NamedCast[];
+  /** Studio offers to direct. Older saves have none. */
+  readonly directing: readonly DirectingOffer[];
 }
 
 export function newPlayerState(id: number, name: string, background: string, ambition: Ambition): PlayerState {
   return {
     id, name, background, ambition, refocusedAt: null, stance: 'audition', inbox: [], bookings: [], offers: {}, goodwill: {},
-    itemSeq: 0, endedAt: null, endReason: null, campaign: null, awayYear: -1,
+    itemSeq: 0, endedAt: null, endReason: null, campaign: null, awayYear: -1, team: NO_TEAM, named: [], directing: [],
   };
 }
