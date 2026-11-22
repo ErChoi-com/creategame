@@ -52,7 +52,7 @@ describe('salary offers and the casting director (§14.11)', () => {
   it('a salary you offer is shown as the average and is added to the budget when they sign', () => {
     const { g, film } = withProject();
     const me = g.status().name;
-    const hit = g.findPeople(me).find((h) => h.name === me)!;
+    const hit = g.findPeople(me).find((h) => h.id === (g as any).w.player.id) ?? g.findPeople(me).find((h) => h.name === me)!;
     expect(hit.salary).toBeGreaterThan(0);
     const before = g.projects().find((p) => p.film === film)!.budget;
     g.castNamed(film, 0, hit.id, hit.salary + 0.5);

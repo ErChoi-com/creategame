@@ -11,6 +11,7 @@
 import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Game, type SaveFile } from '../src/game/index.ts';
+import { SHOOT_STYLES, type ShootStyleKey } from '../src/director/shoot_style.ts';
 
 const PROTOCOL = '2024-11-05';
 const INSTRUCTIONS = `Callback is a Hollywood life sim: you play one actor (and maybe director) from their twenties to 90.
@@ -23,7 +24,7 @@ How a turn works:
   5. history shows your films, timeline, roads not taken and people. obituary at the end.
 Play it as a story: describe what happens in plain words, and ask the player before every choice.`;
 
-interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; run: (a: Record<string, any>) => unknown }
+export interface Tool { name: string; description: string; inputSchema: Record<string, unknown>; run: (a: Record<string, any>) => unknown }
 
 const games = new Map<string, Game>();
 let nextId = 1;
@@ -120,6 +121,30 @@ const TOOLS: Tool[] = [
     description: 'Name anyone alive for a part in a film you direct while it is casting. billing: 0 lead, 1 supporting, 2 small part. You can name yourself. The named person decides for themselves when casting runs; you always say yes.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g) }; },
+  },
+  {
+    name: 'shoot_styles',
+    description: 'List the five director shoot styles (heavy coverage, long master takes, dozens of takes, improvisation, lean and fast) and their trade-offs (§14.3).',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => Object.values(SHOOT_STYLES),
+  },
+  {
+    name: 'set_shoot_style',
+    description: 'Set a shoot style for a film you direct (§14.3).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, style: str('Shoot style key.', { enum: Object.keys(SHOOT_STYLES) }) }, required: ['game_id', 'film', 'style'] },
+    run: (a) => { const g = game(a.game_id); const news = g.setShootStyle(Number(a.film), a.style as ShootStyleKey); return { news, ...hub(g) }; },
+  },
+  {
+    name: 'development_slate',
+    description: 'Projects you direct currently in development hell (§14.2), showing momentum words, package strength, difficulty, and greenlight probability.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => ({ slate: game(a.game_id).developmentSlate() }),
+  },
+  {
+    name: 'studio_tendencies',
+    description: 'List all studios in the world, their kinds, and their tendencies (risk appetite, star reliance, note frequency, note severity) (§15.5).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => ({ studios: game(a.game_id).studioTendencies() }),
   },
   {
     name: 'set_spending',
@@ -238,19 +263,23 @@ function handle(msg: any): unknown {
   }
 }
 
+export { TOOLS, handle };
+
 function send(obj: unknown): void {
   process.stdout.write(JSON.stringify(obj) + '\n');
 }
 
-createInterface({ input: process.stdin }).on('line', (line) => {
-  if (!line.trim()) return;
-  let msg: any;
-  try { msg = JSON.parse(line); } catch { return send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); }
-  if (msg.id === undefined || msg.id === null) return; // a notification (e.g. notifications/initialized): no reply
-  try {
-    send({ jsonrpc: '2.0', id: msg.id, result: handle(msg) });
-  } catch (e: any) {
-    send({ jsonrpc: '2.0', id: msg.id, error: { code: e?.code ?? -32603, message: e?.message ?? String(e) } });
-  }
-});
-process.stderr.write('callback-ts MCP server ready\n');
+if (process.argv[1] && process.argv[1].replace(/\\/g, '/').endsWith('engine/mcp/server.ts')) {
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    if (!line.trim()) return;
+    let msg: any;
+    try { msg = JSON.parse(line); } catch { return send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); }
+    if (msg.id === undefined || msg.id === null) return; // a notification (e.g. notifications/initialized): no reply
+    try {
+      send({ jsonrpc: '2.0', id: msg.id, result: handle(msg) });
+    } catch (e: any) {
+      send({ jsonrpc: '2.0', id: msg.id, error: { code: e?.code ?? -32603, message: e?.message ?? String(e) } });
+    }
+  });
+  process.stderr.write('callback-ts MCP server ready\n');
+}

@@ -15,9 +15,11 @@ import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/per
 import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
-import { affinity, slotsOf } from '../rolodex/edges.ts';
+import { affinity, hasClash, slotsOf } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { sequelChance } from '../genre/franchise.ts';
+import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
 import { filmTitle, personName, studioName } from '../core/names.ts';
 import { quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -168,12 +170,55 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('cast0', id, -1);
   f.set('reserved', id, -1);
   f.set('ev', id, -1);
+  f.set('momentum', id, clamp(0.5 + r.gauss(0, 0.05), 0.25, 0.95));
+  f.set('shootStyle', id, 0);
   d.set('live', [...d.field('live'), id]);
   return id;
 }
 
+/** Steps projects in development: momentum decay, difficulty, package strength, greenlight odds (§14.2). */
+export function stepDevelopment(d: WorldDraft, seed: number): void {
+  const q = d.field('q');
+  const f = d.films;
+  const p = d.people;
+  const pid = player(d).id;
+  for (const film of d.field('live')) {
+    if (f.get('stage', film) !== STAGE.development) continue;
+    const r = stream(seed, Purpose.development, film, q);
+    const studio = f.get('studio', film);
+    const studioKind = d.studios.get('kind', studio);
+    const tend = studioTendencies(seed, studio, studioKind);
+    const dir = f.get('director', film);
+    const dirStanding = dir >= 0 ? standingScore(standing(p, dir)) : 40;
+    const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
+    const script = f.get('script', film);
+    const genre = f.get('genre', film);
+    const heat = d.field('genreHeat')[genre] ?? 50;
+    const budget = f.get('budget', film);
+    const diff = projectDifficulty(budget, heat, tend.riskAppetite);
+    const pkg = packageStrength(dirStanding, dirCraft, script, 0, heat, tend.starReliance);
+    const currentMom = f.get('momentum', film);
+    const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
+    f.set('momentum', film, newMom);
+    if (newMom < MOMENTUM_DEATH_FLOOR) {
+      f.set('stage', film, STAGE.dead);
+      if (dir === pid) d.emit('collapsed', [dir], { film });
+    } else {
+      const pGreen = greenlightProbability(pkg, diff, newMom);
+      if (r.chance(pGreen)) {
+        f.set('stage', film, STAGE.casting);
+        const start = q + 1 + r.int(0, 1);
+        f.set('start', film, start);
+        f.set('release', film, start + f.get('quarters', film) + 1);
+        if (dir === pid) d.emit('pitched', [dir], { scale: 'development', success: true, film });
+      }
+    }
+  }
+}
+
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
 export function slate(d: WorldDraft, seed: number): void {
+  stepDevelopment(d, seed);
   const q = d.field('q');
   const s = d.studios;
   const heat = d.field('genreHeat');
@@ -181,6 +226,8 @@ export function slate(d: WorldDraft, seed: number): void {
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind) continue;
+    const tend = studioTendencies(seed, st, s.get('kind', st));
+    const studioWeights: [string, number][] = heat.map((h, g) => [String(g), Math.pow(h, 1.5) * (tend.genreTaste[g] ?? 1.0)]);
     const r = stream(seed, Purpose.slate, st, q);
     const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);
     const expected = (kind.filmsPerYear / 4) * health;
@@ -189,7 +236,7 @@ export function slate(d: WorldDraft, seed: number): void {
       let fk = pickWeighted(r, Object.entries(kind.mix) as [string, number][]) as FilmKind;
       if (fk === 'sequel') fk = 'studio'; // real sequels come from franchises, below
       const [lo, hi] = kind.budget;
-      newFilm(d, r, st, fk, Number(pickWeighted(r, genreWeights)), Math.exp(r.uniform(Math.log(lo), Math.log(hi))));
+      newFilm(d, r, st, fk, Number(pickWeighted(r, studioWeights)), Math.exp(r.uniform(Math.log(lo), Math.log(hi))));
     }
   }
   if (quarterOf(q) === 0) {
@@ -536,7 +583,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const known: number[] = [];
   for (const row of slotsOf(d.edges, director)) {
     const o = d.edges.get('other', row);
-    if (d.edges.get('aff', row) >= 25 && (p.get('role', o) & ROLE.actor) && (p.get('flags', o) & (FLAG.alive | FLAG.retired)) === FLAG.alive) known.push(o);
+    if (d.edges.get('aff', row) >= 25 && d.edges.get('clash', row) === 0 && (p.get('role', o) & ROLE.actor) && (p.get('flags', o) & (FLAG.alive | FLAG.retired)) === FLAG.alive) known.push(o);
   }
   const fr = f.get('franchise', film);
   const franchiseLead = fr >= 0 ? d.franchises.get('lead', fr) : -1;
@@ -581,7 +628,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     if (directOnly) candidates.add(playerId);
     const scored: { id: number; u: number }[] = [];
     for (const cand of candidates) {
-      if (busy(p, cand, mask) || cand === director) continue;
+      if (busy(p, cand, mask) || cand === director || hasClash(d.edges, director, cand)) continue;
       if ((p.get('flags', cand) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
       const a = age(p, cand, q);
       const gen: number[] = [];
@@ -592,7 +639,9 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       const st = standing(p, cand);
       const rel = 0.3 * affinity(d.edges, director, cand);
       const recog = billing > 0 ? 0.3 * p.get('recognition', cand) : 0;
-      const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: quote(st, 50), feeCeiling })
+      const baseQuote = quote(st, 50);
+      const askingQuote = (gatekeeper === 'indie' || gatekeeper === 'auteur') ? Math.min(baseQuote, feeCeiling * 1.1) : baseQuote;
+      const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: askingQuote, feeCeiling })
         * (AGE_GATES ? roleVolume(a, LANE_OF[typeName] ?? 'lead') ** 0.3 : 1);
       // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
       const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;

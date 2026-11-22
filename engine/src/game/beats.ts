@@ -19,6 +19,9 @@ import { WorldAction } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
 import { noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
 import { publicistShield } from '../life/team.ts';
+import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
+import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
 import { STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
 
@@ -89,7 +92,26 @@ export function beats(d: WorldDraft, seed: number): void {
   if (pid < 0) return;
   const f = d.films;
   for (const b of player(d).bookings) {
-    if (b.directing || f.get('stage', b.film) === STAGE.dead) continue;
+    if (f.get('stage', b.film) === STAGE.dead) continue;
+    if (b.directing) {
+      if (q === b.start && f.get('shootStyle', b.film) === 0) {
+        const styles: ShootStyleKey[] = ['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'];
+        const options = styles.map((s) => new SelectShootStyle(b.film, s));
+        pushItem(d, { kind: 'shoot_style', film: b.film, about: 'shoot_style', options, defaultIndex: 4, deadline: q }, b.events);
+      }
+      if (q >= b.start && q < b.start + b.quarters && b.momentsAsked === 0) {
+        const studio = f.get('studio', b.film);
+        const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+        const rNote = stream(seed, Purpose.notes, b.film, q);
+        if (rNote.chance(tend.noteFrequency * (1 + rNote.gauss(0, 0.05)))) {
+          const noteKeys: ScriptNoteKey[] = ['clarity', 'ambiguity', 'whole_film'];
+          const options = noteKeys.map((k) => new ChooseScriptNote(b.film, k));
+          pushItem(d, { kind: 'script_note', film: b.film, about: 'script_note', options, defaultIndex: 0, deadline: q }, b.events);
+          setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 1 } : x)) }));
+        }
+      }
+      continue;
+    }
     if (q === b.start && !b.prepAsked) {
       setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, prepAsked: true } : x)) }));
       if (prepMatters(d, b.film, b.castRow)) {
@@ -292,4 +314,72 @@ function maskFor(d: WorldDraft, start: number, quarters: number): number {
     if (off >= 0 && off < 16) m |= 1 << off;
   }
   return m;
+}
+
+export class SelectShootStyle extends WorldAction {
+  readonly key = 'shoot_style';
+  readonly id: string;
+  constructor(readonly film: number, readonly style: ShootStyleKey) {
+    super();
+    this.id = `style:${film}:${style}`;
+  }
+  describe(): ActionView {
+    const s = SHOOT_STYLES[this.style];
+    return {
+      id: this.id,
+      group: 'directing',
+      label: s?.label ?? this.style,
+      detail: s?.detail ?? '',
+      cost: s && s.overageTilt > 0 ? 'budget overage risk' : 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const f = d.films;
+    const s = SHOOT_STYLES[this.style];
+    if (!s) return;
+    const styleIdx = (['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'] as const).indexOf(this.style) + 1;
+    f.set('shootStyle', this.film, styleIdx);
+    f.set('chaos', this.film, clamp(f.get('chaos', this.film) + s.chaosTilt, 0.05, 0.95));
+    d.emit('shoot_style', [player(d).id], { film: this.film, style: this.style });
+  }
+}
+
+export class ChooseScriptNote extends WorldAction {
+  readonly key = 'script_note';
+  readonly id: string;
+  constructor(readonly film: number, readonly choice: ScriptNoteKey) {
+    super();
+    this.id = `note:${film}:${choice}`;
+  }
+  describe(): ActionView {
+    const opt = SCRIPT_NOTE_OPTIONS[this.choice];
+    return {
+      id: this.id,
+      group: 'notes',
+      label: opt?.label ?? this.choice,
+      detail: opt?.detail ?? '',
+      cost: opt && opt.goodwillDelta < 0 ? 'studio goodwill' : 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const f = d.films;
+    const p = d.people;
+    const pid = player(d).id;
+    const res = resolveScriptNote(this.choice, f.get('script', this.film), f.get('momentum', this.film));
+    f.set('script', this.film, res.newScript);
+    f.set('momentum', this.film, res.newMomentum);
+    if (res.prestigeDelta !== 0 && pid >= 0) {
+      p.set('prestige', pid, clamp(p.get('prestige', pid) + res.prestigeDelta, 0, 100));
+    }
+    const studio = f.get('studio', this.film);
+    if (studio >= 0 && res.goodwillDelta !== 0) {
+      setPlayer(d, (pl) => ({ goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) + res.goodwillDelta, -50, 50) } }));
+    }
+    d.emit('script_note', [pid], {
+      film: this.film,
+      choice: this.choice,
+      goodwillDelta: res.goodwillDelta,
+      scriptDelta: res.option.scriptDelta,
+    });
+  }
 }

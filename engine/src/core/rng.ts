@@ -32,6 +32,12 @@ export const Purpose = {
   split: 18,
   /** Whether the player is considered for a part they did not apply for (§4.4 direct offers). */
   directOffer: 19,
+  /** Momentum decay and greenlight checks for projects in development (§14.2). */
+  development: 20,
+  /** Studio script notes during development and shooting (§15.7). */
+  notes: 21,
+  /** Shoot style selection and overage calculation (§14.3). */
+  shootStyle: 22,
 } as const;
 
 function fmix32(h: number): number {

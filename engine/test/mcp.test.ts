@@ -1,0 +1,34 @@
+/**
+ * Tests for MCP tools and extended Game facade methods:
+ * studioTendencies, developmentSlate, shootStyles, setShootStyle (§14.2, §14.3, §15.5).
+ */
+import { describe, expect, it } from 'vitest';
+import { Game } from '../src/game/game.ts';
+import { SHOOT_STYLES } from '../src/director/shoot_style.ts';
+
+describe('studio tendencies and Game facade extensions (§15.5)', () => {
+  it('studioTendencies returns taste and risk parameters for all studios', () => {
+    const g = Game.create({ seed: 42, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 });
+    const studios = g.studioTendencies();
+    expect(studios.length).toBeGreaterThan(0);
+    for (const s of studios) {
+      expect(typeof s.id).toBe('number');
+      expect(typeof s.kind).toBe('string');
+      expect(s.riskAppetite).toBeGreaterThanOrEqual(0.4);
+      expect(s.riskAppetite).toBeLessThanOrEqual(1.8);
+      expect(s.starReliance).toBeGreaterThanOrEqual(0.3);
+      expect(s.starReliance).toBeLessThanOrEqual(2.0);
+      expect(s.noteFrequency).toBeGreaterThan(0);
+      expect(s.noteSeverity).toBeGreaterThan(0);
+    }
+  });
+
+  it('shoot styles list is exposed with all 5 styles and descriptions', () => {
+    const keys = Object.keys(SHOOT_STYLES);
+    expect(keys).toEqual(['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast']);
+    for (const style of Object.values(SHOOT_STYLES)) {
+      expect(style.label.length).toBeGreaterThan(0);
+      expect(style.detail.length).toBeGreaterThan(0);
+    }
+  });
+});

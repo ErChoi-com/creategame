@@ -14,6 +14,7 @@ import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from 
 import { resolveReception } from '../actor/reception.ts';
 import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { directorCommand, directorSkill } from '../director/director.ts';
+import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
 import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
@@ -42,7 +43,7 @@ export function shoot(d: WorldDraft, seed: number): void {
   const p = d.people;
   for (const film of d.field('live')) {
     const stage = f.get('stage', film);
-    if (stage === STAGE.dead || stage >= STAGE.post) continue;
+    if (stage === STAGE.dead || stage >= STAGE.post || stage === STAGE.development) continue;
     const start = f.get('start', film);
     if (q === start) f.set('stage', film, STAGE.shooting);
     if (q !== start + f.get('quarters', film) - 1) continue;
@@ -51,6 +52,10 @@ export function shoot(d: WorldDraft, seed: number): void {
     const command = dir >= 0 ? directorCommand(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45;
     const kind = KINDS[f.get('kind', film)] as FilmKind;
     const c0 = f.get('cast0', film);
+    const STYLES_LIST: ShootStyleKey[] = ['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'];
+    const styleCode = f.get('shootStyle', film);
+    const shootDef = styleCode > 0 ? SHOOT_STYLES[STYLES_LIST[styleCode - 1]!] : undefined;
+    const perfBonus = shootDef?.perfMod ?? 0;
     for (let k = 0; k < f.get('castN', film); k++) {
       const row = c0 + k;
       const i = c.get('person', row);
@@ -65,11 +70,18 @@ export function shoot(d: WorldDraft, seed: number): void {
         { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: clamp(50 + r.gauss(0, 12), 0, 100), command, skill, condition: condition(p.get('drive', i)) },
         { z: r.gauss(), uTranscend: r.float(), uAmount: r.float() },
       );
-      c.set('perf', row, clamp(res.performance + c.get('mod', row), 0, 100));
+      c.set('perf', row, clamp(res.performance + c.get('mod', row) + perfBonus, 0, 100));
       if (res.transcendent) c.set('flags', row, c.get('flags', row) | 4);
       p.set('yIncome', i, p.get('yIncome', i) + c.get('fee', row));
       // Craft grows from the work itself (part-00 §0.5: no lessons button).
       p.set('craft', i, clamp(p.get('craft', i) + 0.6 + 0.4 * (BW[c.get('billing', row)] as number), 0, 100));
+    }
+    if (shootDef && dir >= 0) {
+      const rStyle = stream(seed, Purpose.shootStyle, film, q);
+      const overagePct = calculateOverage(p.get('drive', dir), f.get('chaos', film), p.get('craft', dir), rStyle.gauss(0, 0.05));
+      if (overagePct > 0) {
+        f.set('budget', film, f.get('budget', film) * (1 + overagePct * 0.4));
+      }
     }
     f.set('stage', film, STAGE.post);
   }

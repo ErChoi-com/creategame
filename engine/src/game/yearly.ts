@@ -144,6 +144,8 @@ export function life(d: WorldDraft, seed: number): void {
   const p = d.people;
   const year = yearOf(d.field('q'));
   const pl = player(d);
+  let yearDeaths = 0;
+  let yearRetirements = 0;
   for (let i = 0; i < p.size; i++) {
     if (!working(p, i)) continue;
     const r = stream(seed, Purpose.life, i, year);
@@ -151,6 +153,7 @@ export function life(d: WorldDraft, seed: number): void {
     const isPlayer = i === pl.id;
     if (age >= 90 || (!isPlayer && r.chance(deathChance(age)))) {
       p.set('flags', i, p.get('flags', i) & ~FLAG.alive);
+      yearDeaths++;
       d.emit('died', [i], { age, credits: p.get('credits', i), wins: p.get('wins', i), noms: p.get('noms', i) });
       if (isPlayer) setPlayer(d, () => ({ endedAt: d.field('q'), endReason: 'age' }));
       continue;
@@ -158,6 +161,7 @@ export function life(d: WorldDraft, seed: number): void {
     const idle = year - p.get('lastCredit', i);
     if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director)) && r.chance(retireChance(age, p.get('drive', i), idle))) {
       p.set('flags', i, p.get('flags', i) | FLAG.retired);
+      yearRetirements++;
       if (p.get('credits', i) > 0 || d.near(i)) d.emit('retired', [i], { age, drive: Math.round(p.get('drive', i)), idle, credits: p.get('credits', i) });
       continue;
     }
@@ -182,6 +186,7 @@ export function life(d: WorldDraft, seed: number): void {
       }
     }
   }
+  (d as any).yearStats = { deaths: yearDeaths, retirements: yearRetirements };
 }
 
 function progress(p: Reader, i: number): number[] {
@@ -317,17 +322,13 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   }
 
   let alive = 0;
-  let deaths = 0;
-  let retirements = 0;
   for (let i = 0; i < p.size; i++) {
     const flags = p.get('flags', i);
     if (flags & FLAG.alive) alive++;
   }
-  for (const e of d.field('log').since(0)) {
-    if (yearOf(e.t) !== year) continue;
-    if (e.kind === 'died') deaths++;
-    if (e.kind === 'retired') retirements++;
-  }
+  const yearStats = (d as any).yearStats ?? { deaths: 0, retirements: 0 };
+  const deaths = yearStats.deaths;
+  const retirements = yearStats.retirements;
 
   d.emit('world_year', [], {
     year,

@@ -41,6 +41,7 @@ export const FILMS = {
   start: 'i32', quarters: 'u8', release: 'i32', franchise: 'i32', installment: 'u8',
   quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
   cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
+  momentum: 'f32', shootStyle: 'u8',
 } as const satisfies Schema;
 
 export const CAST = {
@@ -53,7 +54,7 @@ export const FRANCHISES = {
   studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32', ev: 'i32',
 } as const satisfies Schema;
 
-export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5 } as const;
+export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5, development: 6 } as const;
 export const BILLING = ['lead', 'supporting', 'bit'] as const;
 export type BillingName = (typeof BILLING)[number];
 

@@ -85,6 +85,16 @@ export function affinity(e: EdgeReader, a: number, b: number): number {
   return r < 0 ? 0 : e.get('aff', r);
 }
 
+export function hasClash(e: EdgeReader, a: number, b: number): boolean {
+  const r = slotOf(e, a, b);
+  return r >= 0 && e.get('clash', r) > 0;
+}
+
+export function favoursOwed(e: EdgeReader, debtor: number, creditor: number): number {
+  const r = slotOf(e, debtor, creditor);
+  return r >= 0 ? e.get('owed', r) : 0;
+}
+
 export type EdgeWord = 'stranger' | 'familiar' | 'ally' | 'loyal' | 'rival' | 'estranged';
 
 export function edgeWord(aff: number, shared: number, clash: number): EdgeWord {

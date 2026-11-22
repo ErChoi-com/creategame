@@ -35,8 +35,8 @@ export function pick(item: InboxView, ambition: Ambition, cash: number, off: Off
   if (item.kind === 'awards') {
     const hard = open.find((o) => o.label === 'Campaign hard');
     const quiet = open.find((o) => o.label === 'Campaign quietly');
-    if (ambition === 'prize' && hard && cash > 3) return hard.id;
-    if (quiet && cash > 1) return quiet.id;
+    if (ambition === 'prize' && hard && cash >= 1.5) return hard.id;
+    if (quiet && cash >= 0.4) return quiet.id;
     return item.defaultOption;
   }
   if (item.kind === 'holdout' && ambition === 'franchise') return open.find((o) => o.label.startsWith('Hold out'))?.id ?? item.defaultOption;

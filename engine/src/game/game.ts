@@ -13,7 +13,11 @@ import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, 
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
-import { KIND_SLOTS, KIND_WORDS } from '../studio/studios.ts';
+import { KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
+import { SelectShootStyle } from './beats.ts';
+import type { ShootStyleKey } from '../director/shoot_style.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
+import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
 import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
@@ -315,7 +319,7 @@ export class Game {
     const out: ProjectView[] = [];
     for (const film of w.live) {
       const st = f.get('stage', film);
-      if (f.get('director', film) !== w.player.id || (st !== STAGE.casting && st !== STAGE.booked && st !== STAGE.shooting && st !== STAGE.post)) continue;
+      if (f.get('director', film) !== w.player.id || (st !== STAGE.casting && st !== STAGE.booked && st !== STAGE.shooting && st !== STAGE.post && st !== STAGE.development)) continue;
       const kind = KINDS[f.get('kind', film)] as FilmKind;
       const [nl, ns, nb] = KIND_SLOTS[kind];
       const c0 = f.get('cast0', film);
@@ -334,6 +338,67 @@ export class Game {
         slots.push({ part: BILLING_WORDS[billing] ?? 'bit', person: person >= 0 ? nameOf(w, person) : null, personId: person >= 0 ? person : null });
       }
       out.push({ film, title: filmTitle(w.seed, film, 0), kind, budget: money(f.get('budget', film)), slots, parts: [nl, ns, nb] });
+    }
+    return out;
+  }
+
+  /** Projects you direct currently in development hell (§14.2). */
+  developmentSlate(): Array<{ film: number; title: string; momentum: string; momentumValue: number; budget: string; difficulty: number; packageStrength: number; greenlightChance: number }> {
+    const w = this.w;
+    const f = w.films;
+    const pid = w.player.id;
+    const out: Array<{ film: number; title: string; momentum: string; momentumValue: number; budget: string; difficulty: number; packageStrength: number; greenlightChance: number }> = [];
+    for (const film of w.live) {
+      if (f.get('director', film) !== pid || f.get('stage', film) !== STAGE.development) continue;
+      const budget = f.get('budget', film);
+      const genre = f.get('genre', film);
+      const heat = w.genreHeat[genre] ?? 50;
+      const studio = f.get('studio', film);
+      const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
+      const diff = projectDifficulty(budget, heat, tend.riskAppetite);
+      const pkg = packageStrength(w.player.id >= 0 ? 50 : 40, w.people.get('craft', pid), f.get('script', film), 0, heat, tend.starReliance);
+      const mom = f.get('momentum', film);
+      const pGreen = greenlightProbability(pkg, diff, mom);
+      out.push({
+        film,
+        title: filmTitle(w.seed, film, 0),
+        momentum: momentumWords(mom),
+        momentumValue: Math.round(mom * 100) / 100,
+        budget: money(budget),
+        difficulty: Math.round(diff * 100) / 100,
+        packageStrength: Math.round(pkg * 10) / 10,
+        greenlightChance: Math.round(pGreen * 1000) / 10,
+      });
+    }
+    return out;
+  }
+
+  /** Set shoot style for a film you direct (§14.3). */
+  setShootStyle(film: number, style: ShootStyleKey): NewsLine[] {
+    const f = this.w.films;
+    if (f.get('director', film) !== this.w.player.id) throw new Error(`You do not direct film ${film}`);
+    const action = new SelectShootStyle(film, style);
+    this.w = action.perform(this.w, this.rngFor(`style:${film}`)).state;
+    return this.freshNews();
+  }
+
+  /** Studio tendencies and taste profiles (§15.5). */
+  studioTendencies(): Array<{ id: number; kind: string; riskAppetite: number; starReliance: number; noteFrequency: number; noteSeverity: number }> {
+    const w = this.w;
+    const s = w.studios;
+    const out: Array<{ id: number; kind: string; riskAppetite: number; starReliance: number; noteFrequency: number; noteSeverity: number }> = [];
+    for (let i = 0; i < s.count; i++) {
+      const kindIdx = s.get('kind', i);
+      const tend = studioTendencies(w.seed, i, kindIdx);
+      const kind = STUDIO_KINDS[kindIdx]?.label ?? 'studio';
+      out.push({
+        id: i,
+        kind,
+        riskAppetite: tend.riskAppetite,
+        starReliance: tend.starReliance,
+        noteFrequency: tend.noteFrequency,
+        noteSeverity: tend.noteSeverity,
+      });
     }
     return out;
   }

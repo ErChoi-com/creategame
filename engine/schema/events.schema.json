@@ -74,7 +74,9 @@
     "year",
     "world_year",
     "studio_year",
-    "franchise_installment"
+    "franchise_installment",
+    "script_note",
+    "shoot_style"
    ]
   },
   "actors": {
@@ -1671,6 +1673,70 @@
     }
    },
    "description": "Logged when a franchise sequel releases (design §16.3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "script_note"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "choice"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "choice": {
+        "type": "string"
+       },
+       "goodwillDelta": {
+        "type": "number"
+       },
+       "scriptDelta": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when a script note is answered during development or shooting (§15.7)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "shoot_style"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "style"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "style": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when a director selects a shoot style for production (§14.3)."
   }
  ]
 }
