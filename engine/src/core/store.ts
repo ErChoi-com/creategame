@@ -123,7 +123,7 @@ export class TableDraft<S extends Schema> {
 
   constructor(
     private readonly schema: S,
-    private count: number,
+    private _count: number,
     private capacity: number,
     base: Readonly<Record<keyof S, TypedArray>>,
   ) {
@@ -131,7 +131,11 @@ export class TableDraft<S extends Schema> {
   }
 
   get size(): number {
-    return this.count;
+    return this._count;
+  }
+
+  get count(): number {
+    return this._count;
   }
 
   read(name: keyof S): ReadColumn {
@@ -163,18 +167,18 @@ export class TableDraft<S extends Schema> {
 
   /** Append a zeroed row and return its slot. Grows every column when full. */
   add(): number {
-    if (this.count === this.capacity) {
+    if (this._count === this.capacity) {
       this.capacity = Math.max(64, this.capacity * 2);
       for (const k of Object.keys(this.schema) as (keyof S)[]) {
         this.cols[k] = grown(this.cols[k], this.schema[k] as ColumnKind, this.capacity);
         this.owned.add(k);
       }
     }
-    return this.count++;
+    return this._count++;
   }
 
   seal(): Table<S> {
     this.sealedOnce = true;
-    return Table.sealed(this.schema, this.count, this.capacity, this.cols);
+    return Table.sealed(this.schema, this._count, this.capacity, this.cols);
   }
 }

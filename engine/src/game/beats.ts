@@ -23,7 +23,7 @@ import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
 import { hasFinalCut, resolveEdit } from '../director/edit.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
-import { studioTendencies } from '../studio/tendencies.ts';
+import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
 import { CAST_FLAGS, FILM_FLAGS, STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
 
@@ -117,8 +117,16 @@ export function beats(d: WorldDraft, seed: number): void {
       if (q >= b.start && q < b.start + b.quarters && b.momentsAsked === 0) {
         const studio = f.get('studio', b.film);
         const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+        const rawTrust = player(d).goodwill[studio] ?? 0;
+        const frict = evaluateDirectorFriction(
+          rawTrust,
+          tend.riskAppetite,
+          f.get('budget', b.film),
+          d.people.get('prestige', pid),
+          d.people.get('craft', pid),
+        );
         const rNote = stream(seed, Purpose.notes, b.film, q);
-        if (rNote.chance(tend.noteFrequency * (1 + rNote.gauss(0, 0.05)))) {
+        if (rNote.chance(tend.noteFrequency * frict.noteMultiplier * (1 + rNote.gauss(0, 0.05)))) {
           const noteKeys: ScriptNoteKey[] = ['clarity', 'ambiguity', 'whole_film'];
           const options = noteKeys.map((k) => new ChooseScriptNote(b.film, k));
           pushItem(d, { kind: 'script_note', film: b.film, about: 'script_note', options, defaultIndex: 0, deadline: q }, b.events);
@@ -126,7 +134,7 @@ export function beats(d: WorldDraft, seed: number): void {
         }
       }
       if (f.get('stage', b.film) === STAGE.post && b.momentsAsked <= 1) {
-        const holdsFinalCut = hasFinalCut(d.people.get('prestige', pid), 0, false);
+        const holdsFinalCut = (f.get('honours', b.film) & FILM_FLAGS.finalCut) !== 0 || hasFinalCut(d.people.get('prestige', pid), 0, (f.get('honours', b.film) & FILM_FLAGS.selfFinanced) !== 0);
         const options = holdsFinalCut
           ? [new ChooseEditCut(b.film, 'lock_cut'), new ChooseEditCut(b.film, 'test_screen')]
           : [new ChooseEditCut(b.film, 'accept_studio'), new ChooseEditCut(b.film, 'contest_cut'), new ChooseEditCut(b.film, 'disown')];
@@ -672,6 +680,11 @@ export class ChooseEditCut extends WorldAction {
         setPlayer(d, (pl) => ({ goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) - 15, -50, 50) } }));
       }
     } else {
+      if (this.choice === 'accept_studio') {
+        f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.commercialCut);
+      } else if (hasCut) {
+        f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.finalCut);
+      }
       const outcome = resolveEdit(p.get('craft', pid), p.get('craft', pid), 50, hasCut, contested, true, r);
       testScore = outcome.testScore;
       if (contested && studio >= 0) {

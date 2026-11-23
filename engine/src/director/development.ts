@@ -19,6 +19,7 @@ export const MOMENTUM_DEATH_FLOOR = 0.22;
  * Maximum budget in $M a star's bankability can unlock (§14.2, part-07 §7.5):
  * maxBudget = 3 · exp(0.041 · Bankability).
  */
+// orphan-ok: Design formula (§14.2) for maximum budget unlocked by star bankability
 export function maxBudgetForStar(bankability: number): number {
   return 3 * Math.exp(0.041 * clamp(bankability, 0, 100));
 }
@@ -27,11 +28,17 @@ export function maxBudgetForStar(bankability: number): number {
  * Project difficulty (0.15 to 0.90): derived from log budget and genre heat,
  * scaled by studio risk appetite.
  */
-export function projectDifficulty(budget: number, genreHeat: number, studioRiskAppetite = 1.0): number {
+export function projectDifficulty(
+  budget: number,
+  genreHeat: number,
+  studioRiskAppetite = 1.0,
+  difficultyPenalty = 0,
+): number {
   const logBudget = Math.log10(Math.max(budget, 0.1));
   const heatTilt = (genreHeat - 50) / 50;
   const rawDiff = clamp(0.40 * logBudget - 0.08 * heatTilt, 0.15, 0.90);
-  return clamp(rawDiff / Math.max(studioRiskAppetite, 0.1), 0.1, 1.2);
+  const base = clamp(rawDiff / Math.max(studioRiskAppetite, 0.1), 0.1, 1.2);
+  return clamp(base + difficultyPenalty / 100, 0.1, 1.5);
 }
 
 /**

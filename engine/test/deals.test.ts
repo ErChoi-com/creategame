@@ -78,7 +78,7 @@ describe('wage and deal negotiation (§14.11, §15.8)', () => {
   });
 
   it('negotiation WorldAction classes describe their options clearly', () => {
-    const g = Game.create({ seed: 77, background: 'drama_school', ambition: 'craft', size: 'small', warmupYears: 1 });
+    const g = Game.create({ seed: 77, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 });
     const takeFee = new TakeFee(0);
     const takePts = new TakePoints(0);
     const grossPts = new DemandGrossPoints(0);
@@ -86,11 +86,11 @@ describe('wage and deal negotiation (§14.11, §15.8)', () => {
     const creative = new TradeFeeForCreativeApproval(0);
 
     // Using game internal world to verify descriptions
-    const viewFee = takeFee.describe(g.w);
-    const viewPts = takePts.describe(g.w);
-    const viewGrossPts = grossPts.describe(g.w);
-    const viewCounter = counter.describe(g.w);
-    const viewCreative = creative.describe(g.w);
+    const viewFee = takeFee.describe(g.state);
+    const viewPts = takePts.describe(g.state);
+    const viewGrossPts = grossPts.describe(g.state);
+    const viewCounter = counter.describe(g.state);
+    const viewCreative = creative.describe(g.state);
 
     expect(viewFee.label).toBe('Take the money');
     expect(viewPts.label).toContain('net profit points');

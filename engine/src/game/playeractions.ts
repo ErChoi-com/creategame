@@ -16,6 +16,7 @@ import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../rolodex/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
+import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
 import { filmTitle, personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
 import { WorldAction, costWords } from './actions.ts';
@@ -393,34 +394,51 @@ export class PitchFilm extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const p = d.people;
     const i = player(d).id;
+    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
+    const eligible: { studio: number; frict: DirectorFriction }[] = [];
+    const seed = d.field('seed');
+    for (let s = 0; s < d.studios.size; s++) {
+      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
+        const trust = player(d).goodwill[s] ?? 0;
+        const kindIdx = d.studios.get('kind', s);
+        const tend = studioTendencies(seed, s, kindIdx);
+        const frict = evaluateDirectorFriction(
+          trust,
+          tend.riskAppetite,
+          this.budget(),
+          p.get('prestige', i),
+          p.get('craft', i),
+        );
+        if (frict.allowPitch) eligible.push({ studio: s, frict });
+      }
+    }
+    if (eligible.length === 0) {
+      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
+      return;
+    }
     const chance = this.chance(p, d.edges, i);
     book(d, 1);
     if (!r.chance(chance)) {
       d.emit('pitched', [i], { scale: this.scale, success: false, film: -1 });
       return;
     }
-    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
-    const studios: number[] = [];
-    for (let s = 0; s < d.studios.size; s++) {
-      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
-        const trust = player(d).goodwill[s] ?? 0;
-        if (trust > -15) studios.push(s);
-      }
-    }
-    if (studios.length === 0) {
-      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
-      return;
-    }
-    const studio = r.pick(studios);
+    const chosen = r.pick(eligible);
+    const studio = chosen.studio;
+    const frict = chosen.frict;
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const kind: FilmKind = PITCH_SCALES[this.scale].kind;
     const actualBudget = this.budget() * r.uniform(0.7, 1.4);
     const film = newFilm(d, r, studio, kind, genre, actualBudget);
     d.films.set('director', film, i);
-    const dirFee = Math.round(actualBudget * r.uniform(0.04, 0.06) * 1000) / 1000;
-    const dirPoints = Math.round(r.uniform(4.0, 8.0) * 10) / 10;
+    const baseFee = actualBudget * r.uniform(0.04, 0.06);
+    const dirFee = Math.round(baseFee * frict.feeMultiplier * 1000) / 1000;
+    const basePoints = r.uniform(4.0, 8.0);
+    const dirPoints = Math.round(Math.min(basePoints, frict.maxPoints) * 10) / 10;
     d.films.set('dirFee', film, dirFee);
     d.films.set('dirPoints', film, dirPoints);
+    if (frict.finalCutAllowed && p.get('prestige', i) > 70) {
+      d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.finalCut);
+    }
     p.set('role', i, p.get('role', i) | ROLE.director);
     p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     const ev = d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
@@ -485,17 +503,33 @@ export class DevelopProject extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const p = d.people;
     const i = player(d).id;
-    book(d, 1);
     const craft = p.get('craft', i);
     const want: readonly string[] = PITCH_SCALES[this.scale].studios;
-    const studios: number[] = [];
+    const eligible: { studio: number; frict: DirectorFriction }[] = [];
+    const seed = d.field('seed');
     for (let s = 0; s < d.studios.size; s++) {
       if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
         const trust = player(d).goodwill[s] ?? 0;
-        if (trust > -15) studios.push(s);
+        const kindIdx = d.studios.get('kind', s);
+        const tend = studioTendencies(seed, s, kindIdx);
+        const frict = evaluateDirectorFriction(
+          trust,
+          tend.riskAppetite,
+          this.budget(),
+          p.get('prestige', i),
+          craft,
+        );
+        if (frict.allowPitch) eligible.push({ studio: s, frict });
       }
     }
-    const studio = studios.length ? r.pick(studios) : 0;
+    if (eligible.length === 0) {
+      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
+      return;
+    }
+    book(d, 1);
+    const chosen = r.pick(eligible);
+    const studio = chosen.studio;
+    const frict = chosen.frict;
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const kind: FilmKind = PITCH_SCALES[this.scale].kind;
     const actualBudget = this.budget() * r.uniform(0.8, 1.2);
@@ -503,9 +537,13 @@ export class DevelopProject extends WorldAction {
     d.films.set('stage', film, STAGE.development);
     d.films.set('director', film, i);
     d.films.set('script', film, clamp(55 + 0.3 * craft + r.gauss(0, 8), 20, 95));
-    d.films.set('momentum', film, clamp(0.70 + 0.15 * (craft / 100) + r.gauss(0, 0.04), 0.45, 0.95));
-    const dirFee = Math.round(actualBudget * r.uniform(0.04, 0.06) * 1000) / 1000;
-    const dirPoints = Math.round(r.uniform(5.0, 9.0) * 10) / 10;
+    const momentumBase = 0.70 + 0.15 * (craft / 100);
+    const momentumDrag = frict.effectiveTrust < 0 ? (-frict.effectiveTrust / 100) : 0;
+    d.films.set('momentum', film, clamp(momentumBase - momentumDrag + r.gauss(0, 0.04), 0.35, 0.95));
+    const baseFee = actualBudget * r.uniform(0.04, 0.06);
+    const dirFee = Math.round(baseFee * frict.feeMultiplier * 1000) / 1000;
+    const basePoints = r.uniform(5.0, 9.0);
+    const dirPoints = Math.round(Math.min(basePoints, frict.maxPoints) * 10) / 10;
     d.films.set('dirFee', film, dirFee);
     d.films.set('dirPoints', film, dirPoints);
     p.set('role', i, p.get('role', i) | ROLE.director);

@@ -103,3 +103,79 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
     noteSeverity: Math.round(noteSeverity * 100) / 100,
   };
 }
+
+/**
+ * Systemic Director Resistance ("Hard Softness", §14.8):
+ * Director Jail is not an absolute boolean wall, but a multi-variable friction gradient
+ * induced by budget scale, prestige currency, star bankability, and studio risk appetite.
+ */
+export interface DirectorFriction {
+  /** Effective trust after budget scaling, prestige shields, star packaging, and risk appetite adjustments. */
+  readonly effectiveTrust: number;
+  /** Whether the director is in descriptive "Director Jail" status (raw trust <= -15). */
+  readonly inDirectorJail: boolean;
+  /** Whether the studio will entertain a pitch under any terms. */
+  readonly allowPitch: boolean;
+  /** Slashed fee multiplier (e.g. 0.4 to 1.0) when in the doghouse. */
+  readonly feeMultiplier: number;
+  /** Backend profit points ceiling when under studio skepticism (e.g. 2.0% to 8.0%). */
+  readonly maxPoints: number;
+  /** Whether the studio grants Final Cut (revoked if effective trust < 5). */
+  readonly finalCutAllowed: boolean;
+  /** Multiplier on studio creative note frequency (1.0 to 1.6). */
+  readonly noteMultiplier: number;
+  /** Difficulty penalty added to greenlight hurdles (0 to 25). */
+  readonly difficultyPenalty: number;
+}
+
+export function evaluateDirectorFriction(
+  rawTrust: number,
+  studioRiskAppetite = 1.0,
+  budget = 10,
+  directorPrestige = 0,
+  directorCraft = 0,
+  starBankability = 0,
+): DirectorFriction {
+  // 1. Budget scaling: flops on micro/indie budgets barely scare studios; flops on tentpoles are terrifying.
+  const budgetScale = budget <= 2.0 ? 0.35 : budget <= 15.0 ? 0.70 : budget <= 45.0 ? 1.0 : 1.35;
+  const scaledTrust = rawTrust < 0 ? rawTrust * budgetScale : rawTrust;
+
+  // 2. The Prestige Shield: Auteur acclaim softens commercial flops.
+  const prestigeShield = clamp((directorPrestige - 45) * 0.3, 0, 15) + clamp((directorCraft - 50) * 0.15, 0, 8);
+
+  // 3. Star Shielding: A bankable attached star forces reluctant executives to the table.
+  const starShield = clamp(starBankability * 0.25, 0, 20);
+
+  // 4. Studio Risk Appetite: High-risk studios forgive much faster than blockbuster machines.
+  const riskShield = (studioRiskAppetite - 1.0) * 12;
+
+  // Combine into effective trust:
+  const effectiveTrust = Math.round(clamp(scaledTrust + prestigeShield + starShield + riskShield, -50, 50) * 10) / 10;
+
+  // Descriptive story-layer indicator:
+  const inDirectorJail = rawTrust <= -15;
+
+  // Blocked only if effective trust is deeply submerged (<= -25) even after star and prestige shields
+  const allowPitch = effectiveTrust > -25;
+
+  // Impose terms based on coldness:
+  const isCold = effectiveTrust < 0;
+  const penaltyFactor = clamp(-effectiveTrust / 25, 0, 1);
+
+  const feeMultiplier = isCold ? Math.max(0.4, Math.round((1.0 - 0.5 * penaltyFactor) * 100) / 100) : 1.0;
+  const maxPoints = isCold ? Math.max(2.0, Math.round((8.0 - 6.0 * penaltyFactor) * 10) / 10) : 8.0;
+  const finalCutAllowed = effectiveTrust >= 5; // Final cut requires solid trust
+  const noteMultiplier = isCold ? Math.round((1.0 + 0.6 * penaltyFactor) * 100) / 100 : 1.0;
+  const difficultyPenalty = isCold ? Math.round(penaltyFactor * 25) : 0;
+
+  return {
+    effectiveTrust,
+    inDirectorJail,
+    allowPitch,
+    feeMultiplier,
+    maxPoints,
+    finalCutAllowed,
+    noteMultiplier,
+    difficultyPenalty,
+  };
+}

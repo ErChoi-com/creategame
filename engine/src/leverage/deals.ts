@@ -51,7 +51,7 @@ export function evaluateCounterOffer(
   strategy: NegotiationStrategy,
   initialFee: number,
   leverage: number,
-  budget: number,
+  _budget: number,
   isDirector: boolean,
   rng: Rng,
 ): NegotiationResult {

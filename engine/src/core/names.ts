@@ -26,8 +26,3 @@ export function filmTitle(seed: number, id: number, installment: number): string
   const base = `${TITLE_A[h % TITLE_A.length]} ${TITLE_B[(h >>> 8) % TITLE_B.length]}`;
   return installment >= 2 ? `${base} ${['', '', 'II', 'III', 'IV', 'V', 'VI', 'VII'][Math.min(installment, 7)] ?? installment}` : base;
 }
-
-/** A franchise keeps its first film's title. */
-export function franchiseTitle(seed: number, firstFilm: number): string {
-  return filmTitle(seed, firstFilm, 1);
-}

@@ -20,13 +20,13 @@ import { affinity, hasClash, slotsOf } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { sequelChance } from '../genre/franchise.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
-import { studioTendencies } from '../studio/tendencies.ts';
+import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
 import { filmTitle, personName, studioName } from '../core/names.ts';
 import { quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
 import { isPlayer, player, pushItem, setPlayer } from './inbox.ts';
-import { bookingMask, BILLING, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
+import { bookingMask, BILLING, FILM_FLAGS, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
 import type { TableDraft } from '../core/store.ts';
 import { onBooked } from './beats.ts';
 
@@ -192,12 +192,30 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     const dir = f.get('director', film);
     const dirStanding = dir >= 0 ? standingScore(standing(p, dir)) : 40;
     const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
+    const dirPrestige = dir >= 0 ? p.get('prestige', dir) : 30;
     const script = f.get('script', film);
     const genre = f.get('genre', film);
     const heat = d.field('genreHeat')[genre] ?? 50;
     const budget = f.get('budget', film);
-    const diff = projectDifficulty(budget, heat, tend.riskAppetite);
-    const pkg = packageStrength(dirStanding, dirCraft, script, 0, heat, tend.starReliance);
+    const star = f.get('reserved', film);
+    const starBankability = star >= 0 ? p.get('heat', star) : 0;
+
+    let difficultyPenalty = 0;
+    if (dir === pid) {
+      const rawTrust = player(d).goodwill[studio] ?? 0;
+      const frict = evaluateDirectorFriction(
+        rawTrust,
+        tend.riskAppetite,
+        budget,
+        dirPrestige,
+        dirCraft,
+        starBankability,
+      );
+      difficultyPenalty = frict.difficultyPenalty;
+    }
+
+    const diff = projectDifficulty(budget, heat, tend.riskAppetite, difficultyPenalty);
+    const pkg = packageStrength(dirStanding, dirCraft, script, starBankability, heat, tend.starReliance);
     const currentMom = f.get('momentum', film);
     const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
     f.set('momentum', film, newMom);
@@ -223,7 +241,6 @@ export function slate(d: WorldDraft, seed: number): void {
   const q = d.field('q');
   const s = d.studios;
   const heat = d.field('genreHeat');
-  const genreWeights: [string, number][] = heat.map((h, g) => [String(g), Math.pow(h, 1.5)]);
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind) continue;
@@ -428,8 +445,17 @@ export class NameCast extends WorldAction {
   }
   apply(d: WorldDraft): void {
     const pid = player(d).id;
-    const kept = player(d).named.filter((n) => !(n.film === this.film && n.billing === this.billing));
-    setPlayer(d, () => ({ named: [...kept, { film: this.film, billing: this.billing, person: this.person, ...(this.salary !== undefined ? { salary: this.salary } : {}) }] }));
+    const f = d.films;
+    const kind = KINDS[f.get('kind', this.film)] as FilmKind;
+    const [nl, ns, nb] = KIND_SLOTS[kind];
+    const maxSlots = [nl, ns, nb][this.billing] ?? 1;
+    const other = player(d).named.filter((n) => !(n.film === this.film && n.billing === this.billing));
+    const sameBilling = player(d).named.filter((n) => n.film === this.film && n.billing === this.billing && n.person !== this.person);
+    while (sameBilling.length >= maxSlots) {
+      sameBilling.shift();
+    }
+    const newEntry = { film: this.film, billing: this.billing, person: this.person, ...(this.salary !== undefined ? { salary: this.salary } : {}) };
+    setPlayer(d, () => ({ named: [...other, ...sameBilling, newEntry] }));
     d.emit('cast_named', [pid, ...(this.person !== pid ? [this.person] : [])], { film: this.film, billing: this.billing, person: this.person });
   }
 }
@@ -515,7 +541,22 @@ export class NegotiateFinalCut extends WorldAction {
   constructor(readonly film: number) { super(); this.id = `direct:final_cut:${film}`; }
   override blocked(w: World): string | null {
     const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
-    return (w.people.get('booked', w.player.id) & mask) !== 0 ? 'You’re booked for those quarters.' : null;
+    if ((w.people.get('booked', w.player.id) & mask) !== 0) return 'You’re booked for those quarters.';
+    const studio = w.films.get('studio', this.film);
+    const rawTrust = w.player.goodwill[studio] ?? 0;
+    const kindIdx = w.studios.get('kind', studio);
+    const tend = studioTendencies(w.seed, studio, kindIdx);
+    const frict = evaluateDirectorFriction(
+      rawTrust,
+      tend.riskAppetite,
+      w.films.get('budget', this.film),
+      w.people.get('prestige', w.player.id),
+      w.people.get('craft', w.player.id),
+    );
+    if (!frict.finalCutAllowed && w.people.get('prestige', w.player.id) <= 70) {
+      return 'The studio will not concede Final Cut on this project.';
+    }
+    return null;
   }
   describe(w: World): ActionView {
     const budget = w.films.get('budget', this.film);
@@ -538,6 +579,7 @@ export class NegotiateFinalCut extends WorldAction {
     setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'accepted' as const } : e)) }));
     f.set('director', this.film, i);
     f.set('dirFee', this.film, cutFee);
+    f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.finalCut);
     p.set('role', i, p.get('role', i) | ROLE.director);
     p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
     const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted', fee: cutFee, finalCut: true });
@@ -599,10 +641,6 @@ function giveToAlternate(d: WorldDraft, row: number): void {
   }
 }
 
-export function giveRoleAway(d: WorldDraft, row: number): void {
-  giveToAlternate(d, row);
-}
-
 // ---- casting ------------------------------------------------------------------------------
 
 function pickType(r: Rng, kind: FilmKind, billing: number): number {
@@ -642,8 +680,16 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     // A studio asks at most one film a year, one open at a time, and only if your record supports it (§14.7).
     const thisYear = yearOf(q);
     const studio = f.get('studio', film);
-    const inDirectorJail = (player(d).goodwill[studio] ?? 0) <= -15;
-    const youInPool = playerId >= 0 && !inDirectorJail && !player(d).directing.some((x) => x.film === film)
+    const rawTrust = player(d).goodwill[studio] ?? 0;
+    const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+    const frict = evaluateDirectorFriction(
+      rawTrust,
+      tend.riskAppetite,
+      budget,
+      p.get('prestige', playerId),
+      p.get('craft', playerId),
+    );
+    const youInPool = playerId >= 0 && frict.allowPitch && !player(d).directing.some((x) => x.film === film)
       && !player(d).directing.some((x) => x.state === 'asked' || x.year === thisYear)
       && (p.get('dirCredits', playerId) >= 1 || standingScore(standing(p, playerId)) >= DIRECTING_STANDING)
       && stream(seed, Purpose.directOffer, film, q * 16 + 15).float() < STUDIO_DIRECT_ODDS;
@@ -657,7 +703,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     // The studio also weighs you, on the same reading as any director (§14.7). Only when the studio's own roll looked at you.
     // Your score has its own stream, so the NPC draws above do not depend on whether the studio looked at you.
     if (youInPool && !busy(p, playerId, mask)) {
-      const sc = directorScore(p, f, playerId, film, budget, kind, stream(seed, Purpose.directOffer, film, q * 16 + 14));
+      let sc = directorScore(p, f, playerId, film, budget, kind, stream(seed, Purpose.directOffer, film, q * 16 + 14));
+      if (frict.effectiveTrust < 0) {
+        sc += frict.effectiveTrust * 0.8;
+      }
       if (sc > bestScore) { bestScore = sc; best = playerId; }
     }
     if (best < 0) { f.set('stage', film, STAGE.dead); return offered; }
@@ -703,6 +752,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   f.set('cast0', film, c.size);
   const playerDirects = f.get('director', film) === playerId;
   let openParts = 0;
+  const usedNamed = new Set<number>();
   for (const billing of slots) {
     const type = pickType(r, kind, billing);
     const typeName = TYPES[type] ?? 'everyman';
@@ -770,7 +820,16 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     f.set('castN', film, f.get('castN', film) + 1);
     let chosen = -1;
     // A part you named is asked first (§14.3). A yes fills the slot; a no falls through to the usual casting.
-    const named = player(d).named.find((n) => n.film === film && n.billing === billing);
+    let namedIdx = -1;
+    for (let ni = 0; ni < player(d).named.length; ni++) {
+      const n = player(d).named[ni]!;
+      if (n.film === film && n.billing === billing && !usedNamed.has(ni)) {
+        namedIdx = ni;
+        usedNamed.add(ni);
+        break;
+      }
+    }
+    const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
     if (!named && playerDirects) openParts += 1; // a part you left open: the casting director fills it
     if (named && living(p, named.person)) {
       const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, named.person)) / 100, r.gauss());

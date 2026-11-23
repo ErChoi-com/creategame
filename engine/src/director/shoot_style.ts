@@ -88,6 +88,7 @@ export function calculateOverage(ambition: number, chaos: number, efficiency: nu
  * Is the director entitled to final cut (§14.4)?
  * Earned by: standing >= 70, or two consecutive profitable films, or self-financing.
  */
+// orphan-ok: Qualification check (§14.4) for director final cut entitlement
 export function hasEarnedFinalCut(directorStanding: number, consecutiveHits: number, selfFinanced: boolean): boolean {
   if (selfFinanced) return true;
   if (directorStanding >= 70) return true;
@@ -100,11 +101,12 @@ export function hasEarnedFinalCut(directorStanding: number, consecutiveHits: num
  * If studio has cut and test scores are weak, studio imposes a commercial cut
  * unless the director accepts or disowns with a pseudonym.
  */
+// orphan-ok: Edit resolution algorithm (§14.4) between director vision and studio test cuts
 export function resolveEditCut(
   rawQuality: number,
   directorPrestige: number,
   hasFinalCut: boolean,
-  studioRiskAppetite: number,
+  _studioRiskAppetite: number,
   disowned = false,
 ) {
   if (disowned) {

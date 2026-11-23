@@ -8,10 +8,9 @@ import { EventLog, type WorldEvent } from '../core/events.ts';
 import { SPENDING_MIN } from '../life/money.ts';
 import { Table } from '../core/store.ts';
 import type { WorldAction } from './actions.ts';
-import { ChoosePrep, HoldOut, PlayMoment, SignAsIs, TakeFee, TakePoints } from './beats.ts';
-import { PassRole, TakeRole } from './market.ts';
+import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, CounterFee, DemandGrossPoints, HoldOut, PlayMoment, SelectShootStyle, SignAsIs, TakeFee, TakePoints, TradeFeeForCreativeApproval } from './beats.ts';
+import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, PassRole, TakeRole } from './market.ts';
 import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
-import { AcceptDirecting, DeclineDirecting } from './market.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { standingScore } from '../actor/standing.ts';
@@ -21,10 +20,16 @@ import type { InboxItem, PlayerState } from './player.ts';
 /** Every action that can sit in an inbox, by its `key` (test/game.test.ts checks these match). */
 export const REVIVE: Record<string, object> = {
   take_role: TakeRole.prototype, pass_role: PassRole.prototype, prep: ChoosePrep.prototype, moment: PlayMoment.prototype,
-  deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, sign: SignAsIs.prototype, holdout: HoldOut.prototype,
+  deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, deal_gross_points: DemandGrossPoints.prototype,
+  deal_counter: CounterFee.prototype, deal_creative: TradeFeeForCreativeApproval.prototype,
+  creative_input: ChooseCreativeInput.prototype, shoot_style: SelectShootStyle.prototype,
+  script_note: ChooseScriptNote.prototype, edit_cut: ChooseEditCut.prototype,
+  sign: SignAsIs.prototype, holdout: HoldOut.prototype,
   campaign: Campaign.prototype, sign_agent: SignAgent.prototype, no_agent: NoAgent.prototype,
   hire_publicist: HirePublicist.prototype, fire_publicist: FirePublicist.prototype,
-  accept_directing: AcceptDirecting.prototype, decline_directing: DeclineDirecting.prototype,
+  accept_directing: AcceptDirecting.prototype, counter_directing: CounterDirectingDeal.prototype,
+  negotiate_final_cut: NegotiateFinalCut.prototype, decline_directing: DeclineDirecting.prototype,
+  name_cast: NameCast.prototype,
 };
 
 export const SAVE_FORMAT = 'callback-save';

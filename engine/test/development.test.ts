@@ -6,7 +6,6 @@ import {
   MOMENTUM_DECAY,
   momentumWords,
   packageStrength,
-  projectDifficulty,
 } from '../src/director/development.ts';
 
 describe('development and greenlight (§14.2)', () => {

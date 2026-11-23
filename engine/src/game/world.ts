@@ -6,7 +6,6 @@
 import { Table, type Schema, type TableDraft } from '../core/store.ts';
 import type { EventLog } from '../core/events.ts';
 import type { Standing } from '../actor/standing.ts';
-import type { Weights } from '../actor/ambition.ts';
 import type { PlayerState } from './player.ts';
 import { EDGE_SCHEMA, SLOTS } from '../rolodex/edges.ts';
 
@@ -64,6 +63,7 @@ export const FILM_FLAGS = {
   disowned: 4,
   finalCut: 8,
   grossPoints: 16,
+  commercialCut: 32,
 } as const;
 
 export const CAST_FLAGS = {
@@ -107,21 +107,6 @@ export const ageOf = (people: { get(c: 'born', i: number): number }, i: number, 
 export function standingOf(p: People, i: number): Standing {
   return { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
 }
-
-export function weightsOf(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): Weights {
-  return [p.get('w0', i), p.get('w1', i), p.get('w2', i), p.get('w3', i), p.get('w4', i), p.get('w5', i)];
-}
-
-export function genreVec(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): number[] {
-  return Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as keyof typeof PEOPLE, i));
-}
-
-export function typeVec(p: { get(c: keyof typeof PEOPLE, i: number): number }, i: number): number[] {
-  return Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as keyof typeof PEOPLE, i));
-}
-
-export const isAlive = (p: People, i: number): boolean => (p.get('flags', i) & FLAG.alive) !== 0;
-export const isWorking = (p: People, i: number): boolean => (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive;
 
 export function emptyTables(): Pick<World, 'people' | 'edges' | 'films' | 'cast' | 'studios' | 'franchises'> {
   return {

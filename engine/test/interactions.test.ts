@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
-import { resolveScriptNote, SCRIPT_NOTE_OPTIONS } from '../src/director/notes.ts';
+import { resolveScriptNote } from '../src/director/notes.ts';
 import { hasClash, clashed } from '../src/rolodex/edges.ts';
 
 describe('entity interactions and script notes (§15, §15.7)', () => {

@@ -118,6 +118,9 @@ export function awards(d: WorldDraft, seed: number): void {
         p.set('wins', e.person, Math.min(255, p.get('wins', e.person) + 1));
         p.set('prestige', e.person, clamp(p.get('prestige', e.person) + 8, 0, 100));
         p.set('heat', e.person, clamp(p.get('heat', e.person) + 5, 0, 100));
+        // Major annual award win elevates presence/gift
+        const awardGift = clamp(1.0 * ((100 - p.get('gift', e.person)) / 100), 0.1, 1.0);
+        p.set('gift', e.person, clamp(p.get('gift', e.person) + awardGift, 0, 100));
       }
       for (const other of nominees) if (other.person !== e.person) clashed(d.edges, e.person, other.person, year);
       d.emit(idx === 0 ? 'won' : 'nominated', [e.person, ...nominees.filter((x) => x.person !== e.person).map((x) => x.person)], { film: e.film, category: cat }, [f.get('ev', e.film)]);

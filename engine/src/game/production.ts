@@ -11,9 +11,9 @@ import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/casting.ts';
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
-import { resolveReception } from '../actor/reception.ts';
+import { calculateMarketingShare, calculateRightsShare, resolveReception } from '../actor/reception.ts';
 import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
-import { directorCommand, directorSkill } from '../director/director.ts';
+import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../director/director.ts';
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
 import { condition } from '../life/mortality.ts';
@@ -72,7 +72,12 @@ export function shoot(d: WorldDraft, seed: number): void {
         { z: r.gauss(), uTranscend: r.float(), uAmount: r.float() },
       );
       c.set('perf', row, clamp(res.performance + c.get('mod', row) + perfBonus, 0, 100));
-      if (res.transcendent) c.set('flags', row, c.get('flags', row) | 4);
+      if (res.transcendent) {
+        c.set('flags', row, c.get('flags', row) | CAST_FLAGS.transcendent);
+        // Pathway 1: Take 14 Transcendent breakthrough for actor
+        const deltaGift = clamp(1.0 * ((100 - p.get('gift', i)) / 100), 0.1, 1.0);
+        p.set('gift', i, clamp(p.get('gift', i) + deltaGift, 0, 100));
+      }
       p.set('yIncome', i, p.get('yIncome', i) + c.get('fee', row));
       // Craft grows from the work itself (part-00 §0.5: no lessons button).
       p.set('craft', i, clamp(p.get('craft', i) + 0.6 + 0.4 * (BW[c.get('billing', row)] as number), 0, 100));
@@ -130,17 +135,24 @@ export function release(d: WorldDraft, seed: number): void {
     const leadStanding = lead >= 0 ? { heat: p.get('heat', lead), prestige: p.get('prestige', lead), affection: p.get('affection', lead), notoriety: p.get('notoriety', lead) } : { heat: 10, prestige: 10, affection: 10, notoriety: 5 };
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
     const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
+    const rSplit = stream(seed, Purpose.split, film);
+    rSplit.gauss();
+    rSplit.gauss();
+    const rightsNoise = rSplit.gauss(0, 0.025);
+    const mktNoise = rSplit.gauss(0, 0.025);
+    const rightsShare = calculateRightsShare(genre, budget, rightsNoise);
+    const mktShare = calculateMarketingShare(genre, budget, mktNoise);
     const rec = resolveReception({
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
       staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: starPower(leadStanding), demand,
-    }, z);
+    }, z, rightsShare, mktShare);
     f.set('quality', film, rec.quality);
     f.set('critic', film, rec.critic);
     f.set('audience', film, rec.audience);
     f.set('gross', film, rec.gross);
     f.set('roi', film, rec.roi);
     f.set('stage', film, STAGE.released);
-    const profit = 0.62 * rec.gross - budget - rec.marketing;
+    const profit = rec.rightsShare * rec.gross - budget - rec.marketing;
     d.studios.set('cash', f.get('studio', film), d.studios.get('cash', f.get('studio', film)) + profit);
 
     const castOut: number[][] = [];
@@ -204,11 +216,40 @@ export function release(d: WorldDraft, seed: number): void {
         d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1));
         favours.push(i);
       }
+      // Pathway 2: Creative Crucible with Master Director (prestige >= 78 and craft >= 78)
+      if (dir >= 0 && dir !== i && p.get('prestige', dir) >= 78 && p.get('craft', dir) >= 78) {
+        const edgeRow = ensure(d.edges, dir, i, year);
+        const hasNoClash = d.edges.get('clash', edgeRow) === 0;
+        const affinityVal = d.edges.get('aff', edgeRow);
+        if (hasNoClash && affinityVal >= 20 && nt >= 65 && rec.critic >= 65) {
+          const crucibleGift = clamp((0.8 + 0.01 * (p.get('craft', dir) - 70)) * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
+          p.set('gift', i, clamp(p.get('gift', i) + crucibleGift, 0, 100));
+        }
+      }
+      // Pathway 3: High-Risk Immersion (Method & Extreme Transformation)
+      const prepVal = c.get('prep', row);
+      if ((prepVal === 85 || prepVal === 75) && c.get('perf', row) >= 70 && rec.critic >= 65) {
+        const immersionGift = clamp(1.0 * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
+        p.set('gift', i, clamp(p.get('gift', i) + immersionGift, 0, 100));
+      }
       // Index 5 is the guaranteed fee; index 8 is the back-end share (net points), logged apart from pay.
       castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend)]);
     }
     if (dir >= 0) {
       const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
+      const holdsFinalCut = (f.get('honours', film) & FILM_FLAGS.finalCut) !== 0;
+      const commercialCut = (f.get('honours', film) & FILM_FLAGS.commercialCut) !== 0;
+
+      // Director Craft Leveling based on scale, control, and quality
+      const craftGain = calculateDirectorCraftGain(budget, holdsFinalCut, isDisowned, commercialCut, rec.critic, p.get('craft', dir));
+      p.set('craft', dir, clamp(p.get('craft', dir) + craftGain, 0, 100));
+
+      // Director Gift Breakthrough on Masterpiece
+      if (!isDisowned && holdsFinalCut && rec.critic >= 85) {
+        const dirGiftGain = clamp(1.5 * ((100 - p.get('gift', dir)) / 100), 0.2, 1.5);
+        p.set('gift', dir, clamp(p.get('gift', dir) + dirGiftGain, 0, 100));
+      }
+
       const dc = p.get('dirCredits', dir) + 1;
       p.set('dirCredits', dir, Math.min(255, dc));
       if (!isDisowned) {
@@ -247,7 +288,11 @@ export function release(d: WorldDraft, seed: number): void {
         met = rec.roi >= 1.05;
         deltaTrust = met ? 5 : -7;
       }
-      const inJail = !met && ((budget >= 60 && rec.roi < 0.50) || (rec.roi < 0.40 && rec.critic < 45));
+      // Prestige Shield: Acclaimed films dampen trust loss even if commercially disappointing
+      if (deltaTrust < 0 && rec.critic >= 75) {
+        deltaTrust = Math.round(deltaTrust * 0.6);
+      }
+      const inJail = !met && rec.critic < 75 && ((budget >= 60 && rec.roi < 0.50) || (rec.roi < 0.40 && rec.critic < 45));
 
       if (isPlayer(d, dir)) {
         setPlayer(d, (pl) => ({

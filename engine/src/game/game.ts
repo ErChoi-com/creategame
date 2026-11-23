@@ -13,14 +13,14 @@ import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
-import { EDGE_WORDS, edgeWord, ensure, slotsOf } from '../rolodex/edges.ts';
+import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
 import { KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { SelectShootStyle } from './beats.ts';
 import type { ShootStyleKey } from '../director/shoot_style.ts';
-import { studioTendencies } from '../studio/tendencies.ts';
+import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
-import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard } from '../story/history.ts';
+import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
 import { moneyWords, movementWord, quarterName } from '../story/words.ts';
@@ -290,7 +290,15 @@ export class Game {
   }
 
   trades(year = yearOf(this.w.q) - 1): string[] {
-    return trades(this.w.log, this.w.seed, year);
+    return trades(this.w.log, this.w.seed, year, { edges: this.w.edges, people: this.w.people, films: this.w.films });
+  }
+
+  tradeArticles(year = yearOf(this.w.q) - 1, limit = 12): TradeArticle[] {
+    return tradeArticles(this.w.log, this.w.seed, year, { edges: this.w.edges, people: this.w.people, films: this.w.films }, limit);
+  }
+
+  filmReviews(filmId: number): RottenTomatoesSummary | null {
+    return filmReviews(this.w.log, this.w.seed, filmId, { edges: this.w.edges, people: this.w.people, films: this.w.films });
   }
 
   // ---- writes ------------------------------------------------------------------------------
@@ -325,7 +333,7 @@ export class Game {
         const filmId = (item as unknown as { film?: number }).film ?? -1;
         d.emit('passed_role', [this.w.player.id], { film: filmId, reason: why });
         this.w = d.seal();
-        return [{ kind: 'work', text: `Offer passed: ${why}` }];
+        return [{ when: quarterName(this.w.q), kind: 'work', text: `Offer passed: ${why}`, lines: [] }];
       }
       throw new Error(why);
     }
@@ -379,8 +387,19 @@ export class Game {
       const heat = w.genreHeat[genre] ?? 50;
       const studio = f.get('studio', film);
       const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
-      const diff = projectDifficulty(budget, heat, tend.riskAppetite);
-      const pkg = packageStrength(w.player.id >= 0 ? 50 : 40, w.people.get('craft', pid), f.get('script', film), 0, heat, tend.starReliance);
+      const star = f.get('reserved', film);
+      const starBankability = star >= 0 ? w.people.get('heat', star) : 0;
+      const rawTrust = w.player.goodwill[studio] ?? 0;
+      const frict = evaluateDirectorFriction(
+        rawTrust,
+        tend.riskAppetite,
+        budget,
+        w.people.get('prestige', pid),
+        w.people.get('craft', pid),
+        starBankability,
+      );
+      const diff = projectDifficulty(budget, heat, tend.riskAppetite, frict.difficultyPenalty);
+      const pkg = packageStrength(w.player.id >= 0 ? 50 : 40, w.people.get('craft', pid), f.get('script', film), starBankability, heat, tend.starReliance);
       const mom = f.get('momentum', film);
       const pGreen = greenlightProbability(pkg, diff, mom);
       out.push({
@@ -414,7 +433,7 @@ export class Game {
     for (let i = 0; i < s.count; i++) {
       const kindIdx = s.get('kind', i);
       const tend = studioTendencies(w.seed, i, kindIdx);
-      const kind = STUDIO_KINDS[kindIdx]?.label ?? 'studio';
+      const kind = STUDIO_KINDS[kindIdx]?.name ?? 'studio';
       out.push({
         id: i,
         kind,
@@ -485,66 +504,7 @@ export class Game {
     };
   }
 
-  adminSetFilm(filmId: number, mutations: {
-    budget?: number;
-    script?: number;
-    momentum?: number;
-    stage?: number;
-    chaos?: number;
-    shootStyle?: number;
-    dirFee?: number;
-    dirPoints?: number;
-  }): Record<string, number> {
-    const d = new WorldDraft(this.w);
-    const f = d.films;
-    if (filmId < 0 || filmId >= f.count) throw new Error(`Film ${filmId} does not exist`);
-    if (mutations.budget !== undefined) f.set('budget', filmId, mutations.budget);
-    if (mutations.script !== undefined) f.set('script', filmId, clamp(mutations.script, 0, 100));
-    if (mutations.momentum !== undefined) f.set('momentum', filmId, clamp(mutations.momentum, 0, 1));
-    if (mutations.stage !== undefined) f.set('stage', filmId, mutations.stage);
-    if (mutations.chaos !== undefined) f.set('chaos', filmId, clamp(mutations.chaos, 0, 1));
-    if (mutations.shootStyle !== undefined) f.set('shootStyle', filmId, mutations.shootStyle);
-    if (mutations.dirFee !== undefined) f.set('dirFee', filmId, mutations.dirFee);
-    if (mutations.dirPoints !== undefined) f.set('dirPoints', filmId, mutations.dirPoints);
-    this.w = d.seal();
-    return {
-      film: filmId,
-      budget: f.get('budget', filmId),
-      script: f.get('script', filmId),
-      momentum: f.get('momentum', filmId),
-      stage: f.get('stage', filmId),
-    };
-  }
-
-  adminForceGreenlight(filmId: number): { film: number; stage: string; start: number; quarters: number } {
-    const d = new WorldDraft(this.w);
-    const f = d.films;
-    if (filmId < 0 || filmId >= f.count) throw new Error(`Film ${filmId} does not exist`);
-    f.set('stage', filmId, STAGE.casting);
-    f.set('momentum', filmId, 0.95);
-    const q = d.field('q');
-    f.set('start', filmId, q + 1);
-    this.w = d.seal();
-    return {
-      film: filmId,
-      stage: 'casting',
-      start: q + 1,
-      quarters: f.get('quarters', filmId),
-    };
-  }
-
-  adminSetRelationship(targetPersonId: number, affinityVal: number, favoursOwed = 0): { affinity: number; owed: number } {
-    const d = new WorldDraft(this.w);
-    const pid = d.field('player').id;
-    if (pid < 0) throw new Error('No active player in world');
-    const year = yearOf(d.field('q'));
-    const row = ensure(d.edges, pid, targetPersonId, year);
-    d.edges.set('aff', row, clamp(affinityVal, -100, 100));
-    d.edges.set('owed', row, clamp(favoursOwed, 0, 10));
-    this.w = d.seal();
-    return { affinity: affinityVal, owed: favoursOwed };
-  }
-
+  // orphan-ok: test admin helper for studio trust
   adminSetStudioTrust(studioId: number, trustVal: number): { studioId: number; trust: number } {
     const d = new WorldDraft(this.w);
     const clampedTrust = clamp(trustVal, -50, 50);
@@ -553,15 +513,6 @@ export class Game {
     }));
     this.w = d.seal();
     return { studioId, trust: clampedTrust };
-  }
-
-  adminRawSet(table: 'people' | 'films' | 'cast' | 'edges' | 'studios' | 'franchises', col: string, row: number, value: number): { table: string; col: string; row: number; value: number } {
-    const d = new WorldDraft(this.w);
-    const t = (d as any)[table];
-    if (!t) throw new Error(`Unknown table ${table}`);
-    t.set(col, row, value);
-    this.w = d.seal();
-    return { table, col, row, value };
   }
 
   /** Everyone whose name contains `name` (names repeat, so every match is returned). */
@@ -601,6 +552,7 @@ export class Game {
     return this.perform(`develop:polish:${film}`);
   }
 
+  // orphan-ok: facade helper for star packaging
   attachStar(film: number, person: number): NewsView[] {
     return this.perform(`develop:attach:${film}:${person}`);
   }

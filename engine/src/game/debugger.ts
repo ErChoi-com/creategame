@@ -5,37 +5,26 @@
  * breakpoint/watchpoint execution traps, and time-travel snapshot branching for Callback.
  */
 import { clamp } from '../core/util.ts';
-import { stream, Purpose } from '../core/rng.ts';
-import { KINDS, type FilmKind, type Ambition } from '../actor/ambition.ts';
-import { GENRES, TYPES, type Genre, type RoleType } from '../actor/persona.ts';
+import { AMBITIONS, KINDS } from '../actor/ambition.ts';
+import { GENRES, TYPES } from '../actor/persona.ts';
 import { filmTitle, personName, studioName } from '../core/names.ts';
 import { pitchChance, chanceWords, directorSkill, directorCommand } from '../director/director.ts';
 import { projectDifficulty, packageStrength, greenlightProbability, momentumWords } from '../director/development.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
-import { STUDIO_KINDS, type StudioKind } from '../studio/studios.ts';
-import { calculateNegotiationLeverage, evaluateCounterOffer, calculateBackendBonus } from '../leverage/deals.ts';
+import { STUDIO_KINDS } from '../studio/studios.ts';
+import { calculateNegotiationLeverage } from '../leverage/deals.ts';
 import { productionValue, GENRE_CRITIC_BIAS } from '../actor/reception.ts';
 import { slotsOf } from '../rolodex/edges.ts';
 import { quarterName } from '../story/words.ts';
-import { fromSave, toSave, type SaveFile } from './save.ts';
-import { step } from './loop.ts';
+import { fromSave, type SaveFile } from './save.ts';
 import { WorldDraft } from './draft.ts';
-import { setPlayer } from './inbox.ts';
 import {
-  type World,
-  PEOPLE,
-  FILMS,
-  CAST,
-  STUDIOS,
-  EDGES,
-  FRANCHISES,
   STAGE,
   BILLING,
   ROLE,
   FLAG,
   FILM_FLAGS,
   yearOf,
-  quarterOf,
   standingOf,
 } from './world.ts';
 import type { Game, NewsView } from './game.ts';
@@ -73,7 +62,7 @@ export class EngineDebugger {
   // 1. STATE INSPECTION & INTROSPECTION
   // -----------------------------------------------------------------------------------------------
 
-  inspect(target: 'player' | 'person' | 'film' | 'studio' | 'world' | 'rolodex', id?: number): Record<string, unknown> {
+  inspect(target: 'player' | 'person' | 'film' | 'studio' | 'world' | 'network' | 'contacts' | 'rolodex', id?: number): Record<string, unknown> {
     const w = this.g.state;
     switch (target) {
       case 'player': {
@@ -96,6 +85,8 @@ export class EngineDebugger {
       case 'world': {
         return this.inspectWorld();
       }
+      case 'network':
+      case 'contacts':
       case 'rolodex': {
         const targetId = id ?? w.player.id;
         return this.inspectRolodex(targetId);
@@ -142,20 +133,44 @@ export class EngineDebugger {
         cashMillions: Math.round(p.get('cash', pid) * 1000) / 1000,
         spendingFloorThousands: Math.round(p.get('floor', pid) * 1000),
         debt: p.get('cash', pid) < 0,
+        runwayMonths: p.get('floor', pid) > 0 ? Math.max(0, Math.round((p.get('cash', pid) / p.get('floor', pid)) * 12)) : 999,
       },
       standing: {
         heat: Math.round(st.heat),
         prestige: Math.round(st.prestige),
         affection: Math.round(st.affection),
         notoriety: Math.round(st.notoriety),
+        recognition: Math.round(p.get('recognition', pid)),
         score: Math.round((st.heat + st.prestige + st.affection - st.notoriety * 0.2) * 10) / 10,
+        // Mainstream clarity aliases
+        commercialBuzz: Math.round(st.heat),
+        criticalAcclaim: Math.round(st.prestige),
+        audienceAppeal: Math.round(st.affection),
+        scandal: Math.round(st.notoriety),
+        fame: Math.round(p.get('recognition', pid)),
+        starPower: Math.round((st.heat + st.prestige + st.affection - st.notoriety * 0.2) * 10) / 10,
       },
       craft: {
         craft: p.get('craft', pid),
         gift: p.get('gift', pid),
         drive: p.get('drive', pid),
+        // Mainstream clarity aliases
+        actingSkill: p.get('craft', pid),
+        naturalTalent: p.get('gift', pid),
         directorSkill: directorSkill(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
         directorCommand: directorCommand(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
+      },
+      ambitions: Object.fromEntries(AMBITIONS.map((a, i) => [a, Math.round(p.get(`w${i}` as any, pid) * 1000) / 1000])),
+      genreAffinities: Object.fromEntries(GENRES.map((g, i) => [g, Math.round(p.get(`g${i}` as any, pid) * 10) / 10])),
+      personaTypeAffinities: Object.fromEntries(TYPES.map((t, i) => [t, Math.round(p.get(`t${i}` as any, pid) * 10) / 10])),
+      filmKindAffinities: Object.fromEntries(KINDS.map((k, i) => [k, Math.round(p.get(`k${i}` as any, pid) * 10) / 10])),
+      career: {
+        credits: p.get('credits', pid),
+        leadYears: p.get('leadYears', pid),
+        workYears: p.get('workYears', pid),
+        nominations: p.get('noms', pid),
+        wins: p.get('wins', pid),
+        honours: p.get('honours', pid),
       },
       directing: {
         credits: p.get('dirCredits', pid),
@@ -255,7 +270,7 @@ export class EngineDebugger {
   private inspectStudio(studioId: number): Record<string, unknown> {
     const w = this.g.state;
     const s = w.studios;
-    if (studioId < 0 || studioId >= s.size) throw new Error(`Studio ${studioId} does not exist`);
+    if (studioId < 0 || studioId >= s.count) throw new Error(`Studio ${studioId} does not exist`);
 
     const kindIdx = s.get('kind', studioId);
     const kind = STUDIO_KINDS[kindIdx];
@@ -548,7 +563,6 @@ export class EngineDebugger {
   advanceUntil(condition: BreakpointCondition, maxQuarters = 24): BreakpointResult {
     let advanced = 0;
     const collectedNews: NewsView[] = [];
-    const initialLogSize = this.g.state.log.size;
 
     while (advanced < maxQuarters && !this.g.isOver()) {
       // 1. Inspect inbox triggers
@@ -633,7 +647,7 @@ export class EngineDebugger {
         if (jailed) {
           return {
             hitBreakpoint: true,
-            reason: `Director Jail triggered at studio ${jailed.studioName} (trust: ${jailed.trust})`,
+            reason: `Director Jail triggered at studio ${jailed.name} (trust: ${jailed.trust})`,
             quartersAdvanced: advanced,
             news: collectedNews,
             status: this.g.status(),

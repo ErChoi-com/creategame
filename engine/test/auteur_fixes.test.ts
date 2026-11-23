@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
 import { calculateBackendBonus } from '../src/leverage/deals.ts';
-import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
 
 describe('Auteur Systems & Fixes Verification', () => {
   it('correctly calculates director backend bonus with proper parameter mapping', () => {
@@ -38,7 +37,11 @@ describe('Auteur Systems & Fixes Verification', () => {
     expect(devFilm.momentumValue).toBeGreaterThan(0.4);
 
     // Advance to next free quarter to polish
-    g.advance();
+    while (g.inbox().length > 0) g.answer(g.inbox()[0]!.id, g.inbox()[0]!.defaultOption);
+    while (g.calendar().quarters[0]?.what !== null) {
+      g.advance();
+      while (g.inbox().length > 0) g.answer(g.inbox()[0]!.id, g.inbox()[0]!.defaultOption);
+    }
     const polishNews = g.polishScript(devFilm.film);
     expect(polishNews.length).toBeGreaterThan(0);
   });

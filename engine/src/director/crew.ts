@@ -65,6 +65,7 @@ export function calculateVisualSynergy(dpSkill = 50, dpAffinity = 0, noise = 0):
  * Editorial aspect lead (§7.7, §7.9):
  * Picture editor shifts post luck mean upward and tightens the spread.
  */
+// orphan-ok: Design formula (§7.7, §7.9) for picture editor luck shift and variance tightening
 export function calculateEditorSynergy(editorSkill = 50, editorAffinity = 0, noise = 0): { meanShift: number; spreadScale: number } {
   const normSkill = (editorSkill - 50) / 50;
   const normAff = clamp(editorAffinity / 40, 0, 1);
@@ -86,6 +87,7 @@ export function calculateSoundSynergy(composerSkill = 50, noise = 0): number {
 /**
  * Combined creative lift helper across visual and sound leads.
  */
+// orphan-ok: Combined aspect lead calculation (§14.3, §15.6) for visual and sound synergy
 export function calculateCreativeUnitLift(
   dpSkill = 50,
   composerSkill = 50,
@@ -100,6 +102,7 @@ export function calculateCreativeUnitLift(
 /**
  * Standard salary quote for department lead based on skill and scale (§14.11).
  */
+// orphan-ok: Standard quote formula (§14.11) for department lead salary calculations
 export function calculateCrewQuote(department: CrewDepartment, skill: number, rng?: Rng): number {
   const baseSalary: Record<CrewDepartment, number> = {
     cinematographer: 0.15,

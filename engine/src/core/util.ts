@@ -20,11 +20,6 @@ export function positivePart(x: number): number {
   return Math.max(0, x);
 }
 
-/** Linear interpolation from a to b by t in [0, 1]. */
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /** Round to `digits` decimals, for plain-data output. */
 export function round(x: number, digits = 0): number {
   const f = 10 ** digits;

@@ -72,9 +72,13 @@ export function appeal(w: Weights | readonly number[], f: RoleFacts): number {
 export function riskAppetite(w: Weights | readonly number[]): number {
   return clamp((w[1] as number) + (w[5] as number) - (w[3] as number) - (w[2] as number), -1, 1);
 }
+
+// orphan-ok: Public analytical helper evaluating craft-first ambition bias
 export function craftLean(w: Weights | readonly number[]): number {
   return w[0] as number;
 }
+
+// orphan-ok: Public analytical helper evaluating commercial-first ambition bias
 export function moneyLean(w: Weights | readonly number[]): number {
   return (w[2] as number) + (w[4] as number);
 }
@@ -84,6 +88,7 @@ export function normalise(w: readonly number[]): Weights {
   return w.map((x) => Math.max(0, x) / s) as unknown as Weights;
 }
 
+// orphan-ok: Public analytical helper identifying top ambition from weights vector
 export function mainAmbition(w: Weights | readonly number[]): Ambition {
   let best = 0;
   for (let i = 1; i < 6; i++) if ((w[i] as number) > (w[best] as number)) best = i;

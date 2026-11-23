@@ -23,6 +23,7 @@ const EMBEZZLEMENT_LOSS = 0.3;
 /** Cutting the floor costs Affection with your own entourage (§11.6). */
 export const CUT_FLOOR_AFFECTION_COST = 8;
 
+// orphan-ok: parity reference vectors (test/parity.test.ts)
 export function netIncome(gross: number, taxRate = TAX_RATE): number {
   const afterTeam = gross * (1 - TEAM_TAKE) - PUBLICIST;
   return Math.max(0, afterTeam * (1 - BUSINESS_MANAGER) * (1 - taxRate));
@@ -38,7 +39,7 @@ function settle(m: Money, income: number, lifestyleIncome: number, u: number): M
   return { cash, peak, floor };
 }
 
-/** One year of money. `u` is the embezzlement draw (uniform). This is the Python reference's formula, kept for parity. */
+// orphan-ok: parity reference vectors (test/parity.test.ts)
 export function moneyYear(m: Money, gross: number, windfall: number, u: number): Money {
   return settle(m, netIncome(gross + windfall), gross + WINDFALL_WEIGHT * windfall, u);
 }
@@ -58,10 +59,6 @@ export function npcMoneyYear(m: Money, grossAfterAgent: number, windfall: number
  */
 export function forcedCut(m: Money): Money {
   return m.cash >= 0 ? m : { ...m, floor: m.floor * 0.5, peak: m.peak * 0.5 };
-}
-
-export function cutFloor(m: Money, newFloor: number): Money {
-  return { ...m, floor: Math.min(m.floor, Math.max(0, newFloor)) };
 }
 
 /**

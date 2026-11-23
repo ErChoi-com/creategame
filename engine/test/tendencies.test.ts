@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { studioTendencies } from '../src/studio/tendencies.ts';
+import { evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
+import { projectDifficulty } from '../src/director/development.ts';
 
 describe('studio tendencies (§15.5)', () => {
   it('the same seed and studio gives identical tendencies', () => {
@@ -42,5 +43,64 @@ describe('studio tendencies (§15.5)', () => {
         expect(gt).toBeLessThanOrEqual(2.0);
       }
     }
+  });
+});
+
+describe('systemic director friction ("hard softness", §14.8)', () => {
+  it('director in jail is completely blocked on tentpole budgets without star or prestige', () => {
+    // rawTrust = -30, conservative blockbuster studio (riskAppetite = 0.8), budget = $120M
+    const f = evaluateDirectorFriction(-30, 0.8, 120, 20, 40, 0);
+    expect(f.inDirectorJail).toBe(true);
+    expect(f.allowPitch).toBe(false);
+    expect(f.effectiveTrust).toBeLessThan(-25);
+    expect(f.difficultyPenalty).toBe(25);
+  });
+
+  it('director in jail can still pitch indie/micro features under soft resistance', () => {
+    // rawTrust = -30, indie studio (riskAppetite = 1.2), budget = $1.5M
+    const f = evaluateDirectorFriction(-30, 1.2, 1.5, 20, 40, 0);
+    expect(f.inDirectorJail).toBe(true);
+    // Softness allows pitching micro/indie budgets
+    expect(f.allowPitch).toBe(true);
+    expect(f.effectiveTrust).toBeGreaterThan(-25);
+    // Coldness imposes harsh terms
+    expect(f.feeMultiplier).toBeLessThan(1.0);
+    expect(f.feeMultiplier).toBeGreaterThanOrEqual(0.4);
+    expect(f.maxPoints).toBeLessThan(8.0);
+    expect(f.finalCutAllowed).toBe(false);
+    expect(f.noteMultiplier).toBeGreaterThan(1.0);
+  });
+
+  it('star packaging shield forces reluctant studios to the table', () => {
+    // rawTrust = -30 on $120M tentpole, but with bankable superstar attached (bankability = 85)
+    const fNoStar = evaluateDirectorFriction(-30, 0.8, 120, 20, 40, 0);
+    const fWithStar = evaluateDirectorFriction(-30, 0.8, 120, 20, 40, 85);
+    expect(fNoStar.allowPitch).toBe(false);
+    expect(fWithStar.allowPitch).toBe(true);
+    expect(fWithStar.effectiveTrust).toBeGreaterThan(fNoStar.effectiveTrust);
+  });
+
+  it('prestige auteur shield softens studio resistance', () => {
+    // rawTrust = -30, but high prestige (90) and craft (85) on a mid-budget ($20M)
+    const f = evaluateDirectorFriction(-30, 1.0, 20, 90, 85, 0);
+    expect(f.allowPitch).toBe(true);
+    expect(f.effectiveTrust).toBeGreaterThan(-20);
+  });
+
+  it('directors with high trust receive full terms and final cut', () => {
+    const f = evaluateDirectorFriction(25, 1.0, 25, 60, 65, 0);
+    expect(f.inDirectorJail).toBe(false);
+    expect(f.allowPitch).toBe(true);
+    expect(f.feeMultiplier).toBe(1.0);
+    expect(f.maxPoints).toBe(8.0);
+    expect(f.finalCutAllowed).toBe(true);
+    expect(f.difficultyPenalty).toBe(0);
+    expect(f.noteMultiplier).toBe(1.0);
+  });
+
+  it('difficulty penalty scales project difficulty in development', () => {
+    const diffNormal = projectDifficulty(30, 50, 1.0, 0);
+    const diffPenalized = projectDifficulty(30, 50, 1.0, 25);
+    expect(diffPenalized).toBeCloseTo(diffNormal + 0.25, 2);
   });
 });

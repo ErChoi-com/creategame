@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng.ts';
+import { calculateDirectorCraftGain } from '../src/director/director.ts';
 import {
   calculateCreativeUnitLift,
   calculateCrewQuote,
@@ -100,5 +101,29 @@ describe('edit, test screenings, and final cut (§14.4)', () => {
     const outcome = resolveEdit(10, 10, 10, false, true, true, rng);
     expect(outcome.wasContested).toBe(true);
     expect(typeof outcome.wasReshot).toBe('boolean');
+  });
+
+  it('calculateDirectorCraftGain scales with budget, creative control, quality and diminishing returns', () => {
+    // 1. Budget scaling: tentpole ($120M) vs indie ($2M)
+    const indieGain = calculateDirectorCraftGain(2.0, false, false, false, 65, 40);
+    const tentpoleGain = calculateDirectorCraftGain(120.0, false, false, false, 65, 40);
+    expect(tentpoleGain).toBeGreaterThan(indieGain);
+
+    // 2. Creative control: Final Cut (1.3x) vs Studio Commercial Cut (0.7x) vs Disowned (0.2x)
+    const finalCutGain = calculateDirectorCraftGain(20.0, true, false, false, 70, 40);
+    const commCutGain = calculateDirectorCraftGain(20.0, false, false, true, 70, 40);
+    const disownedGain = calculateDirectorCraftGain(20.0, false, true, false, 70, 40);
+    expect(finalCutGain).toBeGreaterThan(commCutGain);
+    expect(commCutGain).toBeGreaterThan(disownedGain);
+
+    // 3. Quality scaling: masterpiece (88) vs flop (35)
+    const hitGain = calculateDirectorCraftGain(20.0, true, false, false, 88, 40);
+    const flopGain = calculateDirectorCraftGain(20.0, true, false, false, 35, 40);
+    expect(hitGain).toBeGreaterThan(flopGain);
+
+    // 4. Diminishing returns: novice (craft 20) vs veteran master (craft 85)
+    const noviceGain = calculateDirectorCraftGain(20.0, true, false, false, 75, 20);
+    const masterGain = calculateDirectorCraftGain(20.0, true, false, false, 75, 85);
+    expect(noviceGain).toBeGreaterThan(masterGain * 3);
   });
 });
