@@ -35,3 +35,10 @@
 - [x] **Phase 8 (Deep Wage Negotiation & Creative Input):** Actor & director wage counter-offers (`push_fee`), backend points trade-offs (`trade_points`), creative control / script approval clauses (`creative_clause`, `SCRIPT_APPROVAL_FLAG`), on-set ad-lib takes (`adlib_take`), character arc reshaping, and subtext elevation (`leverage/deals.ts`, `beats.ts`, `market.ts`).
 - [x] **Phase 9 (Festival Circuits & Studio Expectations / Director Jail):** International festival circuit premieres (Sundance, Cannes, Venice) with festival buzz and distribution acquisition odds; studio expectations (awards, blockbuster, profitable) with trust scaling and Director Jail mechanics (§7.12, §10.3, §13.8, §14.8).
 - [x] **Quarterly Naming Standard:** Replaced seasonal terms ("Winter", "Spring", "Summer", "Autumn") with clean, unambiguous quarterly terms ("Q1", "Q2", "Q3", "Q4") across `words.ts`, `game.ts`, calendar, and status views.
+- [x] **Admin Mode & God-Mode Engine Cheats:** Expose direct engine state manipulation tools on MCP server:
+  - `admin_cheat_player`: Directly set cash ($M), standing meters, craft, gift, drive, and spending floor.
+  - `admin_cheat_film`: Directly mutate any film (budget, script quality, momentum, stage, chaos, shootStyle, dirFee, dirPoints).
+  - `admin_force_greenlight`: Bypass development momentum to force greenlight any project immediately.
+  - `admin_cheat_relationship`: Set affinity (-100 to 100) and owed favours with any NPC in the world.
+  - `admin_cheat_studio`: Set studio goodwill/trust (-50 to 50), lifting director out of Director Jail instantly.
+  - `admin_raw_set`: Low-level state modifier to write to any cell of any world table directly.
