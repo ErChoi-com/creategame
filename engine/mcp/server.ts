@@ -12,6 +12,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Game, type SaveFile } from '../src/game/index.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../src/director/shoot_style.ts';
+import { CREW_LABELS } from '../src/director/crew.ts';
 
 const PROTOCOL = '2024-11-05';
 const INSTRUCTIONS = `Callback is a Hollywood life sim: you play one actor (and maybe director) from their twenties to 90.
@@ -145,6 +146,12 @@ const TOOLS: Tool[] = [
     description: 'List all studios in the world, their kinds, and their tendencies (risk appetite, star reliance, note frequency, note severity) (§15.5).',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
     run: (a) => ({ studios: game(a.game_id).studioTendencies() }),
+  },
+  {
+    name: 'crew_departments',
+    description: 'List the 5 key unit crew positions (Cinematographer, Picture Editor, Composer, Production Designer, 1st AD) and their production responsibilities (§14.3, §15.6).',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => Object.entries(CREW_LABELS).map(([dept, info]) => ({ department: dept, ...info })),
   },
   {
     name: 'set_spending',

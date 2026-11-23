@@ -31,4 +31,24 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       expect(style.detail.length).toBeGreaterThan(0);
     }
   });
+
+  it('crew departments MCP tool is registered and lists 5 unit roles', async () => {
+    const { handle } = await import('../mcp/server.ts');
+    const res: any = handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'crew_departments', arguments: {} },
+    });
+    expect(res.isError).toBeFalsy();
+    const data = JSON.parse(res.content[0].text);
+    expect(data.length).toBe(5);
+    expect(data.map((d: any) => d.department)).toEqual([
+      'cinematographer',
+      'editor',
+      'composer',
+      'production_designer',
+      'first_ad',
+    ]);
+  });
 });

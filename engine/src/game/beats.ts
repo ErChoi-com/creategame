@@ -21,6 +21,7 @@ import { noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
 import { publicistShield } from '../life/team.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
+import { hasFinalCut, resolveEdit } from '../director/edit.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
@@ -109,6 +110,14 @@ export function beats(d: WorldDraft, seed: number): void {
           pushItem(d, { kind: 'script_note', film: b.film, about: 'script_note', options, defaultIndex: 0, deadline: q }, b.events);
           setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 1 } : x)) }));
         }
+      }
+      if (f.get('stage', b.film) === STAGE.post && b.momentsAsked <= 1) {
+        const holdsFinalCut = hasFinalCut(d.people.get('prestige', pid), 0, false);
+        const options = holdsFinalCut
+          ? [new ChooseEditCut(b.film, 'lock_cut'), new ChooseEditCut(b.film, 'test_screen')]
+          : [new ChooseEditCut(b.film, 'accept_studio'), new ChooseEditCut(b.film, 'contest_cut'), new ChooseEditCut(b.film, 'disown')];
+        pushItem(d, { kind: 'edit_cut', film: b.film, about: 'edit_cut', options, defaultIndex: 0, deadline: q }, b.events);
+        setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 2 } : x)) }));
       }
       continue;
     }
@@ -380,6 +389,61 @@ export class ChooseScriptNote extends WorldAction {
       choice: this.choice,
       goodwillDelta: res.goodwillDelta,
       scriptDelta: res.option.scriptDelta,
+    });
+  }
+}
+
+export type EditCutChoice = 'lock_cut' | 'test_screen' | 'accept_studio' | 'contest_cut' | 'disown';
+
+export class ChooseEditCut extends WorldAction {
+  readonly key = 'edit_cut';
+  readonly id: string;
+  constructor(readonly film: number, readonly choice: EditCutChoice) {
+    super();
+    this.id = `edit:${film}:${choice}`;
+  }
+  describe(): ActionView {
+    switch (this.choice) {
+      case 'lock_cut':
+        return { id: this.id, group: 'edit', label: "Lock Director's Cut", detail: "Final cut is yours. Your vision goes straight to theaters.", cost: 'free' };
+      case 'test_screen':
+        return { id: this.id, group: 'edit', label: "Test Screen the Film", detail: "Preview for a test audience to check emotional resonance.", cost: 'free' };
+      case 'accept_studio':
+        return { id: this.id, group: 'edit', label: "Accept Studio's Commercial Cut", detail: "Yield to the studio's editorial team. Protects goodwill.", cost: 'creative integrity' };
+      case 'contest_cut':
+        return { id: this.id, group: 'edit', label: "Fight for Your Cut", detail: "Demand a test screening. Strains studio relations, but defends your vision.", cost: 'studio goodwill' };
+      case 'disown':
+        return { id: this.id, group: 'edit', label: "Disown the Film (Alan Smithee)", detail: "Take your name off the credits. Shields prestige, forfeiting fee and studio trust.", cost: 'fee and studio trust' };
+    }
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const f = d.films;
+    const p = d.people;
+    const pid = player(d).id;
+    const studio = f.get('studio', this.film);
+    const hasCut = this.choice === 'lock_cut' || this.choice === 'test_screen';
+    const contested = this.choice === 'contest_cut';
+    const disowned = this.choice === 'disown';
+
+    let testScore = 52.0;
+    if (disowned) {
+      f.set('director', this.film, -1);
+      if (studio >= 0) {
+        setPlayer(d, (pl) => ({ goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) - 15, -50, 50) } }));
+      }
+    } else {
+      const outcome = resolveEdit(p.get('craft', pid), p.get('craft', pid), 50, hasCut, contested, true, r);
+      testScore = outcome.testScore;
+      if (contested && studio >= 0) {
+        setPlayer(d, (pl) => ({ goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) - 5, -50, 50) } }));
+      }
+    }
+
+    d.emit('edit_cut', [pid], {
+      film: this.film,
+      choice: this.choice,
+      testScore,
+      disowned,
     });
   }
 }

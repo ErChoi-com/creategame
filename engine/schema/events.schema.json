@@ -76,7 +76,8 @@
     "studio_year",
     "franchise_installment",
     "script_note",
-    "shoot_style"
+    "shoot_style",
+    "edit_cut"
    ]
   },
   "actors": {
@@ -1737,6 +1738,41 @@
     }
    },
    "description": "Logged when a director selects a shoot style for production (§14.3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "edit_cut"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "choice"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "choice": {
+        "type": "string"
+       },
+       "testScore": {
+        "type": "number"
+       },
+       "disowned": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when post-production edit and cut resolution takes place (§14.4)."
   }
  ]
 }
