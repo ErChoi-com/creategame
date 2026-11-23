@@ -42,3 +42,14 @@
   - `admin_cheat_relationship`: Set affinity (-100 to 100) and owed favours with any NPC in the world.
   - `admin_cheat_studio`: Set studio goodwill/trust (-50 to 50), lifting director out of Director Jail instantly.
   - `admin_raw_set`: Low-level state modifier to write to any cell of any world table directly.
+- [x] **Phase 10 (Auteur & Director Systems Realization & Probing Fixes):**
+  - **Director Backend Points Fixed:** Corrected parameter mapping in `calculateBackendBonus(gross, budget, points, 'net_points')` so director profit shares pay out properly on hits.
+  - **Enforced Director Jail with Escape Routes:** Studios where trust <= -15 refuse directing offers and pitch financing. Added escape routes: self-financing micro-budgets ($500K personal cash), calling in producer favours, or acting roles to rebuild trust.
+  - **Self-Financed Micro-Budget Action (`SelfFinanceFilm`):** Player can put up $500K of personal savings for guaranteed greenlight, 25% backend equity, and automatic Final Cut (`pitch:self_finance` and MCP tool `self_finance_film`).
+  - **Active Development Slate Loop (`STAGE.development`):** Added `DevelopProject` (`develop:project`), `PolishScript` (`develop:polish`), and `AttachStar` (`develop:attach`) allowing players to develop scripts, rewrite drafts (+10-15 quality), and attach stars to accelerate greenlight odds.
+  - **Alan Smithee Lore & History Credit:** Disowning a film under Alan Smithee retains true director record with `FILM_FLAGS.disowned`, displays as "Directed (disowned as Alan Smithee)" in filmography, and emits trades press headline.
+  - **Narrative Flavor on Director Inboxes:** Populated evocative titles and narrative body text for `script_note`, `shoot_style`, and `edit_cut`.
+  - **Full Director Milestone Event History:** `script_note`, `shoot_style`, `edit_cut`, `festival_premiere`, `studio_expectation` now render fully into career timelines and trade press.
+  - **Self-Casting Recognition:** Directing self-castings are acknowledged ("You cast yourself in [Film Title]").
+  - **Graceful Schedule Clash Handling:** Stale inbox offer clashes no longer crash the engine with uncaught exceptions; they cleanly decline with descriptive news lines.
+  - **MCP Tools Expansion:** Exposed `self_finance_film`, `develop_project`, `polish_script`, `attach_star` directly on the MCP server.
