@@ -14,7 +14,7 @@ import { studioTendencies } from '../studio/tendencies.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { calculateNegotiationLeverage } from '../leverage/deals.ts';
 import { productionValue, GENRE_CRITIC_BIAS } from '../actor/reception.ts';
-import { slotsOf } from '../rolodex/edges.ts';
+import { slotsOf } from '../contacts/edges.ts';
 import { quarterName } from '../story/words.ts';
 import { fromSave, type SaveFile } from './save.ts';
 import { WorldDraft } from './draft.ts';
@@ -62,7 +62,7 @@ export class EngineDebugger {
   // 1. STATE INSPECTION & INTROSPECTION
   // -----------------------------------------------------------------------------------------------
 
-  inspect(target: 'player' | 'person' | 'film' | 'studio' | 'world' | 'network' | 'contacts' | 'rolodex', id?: number): Record<string, unknown> {
+  inspect(target: 'player' | 'person' | 'film' | 'studio' | 'world' | 'network' | 'contacts', id?: number): Record<string, unknown> {
     const w = this.g.state;
     switch (target) {
       case 'player': {
@@ -86,10 +86,9 @@ export class EngineDebugger {
         return this.inspectWorld();
       }
       case 'network':
-      case 'contacts':
-      case 'rolodex': {
+      case 'contacts': { // Contacts: the people you know and what you share (design docs: Rolodex)
         const targetId = id ?? w.player.id;
-        return this.inspectRolodex(targetId);
+        return this.inspectContacts(targetId);
       }
       default:
         throw new Error(`Unknown inspection target: ${target}`);
@@ -371,7 +370,7 @@ export class EngineDebugger {
     };
   }
 
-  private inspectRolodex(personId: number): Record<string, unknown> {
+  private inspectContacts(personId: number): Record<string, unknown> {
     const w = this.g.state;
     const p = w.people;
     const connections: Array<Record<string, unknown>> = [];

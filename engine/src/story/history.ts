@@ -2,7 +2,7 @@
  * design/open-calendar-redesign.md §12.1 (the story layer) and §11.9 (your career's history): pure
  * readings of the world event log. Nothing here changes the simulation; nothing here is read by it.
  * One pass over the log builds a person's history; every view (the reveal, the filmography, the
- * timeline, the road not taken, people, eras, the Reckoning, the obituary, the trades) is a function
+ * timeline, the road not taken, people, eras, the Recap, the obituary, the trades) is a function
  * of that history. Checks such as "breakout", "typecast", "comeback" and "rival" are readings
  * (§12.3), never engine events.
  */
@@ -500,7 +500,7 @@ export function eras(h: History): { label: string; standing: string; money: stri
   });
 }
 
-// ---- the Reckoning (§3.5) ---------------------------------------------------------------------------
+// ---- the Recap: the year-end summary (design docs: Reckoning, §3.5) ---------------------------------
 
 export interface YearCard {
   readonly year: number;

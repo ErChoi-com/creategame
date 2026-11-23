@@ -5,7 +5,7 @@
  *
  * Generates deterministic industry reporting, breaking scoops, box office autopsies,
  * critical reviews with 3 critic archetypes, festival dispatches, and relationship-driven
- * on-set rumors, feuds, romances, and blind items derived from world events and Rolodex edges.
+ * on-set rumors, feuds, romances, and blind items derived from world events and Contacts edges.
  */
 
 import type { EventLog, WorldEvent } from '../core/events.ts';
@@ -788,7 +788,7 @@ export function tradeArticles(
     }
   }
 
-  // Source B: Rolodex Edges (Co-star feuds, romances, and blind items)
+  // Source B: Contacts edges (Co-star feuds, romances, and blind items)
   if (tables?.edges) {
     const eReader = tables.edges;
     // Walk released films in this year to check co-star pairs

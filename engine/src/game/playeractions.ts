@@ -14,7 +14,7 @@ import { chanceWords, pitchChance } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
 import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
-import { ensure, slotsOf, workedTogether } from '../rolodex/edges.ts';
+import { ensure, slotsOf, workedTogether } from '../contacts/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
 import { filmTitle, personName } from '../core/names.ts';

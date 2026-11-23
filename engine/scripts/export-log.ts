@@ -20,7 +20,7 @@ for (let guard = 0; guard < years * 60 && n < years && !g.isOver(); guard++) {
   }
   const free = g.availableActions().find((a) => a.id === 'small:theatre' && !a.blocked);
   if (free && g.status().credits < 3) g.perform(free.id);
-  if (g.advance().reckoning) n++;
+  if (g.advance().recap) n++;
 }
 const byYear = new Map<number, WorldEvent[]>();
 for (const e of g.events()) {

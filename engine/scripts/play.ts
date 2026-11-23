@@ -1,7 +1,7 @@
 /**
  * A seeded playthrough through the Game facade, printing what a player would see (open-calendar
  * §11.8's playtest aid): the hub each year, every inbox card with its options, the choice made,
- * the news, the reveals and the Reckoning. The choice policy is the scripted UI-like player
+ * the news, the reveals and the Recap. The choice policy is the scripted UI-like player
  * (scripts/player.ts) or always-the-default.
  *   npx vite-node scripts/play.ts [seed=7] [years=10] [ambition=prize] [background=drama_school] [policy=ui|default] [size=medium]
  */
@@ -47,9 +47,9 @@ for (let guard = 0; guard < years * 80 && done < years && !g.isOver(); guard++) 
   }
   const out = g.advance();
   for (const n of out.news) say(`  · ${n.kind === 'quiet' ? '' : `${n.when}: `}${n.text}${n.lines.length ? `\n${n.lines.map(([k, v]) => `      ${k}: ${v}`).join('\n')}` : ''}`);
-  if (out.reckoning) {
-    const r = out.reckoning;
-    say(`\n  ── The Reckoning, ${r.year} (age ${r.age}) ──\n  ${r.films.length ? `Films: ${r.films.join(', ')}.` : 'No films this year.'} ${r.standing}, ${r.movement}. ${r.money}\n  ${r.ambition}\n  ${r.drive}${r.extra ? `\n  ${r.extra}` : ''}\n  (${r.prompts} decisions this year)`);
+  if (out.recap) {
+    const r = out.recap;
+    say(`\n  ── The Recap, ${r.year} (age ${r.age}) ──\n  ${r.films.length ? `Films: ${r.films.join(', ')}.` : 'No films this year.'} ${r.standing}, ${r.movement}. ${r.money}\n  ${r.ambition}\n  ${r.drive}${r.extra ? `\n  ${r.extra}` : ''}\n  (${r.prompts} decisions this year)`);
     const t = g.trades();
     if (t.length) say(`  The trades: ${t.slice(0, 3).join(' / ')}`);
     done++;

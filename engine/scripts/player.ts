@@ -132,9 +132,9 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     const now = g.status();
     peakBand = Math.max(peakBand, now.standingRank);
     peakHeat = Math.max(peakHeat, now.meters.heat);
-    if (out.reckoning) {
-      prompts.push(out.reckoning.prompts);
-      busyYears.push(busyThisYear || out.reckoning.films.length > 0);
+    if (out.recap) {
+      prompts.push(out.recap.prompts);
+      busyYears.push(busyThisYear || out.recap.films.length > 0);
       busyThisYear = false;
     }
   }

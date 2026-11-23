@@ -13,7 +13,7 @@ import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { DEFAULT_PREP, MOMENTS, PREP, type Moment } from '../actor/onset.ts';
 import { standingScore } from '../actor/standing.ts';
 import { HOLDOUT_MIN_INDISPENSABILITY, HOLDOUT_RAISE, holdout } from '../genre/franchise.ts';
-import { affinity, ensure, nudge } from '../rolodex/edges.ts';
+import { affinity, ensure, nudge } from '../contacts/edges.ts';
 import { money } from '../story/money.ts';
 import { WorldAction } from './actions.ts';
 import type { WorldDraft } from './draft.ts';

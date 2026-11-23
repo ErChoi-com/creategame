@@ -7,7 +7,7 @@ import { Table, type Schema, type TableDraft } from '../core/store.ts';
 import type { EventLog } from '../core/events.ts';
 import type { Standing } from '../actor/standing.ts';
 import type { PlayerState } from './player.ts';
-import { EDGE_SCHEMA, SLOTS } from '../rolodex/edges.ts';
+import { EDGE_SCHEMA, SLOTS } from '../contacts/edges.ts';
 
 export { SLOTS };
 

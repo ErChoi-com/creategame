@@ -101,7 +101,7 @@ describe('hiring through the game (§13.1)', () => {
     for (let step = 0; step < 40; step++) {
       const r = g.advance();
       for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
-      if (r.reckoning || r.over) break;
+      if (r.recap || r.over) break;
     }
     expect(g.status().cash).toBeLessThan(0);
     const actions = g.availableActions();

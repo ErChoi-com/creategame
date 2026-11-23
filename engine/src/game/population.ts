@@ -7,7 +7,7 @@
 import { clamp } from '../core/util.ts';
 import { EventLog } from '../core/events.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
-import { addSlots } from '../rolodex/edges.ts';
+import { addSlots } from '../contacts/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { initialHeat } from '../world/genres.ts';
 import { WorldDraft } from './draft.ts';

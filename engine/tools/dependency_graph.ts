@@ -24,7 +24,7 @@ export const RANK: Record<string, number> = {
   core: 0,
   actor: 1,
   director: 1,
-  rolodex: 2,
+  contacts: 2,
   leverage: 2,
   life: 2,
   awards: 2,
@@ -84,7 +84,7 @@ function inferSubsystem(modulePath: string, text: string): string {
   if (modulePath.startsWith('awards/')) return 'awards_campaigns';
   if (modulePath.startsWith('leverage/')) return 'leverage_negotiation';
   if (modulePath.startsWith('life/')) return 'life_finances';
-  if (modulePath.startsWith('rolodex/')) return 'rolodex_network';
+  if (modulePath.startsWith('contacts/')) return 'contacts_network';
   if (modulePath.startsWith('studio/')) return 'studio_slates';
   if (modulePath.startsWith('story/')) return 'story_layer';
   if (modulePath.startsWith('game/market') || modulePath.startsWith('game/production')) return 'market_production';

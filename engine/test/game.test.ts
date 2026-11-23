@@ -3,14 +3,14 @@ import { Game } from '../src/game/index.ts';
 
 function play(seed: number, years: number, pickFirstOffer = true): Game {
   const g = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
-  let reckonings = 0;
-  for (let guard = 0; guard < years * 50 && reckonings < years && !g.isOver(); guard++) {
+  let recaps = 0;
+  for (let guard = 0; guard < years * 50 && recaps < years && !g.isOver(); guard++) {
     for (const item of g.inbox()) {
       const offer = item.options.find((o) => o.group === 'offer' && !o.id.startsWith('pass') && !o.blocked);
       g.answer(item.id, pickFirstOffer && item.kind === 'offers' && offer ? offer.id : item.defaultOption);
     }
     if (g.status().credits === 0 && g.availableActions().some((a) => a.id === 'small:theatre' && !a.blocked)) g.perform('small:theatre');
-    if (g.advance().reckoning) reckonings++;
+    if (g.advance().recap) recaps++;
   }
   return g;
 }

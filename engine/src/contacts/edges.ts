@@ -1,5 +1,5 @@
 /**
- * design/part-04-the-actor.md §4.12 and part-10 §10.0 — the Rolodex as a living graph; stored as
+ * design/part-04-the-actor.md §4.12 and part-10 §10.0 — Contacts: the people you know, as a living graph (the design docs call it the "Rolodex"); stored as
  * world-sim-plan §2.6's sparse edges: 24 slots per person, the weakest evicted. Each side keeps its
  * own view (affinity, favours owed, clashes). Most relationships form on set.
  */

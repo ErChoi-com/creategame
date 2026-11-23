@@ -3,7 +3,7 @@ import { Game } from '../src/game/game.ts';
 import { handle } from '../mcp/server.ts';
 
 describe('Engine Debugger & Introspection Suite', () => {
-  it('debug_inspect inspects player, film, studio, world, and rolodex', () => {
+  it('debug_inspect inspects player, film, studio, world, and contacts', () => {
     const g = Game.create({ seed: 42, size: 'small', warmupYears: 1, background: 'industry_family', ambition: 'voice' });
     const dbg = g.debugger;
 
@@ -26,8 +26,8 @@ describe('Engine Debugger & Introspection Suite', () => {
     expect(sData.tendencies.riskAppetite).toBeGreaterThan(0);
     expect(sData.playerRelationship.trust).toBeDefined();
 
-    // 4. Inspect rolodex
-    const rData: any = dbg.inspect('rolodex');
+    // 4. Inspect contacts
+    const rData: any = dbg.inspect('contacts');
     expect(rData.network.length).toBeGreaterThan(0);
   });
 

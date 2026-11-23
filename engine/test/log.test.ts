@@ -42,7 +42,7 @@ function playYears(g: Game, years: number): void {
     }
     const free = g.availableActions().find((a) => a.group === 'small work' && !a.blocked);
     if (free && g.status().credits < 3) g.perform(free.id);
-    if (g.advance().reckoning) n++;
+    if (g.advance().recap) n++;
   }
 }
 

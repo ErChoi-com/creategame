@@ -10,7 +10,7 @@ import {
   type TradeArticle,
 } from '../src/story/trades.ts';
 import { STAGE } from '../src/game/world.ts';
-import { clashed, nudge, workedTogether } from '../src/rolodex/edges.ts';
+import { clashed, nudge, workedTogether } from '../src/contacts/edges.ts';
 
 function makeFilm(d: WorldDraft, studio: number, kind: number, genre: number, budget: number): number {
   const fid = d.films.add();
@@ -258,7 +258,7 @@ describe('Hollywood Trades, Critics & Rumors Ecosystem (Part-10 §10.0, §12.1)'
   });
 
   describe('Relationship-Driven Rumors, Feuds & Dramas', () => {
-    it('generates on-set feud rumor when co-stars have clash or toxic affinity in Rolodex', () => {
+    it('generates on-set feud rumor when co-stars have clash or toxic affinity in Contacts', () => {
       const w = createWorld(SEED, MEDIUM);
       const d = new WorldDraft(w);
       const fid = makeFilm(d, 0, 1, 0, 25);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
 import { resolveScriptNote } from '../src/director/notes.ts';
-import { hasClash, clashed } from '../src/rolodex/edges.ts';
+import { hasClash, clashed } from '../src/contacts/edges.ts';
 
 describe('entity interactions and script notes (§15, §15.7)', () => {
   it('script notes trade off clarity vs ambiguity vs individual focus', () => {
@@ -20,7 +20,7 @@ describe('entity interactions and script notes (§15, §15.7)', () => {
     expect(yourPart.newScript).toBe(48);
   });
 
-  it('clashed edges register in rolodex and are detected by hasClash', () => {
+  it('clashed edges register in contacts and are detected by hasClash', () => {
     const g = Game.create({ seed: 777, background: 'drama_school', ambition: 'work', size: 'small' });
     const w = (g as any).w;
     const p1 = 0;

@@ -36,9 +36,79 @@ function game(id: unknown): Game {
 }
 
 /** Everything a player needs to see between turns: the hub (ux/02), as plain data. */
-function hub(g: Game) {
-  return { status: g.status(), calendar: g.calendar(), stance: g.stance(), inbox: g.inbox(), actions: g.availableActions() };
+function hub(g: Game, compact = false) {
+  if (!compact) return { status: g.status(), ledger: g.ledger(), calendar: g.calendar(), stance: g.stance(), inbox: g.inbox(), actions: g.availableActions() };
+  return compactHub(g);
 }
+
+/** Drops what is empty (null or an empty list), at any depth. In a compact reply a missing key means "none". */
+function prune(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(prune);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (val === null || val === undefined || (Array.isArray(val) && val.length === 0)) continue;
+      out[k] = prune(val);
+    }
+    return out;
+  }
+  return v;
+}
+
+/** One person with their defaults left out: not owed, alive, no favours, no falling-outs and no shared films are implied. */
+function lean(person: { owesYou: boolean; alive: boolean; favours: number; fallings: number; films: readonly unknown[] }) {
+  const { owesYou, alive, favours, fallings, films, ...rest } = person;
+  return {
+    ...rest,
+    ...(owesYou ? { owesYou } : {}), ...(alive ? {} : { alive }),
+    ...(favours > 0 ? { favours } : {}), ...(fallings > 0 ? { fallings } : {}), ...(films.length > 0 ? { films } : {}),
+  };
+}
+
+/** Merges runs of quarters in the same state: "Q2 2030–Q4 2031: free" instead of six separate lines. */
+function calendarLines(quarters: readonly { label: string; state: string; what: string | null }[]): string[] {
+  const lines: string[] = [];
+  let i = 0;
+  while (i < quarters.length) {
+    const first = quarters[i]!;
+    const word = first.what ?? first.state;
+    let j = i;
+    while (j + 1 < quarters.length && (quarters[j + 1]!.what ?? quarters[j + 1]!.state) === word) j++;
+    lines.push(j > i ? `${first.label}–${quarters[j]!.label}: ${word}` : `${first.label}: ${word}`);
+    i = j + 1;
+  }
+  return lines;
+}
+
+/**
+ * The hub without the padding (the `compact` flag). Nothing you decide with is cut: the full status, the money
+ * ledger, the stance, the whole inbox, and every action you can take now with its description. What changes is the
+ * shape: empty values are left out (a missing key means none), each person shows only what is not a default, the
+ * calendar merges runs of the same state, actions sit under their category, actions you cannot take are grouped by
+ * the reason they are blocked, and the reply is printed without indentation.
+ */
+function compactHub(g: Game) {
+  const all = g.availableActions();
+  const actions: Record<string, { id: string; label: string; detail: string; cost: string }[]> = {};
+  const blocked: Record<string, string[]> = {};
+  for (const a of all) {
+    if (a.blocked) (blocked[a.blocked] ??= []).push(a.id);
+    else (actions[a.group] ??= []).push({ id: a.id, label: a.label, detail: a.detail, cost: a.cost });
+  }
+  const status = g.status();
+  return prune({
+    status: { ...status, people: status.people.map(lean) },
+    ledger: g.ledger(),
+    calendar: calendarLines(g.calendar().quarters),
+    stance: g.stance(),
+    inbox: g.inbox(),
+    actions,
+    blocked,
+  }) as Record<string, unknown>;
+}
+
+/** Tools that return the hub also take `compact` (see compactHub). */
+const HUB_TOOLS = new Set(['new_game', 'look', 'answer', 'perform', 'cast', 'set_shoot_style', 'set_spending', 'advance', 'load_game']);
 
 const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
 const opts = Game.options();
@@ -83,26 +153,26 @@ const TOOLS: Tool[] = [
       const g = Game.create({ seed, background: a.background, custom: a.custom, ambition: a.ambition, name: a.name, size: a.size === 'small' ? 'small' : 'full' });
       const id = `g${nextId++}`;
       games.set(id, g);
-      return { game_id: id, seed, ...hub(g) };
+      return { game_id: id, seed, ...hub(g, a.compact === true) };
     },
   },
   {
     name: 'look',
     description: 'The hub: status, calendar, stance, inbox (things waiting on you) and available actions.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
-    run: (a) => hub(game(a.game_id)),
+    run: (a) => hub(game(a.game_id), a.compact === true),
   },
   {
     name: 'answer',
     description: 'Answer an inbox item with one of its options. Returns what happened and the updated hub.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), item_id: str('Inbox item id.'), option_id: str('Option id from that item.') }, required: ['game_id', 'item_id', 'option_id'] },
-    run: (a) => { const g = game(a.game_id); const news = g.answer(a.item_id, a.option_id); return { news, ...hub(g) }; },
+    run: (a) => { const g = game(a.game_id); const news = g.answer(a.item_id, a.option_id); return { news, ...hub(g, a.compact === true) }; },
   },
   {
     name: 'perform',
     description: 'Do one of the available actions (small work, find an agent, pitch a film, call in a favour...).',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), action_id: str('Action id from look().actions.') }, required: ['game_id', 'action_id'] },
-    run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g) }; },
+    run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g, a.compact === true) }; },
   },
   {
     name: 'find_person',
@@ -120,13 +190,13 @@ const TOOLS: Tool[] = [
     name: 'cast',
     description: 'Name anyone alive for a part in a film you direct while it is casting. billing: 0 lead, 1 supporting, 2 small part. You can name yourself. The named person decides for themselves when casting runs; you always say yes.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
-    run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g) }; },
+    run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a.compact === true) }; },
   },
   {
     name: 'set_shoot_style',
     description: 'Set a shoot style for a film you direct (§14.3).',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, style: str('Shoot style key.', { enum: Object.keys(SHOOT_STYLES) }) }, required: ['game_id', 'film', 'style'] },
-    run: (a) => { const g = game(a.game_id); const news = g.setShootStyle(Number(a.film), a.style as ShootStyleKey); return { news, ...hub(g) }; },
+    run: (a) => { const g = game(a.game_id); const news = g.setShootStyle(Number(a.film), a.style as ShootStyleKey); return { news, ...hub(g, a.compact === true) }; },
   },
   {
     name: 'development_slate',
@@ -138,7 +208,7 @@ const TOOLS: Tool[] = [
     name: 'set_spending',
     description: 'Set how much you spend a year, in thousands of dollars: from $60K up to $1,000K. The amount is fixed until you change it, and a higher spend gives a small bonus to heat, prestige and notoriety. You cannot raise it while you owe money.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), thousands: { type: 'number', description: 'Yearly spending, in thousands of dollars.' } }, required: ['game_id', 'thousands'] },
-    run: (a) => { const g = game(a.game_id); const news = g.setSpending(a.thousands); return { news, ...hub(g) }; },
+    run: (a) => { const g = game(a.game_id); const news = g.setSpending(a.thousands); return { news, ...hub(g, a.compact === true) }; },
   },
   {
     name: 'set_stance',
@@ -148,22 +218,22 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'advance',
-    description: 'Let time pass. Stops as soon as someone asks you something, at a year-end Reckoning, or when the life ends. Unanswered inbox items take their defaults.',
+    description: 'Let time pass. Stops as soon as someone asks you something, at a year-end Recap, or when the life ends. Unanswered inbox items take their defaults.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), steps: { type: 'integer', description: 'How many advances to try (default 1, max 40). Stops early if the inbox fills.' } }, required: ['game_id'] },
     run: (a) => {
       const g = game(a.game_id);
       const steps = Math.max(1, Math.min(40, Number.isInteger(a.steps) ? a.steps : 1));
       const news: unknown[] = [];
-      const reckonings: unknown[] = [];
+      const recaps: unknown[] = [];
       let over = false;
       for (let i = 0; i < steps; i++) {
         const out = g.advance();
         news.push(...out.news);
-        if (out.reckoning) reckonings.push(out.reckoning);
+        if (out.recap) recaps.push(out.recap);
         over = out.over;
         if (over || g.inbox().length > 0) break;
       }
-      return { news, reckonings, over, ...hub(g) };
+      return { news, recaps, over, ...hub(g, a.compact === true) };
     },
   },
   {
@@ -213,7 +283,7 @@ const TOOLS: Tool[] = [
       type: 'object',
       properties: {
         game_id: str('Game id.'),
-        target: str('Inspection target.', { enum: ['player', 'person', 'film', 'studio', 'world', 'network', 'contacts', 'rolodex'] }),
+        target: str('Inspection target.', { enum: ['player', 'person', 'film', 'studio', 'world', 'network', 'contacts'] }),
         id: { type: 'integer', description: 'Entity ID (optional for player and world).' },
       },
       required: ['game_id', 'target'],
@@ -331,7 +401,7 @@ const TOOLS: Tool[] = [
       const g = Game.load(JSON.parse(readFileSync(a.path, 'utf-8')) as SaveFile);
       const id = `g${nextId++}`;
       games.set(id, g);
-      return { game_id: id, ...hub(g) };
+      return { game_id: id, ...hub(g, a.compact === true) };
     },
   },
   {
@@ -348,6 +418,12 @@ const TOOLS: Tool[] = [
   },
 ];
 
+for (const t of TOOLS) {
+  if (HUB_TOOLS.has(t.name)) {
+    (t.inputSchema.properties as Record<string, unknown>).compact = { type: 'boolean', description: 'Return the same information in fewer tokens: empty values left out (a missing key means none), calendar as short lines, actions grouped by category, blocked actions grouped by reason, no indentation. Default false.' };
+  }
+}
+
 const byName = new Map(TOOLS.map((t) => [t.name, t]));
 
 function handle(msg: any): unknown {
@@ -363,7 +439,9 @@ function handle(msg: any): unknown {
       if (!tool) return { isError: true, content: [{ type: 'text', text: `unknown tool ${msg.params?.name}` }] };
       try {
         const result = tool.run(msg.params?.arguments ?? {});
-        return { content: [{ type: 'text', text: JSON.stringify(result, null, 1) }] };
+        // A compact reply is printed without indentation; the indent alone is a large share of a full reply.
+        const indent = (msg.params?.arguments as { compact?: boolean } | undefined)?.compact === true ? undefined : 1;
+        return { content: [{ type: 'text', text: JSON.stringify(result, null, indent) }] };
       } catch (e) {
         return { isError: true, content: [{ type: 'text', text: e instanceof Error ? e.message : String(e) }] };
       }

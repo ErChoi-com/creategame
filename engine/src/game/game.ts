@@ -13,7 +13,7 @@ import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
-import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
+import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { SelectShootStyle } from './beats.ts';
 import type { ShootStyleKey } from '../director/shoot_style.ts';
@@ -35,7 +35,8 @@ import { fromSave, toSave, type SaveFile } from './save.ts';
 import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
 import type { WorldAction } from './actions.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
-import { clampSpending, SPENDING_MIN } from '../life/money.ts';
+import { clampSpending, playerNet, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
+import { teamCosts } from '../life/team.ts';
 
 type Col = keyof typeof PEOPLE;
 
@@ -71,7 +72,7 @@ export interface CalendarView {
   readonly year: number; readonly season: string; readonly quarter?: string; readonly age: number;
   readonly quarters: readonly { readonly label: string; readonly state: 'now' | 'booked' | 'free'; readonly what: string | null }[];
 }
-export interface AdvanceResult { readonly waiting: boolean; readonly news: readonly NewsView[]; readonly reckoning: YearCard | null; readonly over: boolean }
+export interface AdvanceResult { readonly waiting: boolean; readonly news: readonly NewsView[]; readonly recap: YearCard | null; readonly over: boolean }
 export type { YearCard };
 
 export interface CreateOptions {
@@ -193,6 +194,27 @@ export class Game {
     return playerActions(this.w).map((a) => this.view(a));
   }
 
+  /**
+   * Ledger: where this year's money stands, in thousands of dollars. Pay is collected through the year and settled
+   * once at year end (the same sum the year-end update uses): earned, less your team's cut, less tax, less what you
+   * spend, added to the bank. `bankAtYearEnd` is where the bank lands if nothing else changes.
+   */
+  ledger() {
+    const w = this.w;
+    const i = w.player.id;
+    const p = w.people;
+    const earned = p.get('yIncome', i);
+    const afterTeam = earned - teamCosts(w.player.team, earned);
+    const tax = TAX_RATE * Math.max(0, afterTeam);
+    const spend = p.get('floor', i);
+    const cash = p.get('cash', i);
+    const k = (millions: number) => Math.round(millions * 1000);
+    return {
+      earnedThisYear: k(earned), teamCut: k(earned - afterTeam), tax: k(tax), spendPerYear: k(spend),
+      bankNow: k(cash), bankAtYearEnd: k(cash + playerNet(earned, w.player.team) - spend),
+    };
+  }
+
   status() {
     const w = this.w;
     const p = w.people;
@@ -257,7 +279,7 @@ export class Game {
     return roadNotTaken(h, releases);
   }
 
-  /** The Rolodex lens: the top eight people, how you know them, and what you've been through. */
+  /** Contacts: the top eight people you know, how you know them, and what you've been through (design docs: Rolodex). */
   people() {
     const w = this.w;
     const p = w.people;
@@ -598,16 +620,16 @@ export class Game {
 
   /** Run the world until something needs an answer, or the year ends. Quiet quarters fold (§11.7). */
   advance(): AdvanceResult {
-    if (this.isOver()) return { waiting: false, news: this.freshNews(), reckoning: null, over: true };
-    if (this.w.player.inbox.length) return { waiting: true, news: this.freshNews(), reckoning: null, over: false };
-    let reckoning: YearCard | null = null;
+    if (this.isOver()) return { waiting: false, news: this.freshNews(), recap: null, over: true };
+    if (this.w.player.inbox.length) return { waiting: true, news: this.freshNews(), recap: null, over: false };
+    let recap: YearCard | null = null;
     for (let guard = 0; guard < 8; guard++) {
       const out = step(this.w);
       this.w = out.world;
-      if (out.result === 'year') reckoning = yearCard(this.hist(), this.w.player.ambition, yearOf(this.w.q) - 1);
+      if (out.result === 'year') recap = yearCard(this.hist(), this.w.player.ambition, yearOf(this.w.q) - 1);
       if (out.result === 'input' || out.result === 'year' || this.isOver()) break;
     }
-    return { waiting: this.w.player.inbox.length > 0, news: this.freshNews(), reckoning, over: this.isOver() };
+    return { waiting: this.w.player.inbox.length > 0, news: this.freshNews(), recap, over: this.isOver() };
   }
 
   obituary() {

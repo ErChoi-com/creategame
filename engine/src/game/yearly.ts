@@ -14,7 +14,7 @@ import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/a
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
 import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendYear } from '../life/money.ts';
-import { clashed } from '../rolodex/edges.ts';
+import { clashed } from '../contacts/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, pushItem, setPlayer } from './inbox.ts';

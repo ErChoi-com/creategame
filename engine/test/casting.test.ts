@@ -15,7 +15,7 @@ function withProject(): { g: Game; film: number } {
       for (let step = 0; step < 40; step++) {
         const r = g.advance();
         for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
-        if (r.reckoning || r.over) break;
+        if (r.recap || r.over) break;
       }
     }
   }

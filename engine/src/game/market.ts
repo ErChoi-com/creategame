@@ -16,7 +16,7 @@ import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
-import { affinity, hasClash, slotsOf } from '../rolodex/edges.ts';
+import { affinity, hasClash, slotsOf } from '../contacts/edges.ts';
 import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { sequelChance } from '../genre/franchise.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';

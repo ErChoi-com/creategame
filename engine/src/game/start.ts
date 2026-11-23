@@ -10,7 +10,7 @@
 import type { Rng } from '../core/rng.ts';
 import type { Ambition } from '../actor/ambition.ts';
 import { standingScore } from '../actor/standing.ts';
-import { nudge } from '../rolodex/edges.ts';
+import { nudge } from '../contacts/edges.ts';
 import type { WorldDraft } from './draft.ts';
 import { FLAG, ROLE } from './world.ts';
 

@@ -17,7 +17,7 @@ import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../d
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
 import { condition } from '../life/mortality.ts';
-import { ensure, workedTogether } from '../rolodex/edges.ts';
+import { ensure, workedTogether } from '../contacts/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
 import type { WorldDraft } from './draft.ts';

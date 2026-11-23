@@ -5,7 +5,7 @@
  */
 import type { TableDraft } from '../core/store.ts';
 import type { EventValue } from '../core/events.ts';
-import { slotsOf } from '../rolodex/edges.ts';
+import { slotsOf } from '../contacts/edges.ts';
 import type { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, World } from './world.ts';
 
 export class WorldDraft {
