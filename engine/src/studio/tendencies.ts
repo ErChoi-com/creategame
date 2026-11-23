@@ -197,3 +197,53 @@ export function evaluateDirectorFriction(
     difficultyPenalty,
   };
 }
+
+/**
+ * Studio Favorability toward a specific film project (§15.5, §16.3):
+ * Studios scale their P&A marketing spend up or down based on how enthusiastically they view the film:
+ * 1. Genre Taste Alignment: Studios back their favoured genres with extra marketing; disfavoured genres face promotional austerity.
+ * 2. Internal Screening Confidence: Strong preview cuts (qualityEst >= 65) convince the studio they have a winner;
+ *    disastrous cuts (qualityEst < 45) trigger loss-cutting ("dumping" with minimal ad spend).
+ * 3. Filmmaker Relationship: Auteurs in good standing get FYC/prestige awards backing; disowned cuts get buried with bare-minimum contractual marketing.
+ * 4. Star Alignment: Star-reliant studios enthusiastically fund global media buys when superstars are attached; under-packaged films face reduced spend.
+ */
+export interface StudioFavorabilityInputs {
+  readonly genreTaste: number;
+  readonly previewQuality: number;
+  readonly starPower: number;
+  readonly starReliance: number;
+  readonly directorTrust: number;
+  readonly isDisowned: boolean;
+}
+
+export function calculateStudioFavorability(inputs: StudioFavorabilityInputs): number {
+  // 1. Studio taste for the genre (1.0 = neutral, >1.0 = favoured, <1.0 = disfavoured)
+  const tasteDelta = clamp(0.25 * (inputs.genreTaste - 1.0), -0.20, 0.20);
+
+  // 2. Internal preview screening confidence
+  // High quality (>= 65) inspires studio confidence to expand P&A; low quality (< 45) triggers loss-cutting
+  const qualityDelta = clamp(0.35 * (inputs.previewQuality - 52) / 30, -0.25, 0.25);
+
+  // 3. Filmmaker relationship and post-production fallout
+  let relationshipDelta = 0;
+  if (inputs.isDisowned) {
+    // Disowned cut (Alan Smithee): studio cuts ties and spends the contractual minimum
+    relationshipDelta = -0.40;
+  } else {
+    // Goodwill / trust: favoured directors get awards campaign muscle
+    relationshipDelta = clamp(0.15 * (inputs.directorTrust / 30), -0.15, 0.15);
+  }
+
+  // 4. Star packaging alignment with studio appetite
+  let starDelta = 0;
+  if (inputs.starReliance >= 1.1) {
+    // Star-reliant studio: rewards big stars with big ad buys, shrinks spend on unknowns
+    starDelta = clamp(0.12 * (inputs.starPower - 40) / 40, -0.12, 0.12);
+  } else if (inputs.starReliance <= 0.8) {
+    // Indie / auteur studio: modest bonus for star power, no penalty for fresh faces
+    starDelta = clamp(0.06 * (inputs.starPower - 50) / 50, 0, 0.08);
+  }
+
+  const raw = 1.0 + tasteDelta + qualityDelta + relationshipDelta + starDelta;
+  return Math.round(clamp(raw, 0.50, 1.60) * 100) / 100;
+}

@@ -19,7 +19,7 @@ import { franchiseChance, indispensabilityGain, strength } from '../genre/franch
 import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
-import { studioTendencies } from '../studio/tendencies.ts';
+import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { isPlayer, player, setPlayer } from './inbox.ts';
 import { releaseLift } from '../life/team.ts';
@@ -147,7 +147,6 @@ export function release(d: WorldDraft, seed: number): void {
     rSplit.gauss();
     const rightsNoise = rSplit.gauss(0, 0.025);
     const mktNoise = rSplit.gauss(0, 0.025);
-    const mktShare = calculateMarketingShare(budget, marketingPush, mktNoise);
 
     // Derive organic theatrical run dynamics (opening vs legs)
     const postLuck = 52 + 14 * z[0];
@@ -156,10 +155,29 @@ export function release(d: WorldDraft, seed: number): void {
     const zeitgeistEst = audienceEst + 0.5 * (demand - 50) + 12 * z[3];
     const legsEst = clamp(1.7 + 0.048 * (audienceEst - 50) + 0.032 * Math.pow(Math.max(0, zeitgeistEst - 70), 1.5), 1.15, 8);
 
+    // Calculate studio favorability toward this specific project (§15.5, §16.3):
+    // Studios allocate more marketing to films they love and pull back on films they don't believe in.
+    const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
+    const dirTrust = dir >= 0 && isPlayer(d, dir)
+      ? (player(d).goodwill[studio] ?? 0)
+      : (dir >= 0 ? Math.round((p.get('prestige', dir) - 40) * 0.5) : 0);
+    const genreIdx = f.get('genre', film);
+    const genreTaste = tend?.genreTaste[genreIdx] ?? 1.0;
+    const sPower = starPower(leadStanding);
+    const favorability = calculateStudioFavorability({
+      genreTaste,
+      previewQuality: qualityEst,
+      starPower: sPower,
+      starReliance: tend?.starReliance ?? 1.0,
+      directorTrust: dirTrust,
+      isDisowned,
+    });
+
+    const mktShare = calculateMarketingShare(budget, marketingPush, mktNoise, favorability);
     const rightsShare = calculateRightsShare(budget, distributionLeverage, legsEst, rightsNoise);
     const rec = resolveReception({
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
-      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: starPower(leadStanding), demand,
+      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: sPower, demand,
     }, z, rightsShare, mktShare);
     f.set('quality', film, rec.quality);
     f.set('critic', film, rec.critic);

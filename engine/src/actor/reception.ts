@@ -112,6 +112,7 @@ export function calculateMarketingShare(
   budget: number,
   marketingPush?: number,
   noise?: number,
+  favorability?: number,
 ): number;
 export function calculateMarketingShare(
   genre: string,
@@ -122,27 +123,32 @@ export function calculateMarketingShare(
   param1: number | string,
   param2?: number,
   param3 = 0,
+  param4 = 1.0,
 ): number {
   let budget: number;
   let push: number;
   let noise: number;
+  let favorability: number;
 
   if (typeof param1 === 'string') {
     // Backwards compatibility for legacy signature (genre, budget, noise)
     budget = param2 ?? 10;
     push = 1.0;
     noise = param3;
+    favorability = 1.0;
   } else {
-    // Organic signature (budget, marketingPush, noise)
+    // Organic signature (budget, marketingPush, noise, favorability)
     budget = param1;
     push = param2 ?? 1.0;
     noise = param3;
+    favorability = param4 > 0 ? param4 : 1.0;
   }
 
   // Fixed promotional floor vs tentpole ceiling
   const scaleTilt = clamp(-0.06 * Math.log10(Math.max(budget, 0.5) / 15), -0.08, 0.12);
-  const raw = (MARKETING_SHARE * push) + scaleTilt + noise;
-  return Math.round(clamp(raw, 0.25, 0.70) * 1000) / 1000;
+  const effectivePush = push * favorability;
+  const raw = (MARKETING_SHARE * effectivePush) + scaleTilt + noise;
+  return Math.round(clamp(raw, 0.18, 0.82) * 1000) / 1000;
 }
 
 /** z = [postLuck, critic, audience, zeitgeist], each standard normal. */
@@ -158,7 +164,11 @@ export function resolveReception(
   const audience = clamp(0.62 * quality + 0.17 * i.demand + 0.11 * i.starPower + 0.06 * (100 - quality) + 4.5 * z[2], 0, 100);
   const mShare = marketingShare ?? MARKETING_SHARE;
   const marketing = mShare * i.budget;
-  const opening = i.budget * (0.92 + 0.005 * i.starPower + 0.005 * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1);
+  // If marketingShare is explicitly passed, opening reflects promotional awareness:
+  // heavily promoted films gain an opening lift (up to +12%), while dumped films open softer.
+  // When marketingShare is omitted (parity test vectors), mktFactor is exactly 1.0.
+  const mktFactor = marketingShare !== undefined ? clamp(Math.pow(mShare / MARKETING_SHARE, 0.25), 0.82, 1.18) : 1.0;
+  const opening = i.budget * (0.92 + 0.005 * i.starPower + 0.005 * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1) * mktFactor;
   const zeitgeist = audience + 0.5 * (i.demand - 50) + 12 * z[3];
   const legs = clamp(1.7 + 0.048 * (audience - 50) + 0.032 * Math.pow(Math.max(0, zeitgeist - 70), 1.5), 1.15, 8);
   const gross = opening * legs;

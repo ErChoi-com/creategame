@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
+import { calculateStudioFavorability, evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
 import { projectDifficulty } from '../src/director/development.ts';
 import { calculateMarketingShare, calculateRightsShare } from '../src/actor/reception.ts';
 
@@ -73,6 +73,46 @@ describe('studio tendencies (§15.5)', () => {
     const majorTake = calculateRightsShare(50, 0.68, 2.5, 0);
     const indieTake = calculateRightsShare(50, 0.52, 2.5, 0);
     expect(majorTake).toBeGreaterThan(indieTake);
+  });
+
+  it('studio favorability scales marketing spend up or down based on excitement vs dumping', () => {
+    // 1. High favorability: favourite genre (1.4), great test screening (75), high trust (+20), stars attached
+    const enthusiastic = calculateStudioFavorability({
+      genreTaste: 1.4,
+      previewQuality: 75,
+      starPower: 70,
+      starReliance: 1.3,
+      directorTrust: 20,
+      isDisowned: false,
+    });
+    expect(enthusiastic).toBeGreaterThan(1.25);
+
+    // 2. Low favorability / dump: disfavoured genre (0.7), poor preview (38), director in doghouse (-20)
+    const cold = calculateStudioFavorability({
+      genreTaste: 0.7,
+      previewQuality: 38,
+      starPower: 20,
+      starReliance: 1.3,
+      directorTrust: -20,
+      isDisowned: false,
+    });
+    expect(cold).toBeLessThan(0.85);
+
+    // 3. Disowned cut gets dumped with minimum contractual marketing
+    const disowned = calculateStudioFavorability({
+      genreTaste: 1.0,
+      previewQuality: 40,
+      starPower: 30,
+      starReliance: 1.0,
+      directorTrust: -25,
+      isDisowned: true,
+    });
+    expect(disowned).toBeLessThanOrEqual(0.60);
+
+    // 4. Marketing spend scales with studio favorability
+    const enthusiasticMkt = calculateMarketingShare(20, 1.0, 0, enthusiastic);
+    const coldMkt = calculateMarketingShare(20, 1.0, 0, cold);
+    expect(enthusiasticMkt).toBeGreaterThan(coldMkt);
   });
 });
 
