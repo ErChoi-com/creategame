@@ -44,46 +44,105 @@ export const RIGHTS_SHARE = 0.62;
 /**
  * Organic Rights Share (Studio Take, §4.10, §16.3):
  * Baseline: 0.62 (62%).
- * Varies with genre, scale, and distribution deal noise:
- * - High-demand domestic genres (horror, comedy, action) yield higher studio take (0.63 - 0.68).
- * - Foreign-heavy genres (period, scifi, foreign drama) yield lower rental take (0.54 - 0.59).
- * - Budget scale: Major studio tentpoles command higher theatrical splits; indies pay aggregator fees.
+ * Varies organically with studio distribution leverage, theatrical run dynamics (opening vs legs),
+ * budget scale clout, and negotiated exhibitor deal terms:
+ * - Studio Distribution Leverage: Major studios command higher theatrical splits (~0.65-0.68);
+ *   indies pay aggregator/distributor fees (~0.50-0.55).
+ * - Theatrical Run Dynamics: Front-loaded releases (short legs) yield higher initial rental take;
+ *   sleeper hits with long legs leave a larger share of later-run box office with exhibitors.
+ * - Budget Scale: Tentpoles command leverage across cinema chains; indies negotiate under friction.
+ * - Deal Noise: Variability in negotiated circuit contracts.
  */
-export function calculateRightsShare(genre: string, budget: number, noise = 0): number {
-  const genreTilt: Record<string, number> = {
-    horror: 0.04,
-    action: 0.03,
-    comedy: 0.02,
-    thriller: 0.02,
-    scifi: -0.02,
-    period: -0.03,
-    drama: -0.01,
-  };
-  const gTilt = genreTilt[genre] ?? 0;
+export function calculateRightsShare(
+  budget: number,
+  distributionLeverage?: number,
+  legs?: number,
+  noise?: number,
+): number;
+export function calculateRightsShare(
+  genre: string,
+  budget: number,
+  noise?: number,
+): number;
+export function calculateRightsShare(
+  param1: number | string,
+  param2?: number,
+  param3 = 0,
+  param4 = 0,
+): number {
+  let budget: number;
+  let leverage: number;
+  let legs: number;
+  let noise: number;
+
+  if (typeof param1 === 'string') {
+    // Backwards compatibility for legacy signature (genre, budget, noise)
+    budget = param2 ?? 10;
+    leverage = RIGHTS_SHARE;
+    legs = 2.5;
+    noise = param3;
+  } else {
+    // Organic signature (budget, distributionLeverage, legs, noise)
+    budget = param1;
+    leverage = param2 ?? RIGHTS_SHARE;
+    legs = param3 > 0 ? param3 : 2.5;
+    noise = param4;
+  }
+
+  // Budget scale leverage: tentpoles command +2-4% higher splits, micro-budgets give up -2-4%
   const budgetScale = clamp(0.02 * Math.log10(Math.max(budget, 0.5) / 10), -0.04, 0.04);
-  const raw = RIGHTS_SHARE + gTilt + budgetScale + noise;
-  return Math.round(clamp(raw, 0.50, 0.72) * 1000) / 1000;
+  // Theatrical run dynamics: front-loaded runs (legs < 2.5) preserve higher early-week studio rental shares,
+  // whereas leggy runs (legs > 2.5) shift late-stage gross toward theater exhibitors.
+  const runDynamics = clamp(0.04 * (2.5 - legs) / 2.0, -0.05, 0.05);
+  const raw = leverage + budgetScale + runDynamics + noise;
+  return Math.round(clamp(raw, 0.45, 0.75) * 1000) / 1000;
 }
 
 /**
  * Organic Marketing Share (P&A, §4.10, §16.3):
  * Baseline: 0.45 (45% of production budget).
- * Varies with budget scale and campaign intensity:
- * - Low-budget films have fixed promotional floor costs (up to 0.55 - 0.65).
- * - Massive tentpoles scale down as a percentage (0.35 - 0.42).
- * - Prestige awards campaigns add screener/guild push costs (+0.04).
+ * Varies organically with studio marketing appetite, budget scale economics, and campaign noise:
+ * - Studio Marketing Push: Aggressive blockbuster machines spend heavily on global media buys (1.2-1.4x);
+ *   indie distributors run lean, focused grassroots campaigns (0.7-0.9x).
+ * - Budget Scale Economics: Low-budget films face fixed promotional floors (up to 55-65% of budget);
+ *   massive tentpoles plateau in ad reach (scaling down to 35-42% of budget).
+ * - Media Buy Noise: Fluctuations in campaign ad rates and slot competition.
  */
-export function calculateMarketingShare(genre: string, budget: number, noise = 0): number {
-  const genreTilt: Record<string, number> = {
-    drama: 0.04,
-    horror: -0.05,
-    action: 0.03,
-    comedy: -0.02,
-  };
-  const gTilt = genreTilt[genre] ?? 0;
+export function calculateMarketingShare(
+  budget: number,
+  marketingPush?: number,
+  noise?: number,
+): number;
+export function calculateMarketingShare(
+  genre: string,
+  budget: number,
+  noise?: number,
+): number;
+export function calculateMarketingShare(
+  param1: number | string,
+  param2?: number,
+  param3 = 0,
+): number {
+  let budget: number;
+  let push: number;
+  let noise: number;
+
+  if (typeof param1 === 'string') {
+    // Backwards compatibility for legacy signature (genre, budget, noise)
+    budget = param2 ?? 10;
+    push = 1.0;
+    noise = param3;
+  } else {
+    // Organic signature (budget, marketingPush, noise)
+    budget = param1;
+    push = param2 ?? 1.0;
+    noise = param3;
+  }
+
+  // Fixed promotional floor vs tentpole ceiling
   const scaleTilt = clamp(-0.06 * Math.log10(Math.max(budget, 0.5) / 15), -0.08, 0.12);
-  const raw = MARKETING_SHARE + gTilt + scaleTilt + noise;
-  return Math.round(clamp(raw, 0.30, 0.65) * 1000) / 1000;
+  const raw = (MARKETING_SHARE * push) + scaleTilt + noise;
+  return Math.round(clamp(raw, 0.25, 0.70) * 1000) / 1000;
 }
 
 /** z = [postLuck, critic, audience, zeitgeist], each standard normal. */

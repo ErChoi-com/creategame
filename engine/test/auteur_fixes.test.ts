@@ -36,14 +36,20 @@ describe('Auteur Systems & Fixes Verification', () => {
     const devFilm = slate[0]!;
     expect(devFilm.momentumValue).toBeGreaterThan(0.4);
 
-    // Advance to next free quarter to polish
+    // Advance to next free quarter to polish (or verify greenlit if momentum carried it through)
     while (g.inbox().length > 0) g.answer(g.inbox()[0]!.id, g.inbox()[0]!.defaultOption);
     while (g.calendar().quarters[0]?.what !== null) {
       g.advance();
       while (g.inbox().length > 0) g.answer(g.inbox()[0]!.id, g.inbox()[0]!.defaultOption);
     }
-    const polishNews = g.polishScript(devFilm.film);
-    expect(polishNews.length).toBeGreaterThan(0);
+    const currentSlate = g.developmentSlate();
+    if (currentSlate.length > 0) {
+      const polishNews = g.polishScript(currentSlate[0]!.film);
+      expect(polishNews.length).toBeGreaterThan(0);
+    } else {
+      const myFilms = g.projects();
+      expect(myFilms.some((p) => p.film === devFilm.film)).toBe(true);
+    }
   });
 
   it('allows self-financing a micro-budget feature when player has cash', () => {

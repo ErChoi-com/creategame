@@ -426,10 +426,28 @@ export class Game {
   }
 
   /** Studio tendencies and taste profiles (§15.5). */
-  studioTendencies(): Array<{ id: number; kind: string; riskAppetite: number; starReliance: number; noteFrequency: number; noteSeverity: number }> {
+  studioTendencies(): Array<{
+    id: number;
+    kind: string;
+    riskAppetite: number;
+    starReliance: number;
+    noteFrequency: number;
+    noteSeverity: number;
+    marketingPush: number;
+    distributionLeverage: number;
+  }> {
     const w = this.w;
     const s = w.studios;
-    const out: Array<{ id: number; kind: string; riskAppetite: number; starReliance: number; noteFrequency: number; noteSeverity: number }> = [];
+    const out: Array<{
+      id: number;
+      kind: string;
+      riskAppetite: number;
+      starReliance: number;
+      noteFrequency: number;
+      noteSeverity: number;
+      marketingPush: number;
+      distributionLeverage: number;
+    }> = [];
     for (let i = 0; i < s.count; i++) {
       const kindIdx = s.get('kind', i);
       const tend = studioTendencies(w.seed, i, kindIdx);
@@ -441,6 +459,8 @@ export class Game {
         starReliance: tend.starReliance,
         noteFrequency: tend.noteFrequency,
         noteSeverity: tend.noteSeverity,
+        marketingPush: tend.marketingPush,
+        distributionLeverage: tend.distributionLeverage,
       });
     }
     return out;

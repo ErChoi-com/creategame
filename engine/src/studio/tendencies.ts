@@ -34,6 +34,8 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
   let baseStar = 1.0;
   let baseNoteFreq = 0.25;
   let baseNoteSev = 1.0;
+  let baseMarketing = 1.0;
+  let baseLeverage = 0.62;
 
   switch (k) {
     case 'indie':
@@ -41,30 +43,40 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
       baseStar = 0.65;
       baseNoteFreq = 0.15;
       baseNoteSev = 0.8;
+      baseMarketing = 0.85;
+      baseLeverage = 0.54;
       break;
     case 'prestige':
       baseRisk = 1.0;
       baseStar = 1.1;
       baseNoteFreq = 0.25;
       baseNoteSev = 1.1;
+      baseMarketing = 1.10;
+      baseLeverage = 0.60;
       break;
     case 'blockbuster':
       baseRisk = 0.8; // conservative, requires strong package
       baseStar = 1.45;
       baseNoteFreq = 0.40;
       baseNoteSev = 1.3;
+      baseMarketing = 1.25;
+      baseLeverage = 0.66;
       break;
     case 'mid':
       baseRisk = 0.95;
       baseStar = 1.05;
       baseNoteFreq = 0.30;
       baseNoteSev = 1.0;
+      baseMarketing = 1.00;
+      baseLeverage = 0.62;
       break;
     case 'streamer':
       baseRisk = 1.1;
       baseStar = 0.9;
       baseNoteFreq = 0.20;
       baseNoteSev = 0.9;
+      baseMarketing = 0.90;
+      baseLeverage = 0.58;
       break;
   }
 
@@ -73,11 +85,15 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
   const uStar = hashFloat(seed, studio, 102);
   const uFreq = hashFloat(seed, studio, 103);
   const uSev = hashFloat(seed, studio, 104);
+  const uMkt = hashFloat(seed, studio, 105);
+  const uLev = hashFloat(seed, studio, 106);
 
   const riskAppetite = clamp(baseRisk + (uRisk - 0.5) * 0.3, 0.5, 1.6);
   const starReliance = clamp(baseStar + (uStar - 0.5) * 0.3, 0.4, 1.8);
   const noteFrequency = clamp(baseNoteFreq + (uFreq - 0.5) * 0.15, 0.05, 0.6);
   const noteSeverity = clamp(baseNoteSev + (uSev - 0.5) * 0.3, 0.5, 1.6);
+  const marketingPush = clamp(baseMarketing + (uMkt - 0.5) * 0.25, 0.65, 1.45);
+  const distributionLeverage = clamp(baseLeverage + (uLev - 0.5) * 0.08, 0.48, 0.72);
 
   // Genre tastes: 10 genres. Each studio has 1-2 favoured genres and 1 disfavoured.
   const fav1 = Math.floor(hashFloat(seed, studio, 201) * 10);
@@ -101,6 +117,8 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
     starReliance: Math.round(starReliance * 100) / 100,
     noteFrequency: Math.round(noteFrequency * 100) / 100,
     noteSeverity: Math.round(noteSeverity * 100) / 100,
+    marketingPush: Math.round(marketingPush * 100) / 100,
+    distributionLeverage: Math.round(distributionLeverage * 100) / 100,
   };
 }
 

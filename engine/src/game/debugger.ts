@@ -299,6 +299,8 @@ export class EngineDebugger {
         riskAppetite: Math.round(tend.riskAppetite * 100) / 100,
         starReliance: Math.round(tend.starReliance * 100) / 100,
         noteFrequency: Math.round(tend.noteFrequency * 100) / 100,
+        marketingPush: Math.round(tend.marketingPush * 100) / 100,
+        distributionLeverage: Math.round(tend.distributionLeverage * 100) / 100,
       },
       playerRelationship: {
         trust,

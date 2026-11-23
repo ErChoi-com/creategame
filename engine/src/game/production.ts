@@ -11,7 +11,7 @@ import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/casting.ts';
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
-import { calculateMarketingShare, calculateRightsShare, resolveReception } from '../actor/reception.ts';
+import { calculateMarketingShare, calculateRightsShare, productionValue, resolveReception } from '../actor/reception.ts';
 import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../director/director.ts';
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
@@ -19,6 +19,7 @@ import { franchiseChance, indispensabilityGain, strength } from '../genre/franch
 import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { isPlayer, player, setPlayer } from './inbox.ts';
 import { releaseLift } from '../life/team.ts';
@@ -135,13 +136,27 @@ export function release(d: WorldDraft, seed: number): void {
     const leadStanding = lead >= 0 ? { heat: p.get('heat', lead), prestige: p.get('prestige', lead), affection: p.get('affection', lead), notoriety: p.get('notoriety', lead) } : { heat: 10, prestige: 10, affection: 10, notoriety: 5 };
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
     const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
+    const studio = f.get('studio', film);
+    const studioKind = studio >= 0 ? d.studios.get('kind', studio) : 0;
+    const tend = studio >= 0 ? studioTendencies(seed, studio, studioKind) : null;
+    const marketingPush = tend?.marketingPush ?? 1.0;
+    const distributionLeverage = tend?.distributionLeverage ?? 0.62;
+
     const rSplit = stream(seed, Purpose.split, film);
     rSplit.gauss();
     rSplit.gauss();
     const rightsNoise = rSplit.gauss(0, 0.025);
     const mktNoise = rSplit.gauss(0, 0.025);
-    const rightsShare = calculateRightsShare(genre, budget, rightsNoise);
-    const mktShare = calculateMarketingShare(genre, budget, mktNoise);
+    const mktShare = calculateMarketingShare(budget, marketingPush, mktNoise);
+
+    // Derive organic theatrical run dynamics (opening vs legs)
+    const postLuck = 52 + 14 * z[0];
+    const qualityEst = clamp(0.31 * f.get('script', film) + 0.22 * dirSkill + 0.29 * craft + 0.08 * productionValue(budget) + 0.1 * postLuck, 0, 100);
+    const audienceEst = clamp(0.62 * qualityEst + 0.17 * demand + 0.11 * starPower(leadStanding) + 0.06 * (100 - qualityEst) + 4.5 * z[2], 0, 100);
+    const zeitgeistEst = audienceEst + 0.5 * (demand - 50) + 12 * z[3];
+    const legsEst = clamp(1.7 + 0.048 * (audienceEst - 50) + 0.032 * Math.pow(Math.max(0, zeitgeistEst - 70), 1.5), 1.15, 8);
+
+    const rightsShare = calculateRightsShare(budget, distributionLeverage, legsEst, rightsNoise);
     const rec = resolveReception({
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
       staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: starPower(leadStanding), demand,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
 import { projectDifficulty } from '../src/director/development.ts';
+import { calculateMarketingShare, calculateRightsShare } from '../src/actor/reception.ts';
 
 describe('studio tendencies (§15.5)', () => {
   it('the same seed and studio gives identical tendencies', () => {
@@ -24,6 +25,9 @@ describe('studio tendencies (§15.5)', () => {
     expect(blockbuster.starReliance).toBeGreaterThan(indie.starReliance);
     // Indies have higher risk appetite than blockbusters
     expect(indie.riskAppetite).toBeGreaterThan(blockbuster.riskAppetite);
+    // Blockbusters push marketing and command distribution leverage more than indies
+    expect(blockbuster.marketingPush).toBeGreaterThan(indie.marketingPush);
+    expect(blockbuster.distributionLeverage).toBeGreaterThan(indie.distributionLeverage);
   });
 
   it('tendencies stay within valid numerical ranges', () => {
@@ -37,12 +41,38 @@ describe('studio tendencies (§15.5)', () => {
       expect(t.noteFrequency).toBeLessThanOrEqual(0.6);
       expect(t.noteSeverity).toBeGreaterThanOrEqual(0.5);
       expect(t.noteSeverity).toBeLessThanOrEqual(1.6);
+      expect(t.marketingPush).toBeGreaterThanOrEqual(0.65);
+      expect(t.marketingPush).toBeLessThanOrEqual(1.45);
+      expect(t.distributionLeverage).toBeGreaterThanOrEqual(0.48);
+      expect(t.distributionLeverage).toBeLessThanOrEqual(0.72);
       expect(t.genreTaste.length).toBe(10);
       for (const gt of t.genreTaste) {
         expect(gt).toBeGreaterThanOrEqual(0.3);
         expect(gt).toBeLessThanOrEqual(2.0);
       }
     }
+  });
+
+  it('marketing and studio take are derived organically from tendencies and run dynamics', () => {
+    // 1. Marketing spend scales with marketingPush
+    const highMkt = calculateMarketingShare(20, 1.35, 0);
+    const lowMkt = calculateMarketingShare(20, 0.80, 0);
+    expect(highMkt).toBeGreaterThan(lowMkt);
+
+    // 2. Budget scale creates promotional floors on micro budgets and ceilings on tentpoles
+    const indieMktShare = calculateMarketingShare(1.5, 1.0, 0);
+    const tentpoleMktShare = calculateMarketingShare(150, 1.0, 0);
+    expect(indieMktShare).toBeGreaterThan(tentpoleMktShare);
+
+    // 3. Studio take reflects theatrical run dynamics: front-loaded runs yield higher rental splits
+    const frontLoadedSplit = calculateRightsShare(20, 0.62, 1.5, 0); // legs = 1.5
+    const leggySplit = calculateRightsShare(20, 0.62, 4.5, 0); // legs = 4.5
+    expect(frontLoadedSplit).toBeGreaterThan(leggySplit);
+
+    // 4. Studio leverage commands higher baseline split
+    const majorTake = calculateRightsShare(50, 0.68, 2.5, 0);
+    const indieTake = calculateRightsShare(50, 0.52, 2.5, 0);
+    expect(majorTake).toBeGreaterThan(indieTake);
   });
 });
 
