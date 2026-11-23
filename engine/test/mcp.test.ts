@@ -72,4 +72,64 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(expectations[0]).toHaveProperty('trust');
     expect(expectations[0]).toHaveProperty('inDirectorJail');
   });
+
+  it('quarter naming uses Q1, Q2, Q3, Q4 instead of seasonal names', () => {
+    const g = Game.create({ seed: 42, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 0 });
+    const status = g.status();
+    const calendar = g.calendar();
+    expect(['Q1', 'Q2', 'Q3', 'Q4']).toContain(status.season);
+    expect(['Q1', 'Q2', 'Q3', 'Q4']).toContain(calendar.season);
+    expect(calendar.quarters[0].label).toMatch(/^Q[1-4] \d{4}$/);
+  });
+
+  it('world_log and career_review MCP tools provide full access to history and logs', async () => {
+    const { handle } = await import('../mcp/server.ts');
+    const createRes: any = handle({
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'tools/call',
+      params: { name: 'new_game', arguments: { background: 'stunt_performer', ambition: 'franchise', size: 'small', warmup_years: 1 } },
+    });
+    const { game_id } = JSON.parse(createRes.content[0].text);
+
+    // Test world_log
+    const logRes: any = handle({
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'tools/call',
+      params: { name: 'world_log', arguments: { game_id, limit: 10 } },
+    });
+    expect(logRes.isError).toBeFalsy();
+    const logData = JSON.parse(logRes.content[0].text);
+    expect(logData.total).toBeGreaterThan(0);
+    expect(logData.events.length).toBeLessThanOrEqual(10);
+    expect(logData.events[0]).toHaveProperty('kind');
+    expect(logData.events[0]).toHaveProperty('t');
+
+    // Test career_review
+    const reviewRes: any = handle({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'career_review', arguments: { game_id } },
+    });
+    expect(reviewRes.isError).toBeFalsy();
+    const reviewData = JSON.parse(reviewRes.content[0].text);
+    expect(reviewData).toHaveProperty('filmography');
+    expect(reviewData).toHaveProperty('timeline');
+    expect(reviewData).toHaveProperty('milestones');
+    expect(reviewData).toHaveProperty('obituary');
+
+    // Test history with view='events' and view='milestones'
+    const histEventsRes: any = handle({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'history', arguments: { game_id, view: 'events' } },
+    });
+    expect(histEventsRes.isError).toBeFalsy();
+    const events = JSON.parse(histEventsRes.content[0].text);
+    expect(Array.isArray(events)).toBe(true);
+    expect(events.length).toBeGreaterThan(0);
+  });
 });

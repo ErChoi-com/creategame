@@ -246,8 +246,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'history',
-    description: 'Look back over the career (never asks anything): films, timeline, road (roles passed on and what became of them), people, eras, or trades.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), view: str('Which view.', { enum: ['films', 'timeline', 'road', 'people', 'eras', 'trades'] }) }, required: ['game_id', 'view'] },
+    description: 'Look back over the career (never asks anything): films, timeline, road (roles passed on and what became of them), people, eras, trades, milestones, or events.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), view: str('Which view.', { enum: ['films', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'events'] }) }, required: ['game_id', 'view'] },
     run: (a) => {
       const g = game(a.game_id);
       switch (a.view) {
@@ -257,8 +257,52 @@ const TOOLS: Tool[] = [
         case 'people': return g.people();
         case 'eras': return g.eras();
         case 'trades': return g.trades();
+        case 'milestones': return g.milestones();
+        case 'events': return g.events();
         default: throw new Error(`unknown view ${a.view}`);
       }
+    },
+  },
+  {
+    name: 'world_log',
+    description: 'Inspect the raw world event log (§12.2). Filter by event kind, actor (including player), or quarter, with pagination.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        from: { type: 'integer', description: 'Start event id (default 0).' },
+        limit: { type: 'integer', description: 'Max events to return (default 50, max 200).' },
+        kind: str('Filter by event kind (e.g. released, deal, moment, directing_offer, studio_expectation, festival_premiere).'),
+        actor_id: { type: 'integer', description: 'Filter events involving this person id (pass -1 for all actors).' },
+      },
+      required: ['game_id'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const from = Math.max(0, Number(a.from ?? 0));
+      const limit = Math.max(1, Math.min(200, Number(a.limit ?? 50)));
+      let all = g.events(from);
+      if (a.kind) all = all.filter((e) => e.kind === a.kind);
+      if (a.actor_id !== undefined && a.actor_id >= 0) all = all.filter((e) => e.actors.includes(Number(a.actor_id)));
+      return { total: g.logSize(), returned: Math.min(limit, all.length), events: all.slice(0, limit) };
+    },
+  },
+  {
+    name: 'career_review',
+    description: 'Comprehensive career review: full filmography, timeline highlights, milestones achieved, honours, collaborators, and obituary summary.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      return {
+        status: g.status(),
+        filmography: g.filmography(),
+        timeline: g.timeline(),
+        milestones: g.milestones(),
+        eras: g.eras(),
+        people: g.people(),
+        roadNotTaken: g.roadNotTaken(),
+        obituary: g.obituary(),
+      };
     },
   },
   {

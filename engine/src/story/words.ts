@@ -29,13 +29,13 @@ export function movementWord(heat: number, last: number): string {
 }
 
 export function quarterName(q: number): string {
-  return ['Winter', 'Spring', 'Summer', 'Autumn'][q % 4] as string;
+  return ['Q1', 'Q2', 'Q3', 'Q4'][q % 4] as string;
 }
 
-const QUARTER_NAMES = ['winter', 'spring', 'summer', 'autumn'];
+const QUARTER_NAMES = ['Q1', 'Q2', 'Q3', 'Q4'];
 const START_YEAR = 2026;
 
-/** "spring", or "spring 2031" when it isn't this year. `q` and `now` are world quarter indexes. */
+/** "Q1", or "Q1 2031" when it isn't this year. `q` and `now` are world quarter indexes. */
 export function quarterWords(q: number, now: number): string {
   const y = START_YEAR + Math.floor(q / 4);
   return `${QUARTER_NAMES[q % 4]}${y !== START_YEAR + Math.floor(now / 4) ? ` ${y}` : ''}`;

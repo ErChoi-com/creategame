@@ -67,7 +67,7 @@ function roleWord(role: number): string {
 export interface InboxView { readonly id: string; readonly kind: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
-  readonly year: number; readonly season: string; readonly age: number;
+  readonly year: number; readonly season: string; readonly quarter?: string; readonly age: number;
   readonly quarters: readonly { readonly label: string; readonly state: 'now' | 'booked' | 'free'; readonly what: string | null }[];
 }
 export interface AdvanceResult { readonly waiting: boolean; readonly news: readonly NewsView[]; readonly reckoning: YearCard | null; readonly over: boolean }
@@ -160,7 +160,7 @@ export class Game {
       const title = b ? filmTitle(w.seed, b.film, w.films.get('installment', b.film)) : null;
       return { label: `${quarterName(q)} ${yearOf(q)}`, state: k === 0 ? 'now' as const : isBooked ? 'booked' as const : 'free' as const, what: title ? (b?.directing ? `Directing ${title}` : title) : isBooked ? 'Busy' : null };
     });
-    return { year: yearOf(w.q), season: quarterName(w.q), age: this.age(), quarters };
+    return { year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q), age: this.age(), quarters };
   }
 
   inbox(): InboxView[] {
@@ -197,7 +197,7 @@ export class Game {
     const topKind = topIndex(kv);
     const lastYear = h.years[h.years.length - 1];
     return {
-      name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q),
+      name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
       meters: { heat: Math.round(st.heat), prestige: Math.round(st.prestige), affection: Math.round(st.affection), notoriety: Math.round(st.notoriety) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000, spendingThousands: Math.round(p.get('floor', i) * 1000),
@@ -506,6 +506,11 @@ export class Game {
   ambitionScores(): Record<Ambition, number> {
     const v = viewAt(this.hist());
     return Object.fromEntries(AMBITIONS.map((a) => [a, MILESTONES[a].filter((m) => m.reached(v)).length / 4])) as Record<Ambition, number>;
+  }
+
+  /** Milestones achieved toward your chosen ambition so far (§11.9). */
+  milestones(): Array<{ key: string; text: string }> {
+    return milestones(this.hist(), this.w.player.ambition);
   }
 
   /** Plain numbers about the world, for tools (never for play). */
