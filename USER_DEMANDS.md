@@ -86,3 +86,45 @@
     - Automatically recognizes self-financed indie films as First-Dollar Gross equity.
   - **Transparency & Math Explainers:**
     - Debugger `explain('negotiation')` and `explain('box_office')` break down side-by-side projected payouts for Gross Revenue Points vs Net Profit Points and report the break-even hurdle.
+
+## 4. Pending Bug Fixes & Engine Pipeline Improvements
+- [ ] **Phase 13 (Director Casting Agency: Greenlight-to-Booking Seam):**
+  - **Issue Identified:** When a player-directed project in the development slate (`STAGE.development`) achieves greenlight during quarterly advancement (`stepDevelopment` in Phase 2 `slate`), its stage changes to `STAGE.casting`. However, `stepDevelopment` does not push an inbox prompt or yield input to the player (`needsInput(world)` remains false). As a result, the quarterly `SystemPipeline` immediately executes Phase 3 (`casting`) in the very same tick. The studio's casting algorithm auto-fills all open slots with NPC candidates and locks the film into `STAGE.booked`, completely bypassing the director's agency and depriving the player of the opportunity to use `castNamed` (`cast` tool) to cast themselves or attach actors to their own film.
+  - **Required Architecture Fix:**
+    - Introduce an explicit decision step / inbox yield between Greenlight and Booking:
+      - When a player-directed project is greenlit in `stepDevelopment`, push a `project_greenlit` inbox prompt (e.g. `{ kind: 'project_greenlit', film }` or yield `needsInput`).
+      - Keep the film in `STAGE.casting` until the player has a full turn to review the package, issue cast offers via `castNamed`, and confirm the casting slate.
+      - Only after the player answers the prompt or explicitly passes casting to the studio should `castParts` auto-fill remaining open slots and transition the film to `STAGE.booked`.
+
+
+- **Phase 14 (Agent Search Seam: Population-Wide Uniform Sampling Seam):**
+  - **Issue Identified:** In `SeekAgent.apply` (`engine/src/game/playeractions.ts`), the agent search routine attempted to find interested agents by running 80 iterations of random sampling over the entire world population: `r.int(0, p.size - 1)`. In a simulated world with ~16,741 citizens where only ~268 are licensed agents (`ROLE.agent`), each draw had only a ~1.6% chance of hitting an agent. Sampling 80 times across 16,741 entries has a ~27.4% mathematical probability of selecting zero agents whatsoever, and an overwhelming probability of missing qualified agency heads matching player criteria. If no agent was found (`yes.length === 0`), `SeekAgent` returned early without generating an inbox prompt, while still having marked the player as `booked` for the quarter. A player who spent an entire quarter taking general agency meetings got completely blanked with no offers or choices.
+  - **Architecture Fix Applied:**
+    - In `SeekAgent.apply`, pre-filter active living agents from `p` into a dedicated candidate pool (`agents`) before sampling.
+    - Sample up to 80 meetings directly from the valid `agents` pool, evaluating their utility function and Gumbel noise against the player's client profile.
+    - Ensures actors with Heat and Star Power reliably receive competitive representation offers from distinct agency tiers (Big vs. Boutique).
+
+- **Phase 15 (Agency Exposure & Audition Dynamic Volume: Organic Heat & Market Variance):**
+  - **Issue Identified:** In `applications()` (`engine/src/game/market.ts`), the number of applications generated per quarter was locked to a rigid static formula: `n = Math.round(3 * agentFactor)`. This violated Core Principle §1 ("No Hardcoded Numbers / Organic Variability"). It failed to account for the player's personal Heat, Recognition, and market buzz, and had zero organic variance. An A-list star with Heat 60 had the exact same submission count as an unknown actor with Heat 0 under the same agency tier, and the count never varied quarter-to-quarter.
+  - **Architecture Fix Applied:**
+    - Upgraded `applications()` to dynamically incorporate the player's personal Heat and Recognition (`heatLift = 0.04 * heat + 0.02 * recognition`).
+    - Combined agency baseline reach (`agentFactor`) with player momentum.
+    - Added organic quarterly Gaussian variance (`r.gauss(0, 1.25)`), allowing casting breakdowns to naturally ebb and flow with market cycles (e.g. 10–14 submissions/quarter for a hot in-demand client with top agency representation).
+
+- **Phase 16 (Procedural Name Generation Overhaul: People, Studios, and Films):**
+  - **Issue Identified:** In `engine/src/core/names.ts`, names across the entire simulation were derived from tiny, formulaic pools:
+    - 60 first names and 60 last names for all 16,741 simulated citizens.
+    - 20 prefixes and 8 suffixes for all studios (only 160 studio names).
+    - 20 `TITLE_A` prefixes and 20 `TITLE_B` nouns for all films in cinema history (only 400 total combinations, producing repetitive Mad-Libs titles like *The Quiet Country*, *The Sweet Country*, *A Quiet Weather*, *Bright Country*, *The Last Promise*, *The Lost Promise*).
+  - **Architecture Fix Applied:**
+    - **Person Names:** Expanded to 250+ first names and 350+ surnames spanning authentic global cinema heritage (Anglo, Romance, East Asian, South Asian, African, Nordic, Slavic, Middle Eastern), yielding 87,500+ unique name combinations while preserving pinned continuity for established player relationships (Ada Ekström, Elias Ward, Theo Kowalski, Ada Nakamura, etc.).
+    - **Studio Names:** Implemented four distinct institutional naming architectures (Prestige Majors, Atmospheric/Geographic Studios, Auteur/Boutique Labels, and Founder Partnerships).
+    - **Film Titles:** Replaced the rigid single-template formula with 8 distinct grammatical and cinematic title patterns (The [Adj] [Noun], [Adj] [Noun], [Noun] of [Noun], One-word punchy impact titles, Gerund actions, Compound pairs, Poetic atmospheric phrases, and Subtitled franchise entries), drawing from hundreds of evocative words to produce millions of varied, genre-resonant film titles.
+
+- **Phase 17 (Externalized Lexical Dataset: names.json Integration):**
+  - **User Directive:** "how about you store the names in another json and have the names.ts directly call that json?"
+  - **Architecture Fix Applied:**
+    - Created `engine/src/core/names.json` containing complete lexical datasets across all categories (`firstNames`, `lastNames`, `pinnedNames`, `studioMajors`, `studioGeographic`, `studioBoutiques`, `studioFounders`, `studioSuffixes`, `adjectives`, `nouns`, `nounsPlural`, `gerunds`, `oneWords`, `ofPhrases`, `compoundPairs`, `poeticPhrases`, `subWords`).
+    - Configured `engine/tsconfig.json` with `"resolveJsonModule": true`.
+    - Refactored `engine/src/core/names.ts` to import `names.json` directly (`import DATA from './names.json' with { type: 'json' }`), strictly separating data storage from deterministic hashing and formatting logic.
+

@@ -172,13 +172,20 @@ export class SeekAgent extends WorldAction {
     const year = yearOf(d.field('q'));
     book(d, 1);
     // You meet a handful of agents; each decides by their own utility.
+    const agents: number[] = [];
+    for (let a = 0; a < p.size; a++) {
+      if ((p.get('role', a) & ROLE.agent) && (p.get('flags', a) & (FLAG.alive | FLAG.retired)) === FLAG.alive) {
+        agents.push(a);
+      }
+    }
     const yes: number[] = [];
-    for (let k = 0; k < 80 && yes.length < 2; k++) {
-      const a = r.int(0, p.size - 1);
-      if (!(p.get('role', a) & ROLE.agent) || (p.get('flags', a) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
-      const kind = agencyKind(standingScore(standing(p, a)));
-      if (yes.some((x) => agencyKind(standingScore(standing(p, x))) === kind)) continue;
-      if (signUtility(agentWeights(p, a), playerAsClient(p, i, year), p.get('clients', a), kind) + 0.2 * r.gumbel() > 0) yes.push(a);
+    if (agents.length > 0) {
+      for (let k = 0; k < 80 && yes.length < 2; k++) {
+        const a = agents[r.int(0, agents.length - 1)]!;
+        const kind = agencyKind(standingScore(standing(p, a)));
+        if (yes.some((x) => agencyKind(standingScore(standing(p, x))) === kind)) continue;
+        if (signUtility(agentWeights(p, a), playerAsClient(p, i, year), p.get('clients', a), kind) + 0.2 * r.gumbel() > 0) yes.push(a);
+      }
     }
     const ev = d.emit('agent_search', [i, ...yes], { found: yes });
     if (!yes.length) return;

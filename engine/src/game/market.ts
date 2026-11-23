@@ -911,9 +911,13 @@ function applications(d: WorldDraft, seed: number): Set<string> {
   const p = d.people;
   const f = d.films;
   const q = d.field('q');
-  let n = Math.round(3 * agentFactor(p, pl.id));
-  if (pl.stance === 'side') n = Math.floor(n / 2);
   const r = stream(seed, Purpose.casting, pl.id, q);
+  const af = agentFactor(p, pl.id);
+  const heatLift = 0.04 * p.get('heat', pl.id) + 0.02 * p.get('recognition', pl.id);
+  const baseSubmissions = (3 + heatLift) * af;
+  const variance = r.gauss(0, 1.25);
+  let n = Math.max(2, Math.round(baseSubmissions + variance));
+  if (pl.stance === 'side') n = Math.max(1, Math.floor(n / 2));
   const w = submitWeights(p, pl.id);
   const st = standingScore(standing(p, pl.id));
   const myQuote = quote(standing(p, pl.id), 50);
