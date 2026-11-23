@@ -124,7 +124,24 @@
 - **Phase 17 (Externalized Lexical Dataset: names.json Integration):**
   - **User Directive:** "how about you store the names in another json and have the names.ts directly call that json?"
   - **Architecture Fix Applied:**
-    - Created `engine/src/core/names.json` containing complete lexical datasets across all categories (`firstNames`, `lastNames`, `pinnedNames`, `studioMajors`, `studioGeographic`, `studioBoutiques`, `studioFounders`, `studioSuffixes`, `adjectives`, `nouns`, `nounsPlural`, `gerunds`, `oneWords`, `ofPhrases`, `compoundPairs`, `poeticPhrases`, `subWords`).
+    - Created `engine/src/core/names.json` containing complete lexical datasets across all categories.
     - Configured `engine/tsconfig.json` with `"resolveJsonModule": true`.
     - Refactored `engine/src/core/names.ts` to import `names.json` directly (`import DATA from './names.json' with { type: 'json' }`), strictly separating data storage from deterministic hashing and formatting logic.
+
+- **Phase 18 (True Procedural Generation: Multi-Cultural Markov Chains & Recursive PCFG Grammars):**
+  - **User Directive:** "you're still doing a lot of hardcoding. Look at procedural name generation, research it online"
+  - **Issue Identified:** Relying purely on static string lookups (`names[h % names.length]`) and hardcoded string concatenations in switch statements is fundamentally template-based Mad Libs, not true procedural synthesis. It lacks the ability to generate completely novel, unique, culturally distinct names or recursive genre-aware cinematic titles.
+  - **Architecture Implemented:**
+    1. **Multi-Cultural Phonotactic Markov Models (`MarkovChain`):**
+       - Implemented order-3 character n-gram Markov transition models with order-2 backoff, trained on distinct linguistic corpora in `names.json`: Anglo/Celtic, Romance/Latin, East Asian, South Asian, African, Nordic/Slavic, and Middle Eastern.
+       - Integrated rigorous phonotactic filters: minimum/maximum character boundaries (3–11), prohibition of triple identical characters, consonant cluster limits (no 4 consecutive consonants), and mandatory vowel presence.
+       - Generates infinite novel, culturally coherent, believable, and pronounceable names on the fly.
+    2. **Recursive Probabilistic Context-Free Grammar (`GrammarEngine`):**
+       - Implemented a Tracery-style recursive PCFG engine supporting nested non-terminals (`#formula#`, `#concept#`, `#visceral#`), English modifiers (`.capitalize`, `.title`, `.s`), and recursion depth limits.
+       - **Genre-Conditioned Titles:** Directly routes generation according to film genre (`action`, `thriller`, `drama`, `crime`, `scifi`, `horror`, `romance`, `comedy`, `adventure`, `mystery`), generating structurally and stylistically authentic cinematic titles.
+       - **Franchise Expansion:** Dynamically attaches titled subtitles or Roman numerals for sequels (`installment >= 2`).
+       - **Studio Corporate Morphology:** Synthesizes major conglomerates, atmospheric geographic labels, auteur boutiques, and founder partnerships (incorporating procedurally generated surnames).
+    3. **Pinned Continuity:**
+       - Pinned maps (`pinnedNames` and `pinnedFilms`) protect existing player contacts (Ada Ekström, Elias Ward, Theo Kowalski, Jules Ueda) and established career titles (*The Cost of Grace*, *The Hard Mirror*, *Dark Highway*) so active playthrough history remains seamless.
+
 
