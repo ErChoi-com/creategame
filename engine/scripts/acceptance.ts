@@ -45,7 +45,7 @@ function median(xs: number[]): number {
 
 function report(all: CareerStats[]): void {
   const n = all.length;
-  const normalPrompts = all.flatMap((c) => c.prompts.filter((_, y) => c.busyYears[y]));
+  const normalPrompts = all.flatMap((c) => c.prompts.filter((_: number, y: number) => c.busyYears[y]));
   const p90 = [...normalPrompts].sort((a, b) => a - b)[Math.floor(normalPrompts.length * 0.9)] ?? 0;
   console.log(`\n§11.8 acceptance — ${n} careers, UI-like player\n`);
   console.log('| Measure | Target | Measured |');

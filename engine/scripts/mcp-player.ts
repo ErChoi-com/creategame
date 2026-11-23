@@ -158,9 +158,7 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
 
     // Check for illogical disconnects in status
     const prestige = status.meters?.prestige ?? 0;
-    const heat = status.meters?.heat ?? 0;
     const cash = status.cash ?? 0;
-    const totalCredits = status.credits ?? 0;
     const noms = status.honours?.nominations ?? 0;
     const wins = status.honours?.wins ?? 0;
 
@@ -196,11 +194,24 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
           strategy = 'push_fee';
         }
 
+        let opt = item.options[0];
+        if (item.kind === 'deal') {
+          if (strategy === 'push_fee') opt = item.options.find((o: any) => o.id.includes('counter:')) ?? opt;
+          else if (strategy === 'demand_gross_points') opt = item.options.find((o: any) => o.id.includes('gross_points:')) ?? opt;
+          else if (strategy === 'trade_points') opt = item.options.find((o: any) => o.id.includes('points:')) ?? opt;
+          else if (strategy === 'creative_clause') opt = item.options.find((o: any) => o.id.includes('creative_clause:')) ?? opt;
+          else opt = item.options.find((o: any) => o.id.includes('fee:')) ?? opt;
+        } else {
+          if (strategy === 'push_fee') opt = item.options.find((o: any) => o.id.includes('direct:counter:')) ?? opt;
+          else if (strategy === 'final_cut') opt = item.options.find((o: any) => o.id.includes('direct:final_cut:')) ?? opt;
+          else opt = item.options.find((o: any) => o.id.includes('direct:yes:')) ?? opt;
+        }
+
         try {
-          const negResult = callMCP('negotiate_deal', { game_id: gameId, strategy });
-          highlights.push(`Turn ${turn}: Negotiated deal with strategy '${strategy}' -> ${negResult.negotiated}`);
+          callMCP('answer', { game_id: gameId, item_id: item.id, option_id: opt.id });
+          highlights.push(`Turn ${turn}: Negotiated deal with strategy '${strategy}' -> ${opt.label}`);
         } catch (e: any) {
-          anomalies.push(`Turn ${turn}: negotiate_deal failed: ${e.message}`);
+          anomalies.push(`Turn ${turn}: negotiate deal failed: ${e.message}`);
           callMCP('answer', { game_id: gameId, item_id: item.id, option_id: item.defaultOption });
         }
         continue;
@@ -221,11 +232,12 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
           approach = 'character_arc';
         }
 
+        const opt = item.options.find((o: any) => o.id.includes(approach)) ?? item.options[0];
         try {
-          const crResult = callMCP('creative_input', { game_id: gameId, approach });
-          highlights.push(`Turn ${turn}: Creative input chosen: ${crResult.approach}`);
+          callMCP('answer', { game_id: gameId, item_id: item.id, option_id: opt.id });
+          highlights.push(`Turn ${turn}: Creative input chosen: ${opt.label}`);
         } catch (e: any) {
-          anomalies.push(`Turn ${turn}: creative_input failed: ${e.message}`);
+          anomalies.push(`Turn ${turn}: creative input failed: ${e.message}`);
           callMCP('answer', { game_id: gameId, item_id: item.id, option_id: item.defaultOption });
         }
         continue;
@@ -353,13 +365,12 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
       }
     }
 
-    // Periodically inspect studio expectations via MCP tool
+    // Periodically inspect studio status via MCP tool
     if (turn % 15 === 0) {
       studioChecksCount++;
-      const studioExp = callMCP('studio_expectations', { game_id: gameId });
-      const jailed = studioExp.expectations?.filter((s: any) => s.inDirectorJail);
-      if (jailed && jailed.length > 0) {
-        highlights.push(`Turn ${turn}: Currently in director jail with studios: ${jailed.map((j: any) => j.name).join(', ')}`);
+      const studioInspect = callMCP('debug_inspect', { game_id: gameId, target: 'studio', id: 0 });
+      if (studioInspect?.playerRelationship?.inDirectorJail) {
+        highlights.push(`Turn ${turn}: Currently in director jail with studio: ${studioInspect.name}`);
       }
     }
 
@@ -368,21 +379,22 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
     over = adv.over;
   }
 
-  // Check world log for festival circuit events
-  const festLog = callMCP('world_log', { game_id: gameId, kind: 'festival_premiere', limit: 50 });
-  festivalCount = festLog.events?.length ?? 0;
+  // Check world log for festival circuit events via history
+  const allEvents = callMCP('history', { game_id: gameId, view: 'events' });
+  const festEvents = Array.isArray(allEvents) ? allEvents.filter((e: any) => e.kind === 'festival_premiere') : [];
+  festivalCount = festEvents.length;
   if (festivalCount > 0) {
-    for (const fe of festLog.events) {
+    for (const fe of festEvents.slice(0, 50)) {
       highlights.push(`Festival Premiere: Film #${fe.data.film} at ${fe.data.festival.toUpperCase()} (buzz: ${fe.data.buzz}, acquired: ${fe.data.acquired})`);
     }
   }
 
-  // Comprehensive career review via MCP
-  const review = callMCP('career_review', { game_id: gameId });
+  // Retrospective views via history and obituary
+  const filmography = callMCP('history', { game_id: gameId, view: 'films' });
   const obit = callMCP('obituary', { game_id: gameId });
   const finalStatus = callMCP('look', { game_id: gameId }).status;
 
-  const filmsCount = review.filmography?.length ?? 0;
+  const filmsCount = Array.isArray(filmography) ? filmography.length : 0;
   const nomsCount = finalStatus.honours?.nominations ?? 0;
   const winsCount = finalStatus.honours?.wins ?? 0;
   const finalCash = finalStatus.cash ?? 0;
@@ -399,7 +411,7 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
   if (creativeInputCount > 0) funScore += 1;
   if (festivalCount > 0) funScore += 1;
   if (winsCount > 0 || (archetype === 'blockbuster' && peakCash > 5.0)) funScore += 1;
-  if (archetype === 'auteur' && directCredits === 0 && review.filmography.every((f: any) => f.part !== 'Director')) {
+  if (archetype === 'auteur' && directCredits === 0 && filmography.every((f: any) => f.part !== 'Director')) {
     unfunTraps.push('Indie Auteur failed to get any pitched project greenlit into production despite multiple attempts');
     funScore -= 1;
   }

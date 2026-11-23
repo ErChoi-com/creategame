@@ -32,25 +32,40 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     }
   });
 
-  it('crew departments MCP tool lists 3 single-responsibility aspects (one lead per aspect)', async () => {
-    const { handle } = await import('../mcp/server.ts');
-    const res: any = handle({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: { name: 'crew_departments', arguments: {} },
-    });
-    expect(res.isError).toBeFalsy();
-    const data = JSON.parse(res.content[0].text);
-    expect(data.length).toBe(3);
-    expect(data.map((d: any) => d.department)).toEqual([
-      'cinematographer',
-      'editor',
-      'composer',
-    ]);
+  it('MCP server registers exactly the 25 essential tools with zero redundant bloat', async () => {
+    const { TOOLS } = await import('../mcp/server.ts');
+    expect(TOOLS.length).toBe(25);
+    const names = TOOLS.map((t) => t.name).sort();
+    expect(names).toEqual([
+      'advance',
+      'answer',
+      'cast',
+      'close_game',
+      'debug_advance_until',
+      'debug_explain',
+      'debug_inspect',
+      'debug_patch',
+      'debug_snapshot',
+      'development_slate',
+      'find_person',
+      'history',
+      'list_games',
+      'load_game',
+      'look',
+      'my_projects',
+      'new_game',
+      'obituary',
+      'options',
+      'perform',
+      'person',
+      'save_game',
+      'set_shoot_style',
+      'set_spending',
+      'set_stance',
+    ].sort());
   });
 
-  it('studio expectations and director jail MCP tool works', async () => {
+  it('studio inspection and director jail status is inspectable via debug_inspect', async () => {
     const { handle } = await import('../mcp/server.ts');
     const createRes: any = handle({
       jsonrpc: '2.0',
@@ -63,14 +78,15 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
-      params: { name: 'studio_expectations', arguments: { game_id } },
+      params: { name: 'debug_inspect', arguments: { game_id, target: 'studio', id: 0 } },
     });
     expect(expRes.isError).toBeFalsy();
-    const { expectations } = JSON.parse(expRes.content[0].text);
-    expect(expectations.length).toBeGreaterThan(0);
-    expect(expectations[0]).toHaveProperty('studioId');
-    expect(expectations[0]).toHaveProperty('trust');
-    expect(expectations[0]).toHaveProperty('inDirectorJail');
+    const studio = JSON.parse(expRes.content[0].text);
+    expect(studio).toHaveProperty('name');
+    expect(studio).toHaveProperty('tendencies');
+    expect(studio).toHaveProperty('playerRelationship');
+    expect(studio.playerRelationship).toHaveProperty('trust');
+    expect(studio.playerRelationship).toHaveProperty('inDirectorJail');
   });
 
   it('quarter naming uses Q1, Q2, Q3, Q4 instead of seasonal names', () => {
@@ -82,7 +98,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(calendar.quarters[0].label).toMatch(/^Q[1-4] \d{4}$/);
   });
 
-  it('world_log and career_review MCP tools provide full access to history and logs', async () => {
+  it('history and obituary MCP tools provide full access to events, milestones, and retrospective', async () => {
     const { handle } = await import('../mcp/server.ts');
     const createRes: any = handle({
       jsonrpc: '2.0',
@@ -92,38 +108,10 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     });
     const { game_id } = JSON.parse(createRes.content[0].text);
 
-    // Test world_log
-    const logRes: any = handle({
-      jsonrpc: '2.0',
-      id: 11,
-      method: 'tools/call',
-      params: { name: 'world_log', arguments: { game_id, limit: 10 } },
-    });
-    expect(logRes.isError).toBeFalsy();
-    const logData = JSON.parse(logRes.content[0].text);
-    expect(logData.total).toBeGreaterThan(0);
-    expect(logData.events.length).toBeLessThanOrEqual(10);
-    expect(logData.events[0]).toHaveProperty('kind');
-    expect(logData.events[0]).toHaveProperty('t');
-
-    // Test career_review
-    const reviewRes: any = handle({
-      jsonrpc: '2.0',
-      id: 12,
-      method: 'tools/call',
-      params: { name: 'career_review', arguments: { game_id } },
-    });
-    expect(reviewRes.isError).toBeFalsy();
-    const reviewData = JSON.parse(reviewRes.content[0].text);
-    expect(reviewData).toHaveProperty('filmography');
-    expect(reviewData).toHaveProperty('timeline');
-    expect(reviewData).toHaveProperty('milestones');
-    expect(reviewData).toHaveProperty('obituary');
-
-    // Test history with view='events' and view='milestones'
+    // Test history view='events'
     const histEventsRes: any = handle({
       jsonrpc: '2.0',
-      id: 13,
+      id: 11,
       method: 'tools/call',
       params: { name: 'history', arguments: { game_id, view: 'events' } },
     });
@@ -131,9 +119,56 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     const events = JSON.parse(histEventsRes.content[0].text);
     expect(Array.isArray(events)).toBe(true);
     expect(events.length).toBeGreaterThan(0);
+    expect(events[0]).toHaveProperty('kind');
+    expect(events[0]).toHaveProperty('t');
+
+    // Test history view='milestones'
+    const histMilestonesRes: any = handle({
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'tools/call',
+      params: { name: 'history', arguments: { game_id, view: 'milestones' } },
+    });
+    expect(histMilestonesRes.isError).toBeFalsy();
+    const milestones = JSON.parse(histMilestonesRes.content[0].text);
+    expect(Array.isArray(milestones)).toBe(true);
+
+    // Test history view='trades' (default headlines and rich articles format)
+    const tradesHeadlinesRes: any = handle({
+      jsonrpc: '2.0',
+      id: 121,
+      method: 'tools/call',
+      params: { name: 'history', arguments: { game_id, view: 'trades' } },
+    });
+    expect(tradesHeadlinesRes.isError).toBeFalsy();
+    const headlines = JSON.parse(tradesHeadlinesRes.content[0].text);
+    expect(Array.isArray(headlines)).toBe(true);
+
+    const tradesArticlesRes: any = handle({
+      jsonrpc: '2.0',
+      id: 122,
+      method: 'tools/call',
+      params: { name: 'history', arguments: { game_id, view: 'trades', format: 'articles' } },
+    });
+    expect(tradesArticlesRes.isError).toBeFalsy();
+    const articles = JSON.parse(tradesArticlesRes.content[0].text);
+    expect(Array.isArray(articles)).toBe(true);
+
+    // Test obituary
+    const obitRes: any = handle({
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'obituary', arguments: { game_id } },
+    });
+    expect(obitRes.isError).toBeFalsy();
+    const obit = JSON.parse(obitRes.content[0].text);
+    expect(obit).toHaveProperty('ambition');
+    expect(obit).toHaveProperty('credits');
+    expect(obit).toHaveProperty('money');
   });
 
-  it('admin cheat mode allows direct state modification across player, films, studios and rolodex', async () => {
+  it('debug_patch provides surgical state modification across people, films, studios and edges', async () => {
     const { handle } = await import('../mcp/server.ts');
     const createRes: any = handle({
       jsonrpc: '2.0',
@@ -142,59 +177,38 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       params: { name: 'new_game', arguments: { background: 'drama_school', ambition: 'work', size: 'small', warmup_years: 0 } },
     });
     const { game_id } = JSON.parse(createRes.content[0].text);
+    const inspRes: any = handle({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'debug_inspect', arguments: { game_id, target: 'player' } } });
+    const playerId = JSON.parse(inspRes.content[0].text).id;
 
-    // 1. Cheat player cash & prestige
-    const cheatPlayerRes: any = handle({
-      jsonrpc: '2.0',
-      id: 21,
-      method: 'tools/call',
-      params: {
-        name: 'admin_cheat_player',
-        arguments: { game_id, cash: 50.0, prestige: 99, heat: 95 },
-      },
-    });
-    expect(cheatPlayerRes.isError).toBeFalsy();
-    const pData = JSON.parse(cheatPlayerRes.content[0].text);
-    expect(pData.player.cash).toBe(50.0);
-    expect(pData.player.prestige).toBe(99);
-    expect(pData.player.heat).toBe(95);
-
-    // 2. Cheat studio trust
-    const cheatStudioRes: any = handle({
+    // 1. Patch player cash, prestige, heat
+    const patchPlayerRes: any = handle({
       jsonrpc: '2.0',
       id: 22,
       method: 'tools/call',
-      params: { name: 'admin_cheat_studio', arguments: { game_id, studio_id: 0, trust: 45 } },
+      params: {
+        name: 'debug_patch',
+        arguments: { game_id, table: 'people', id: playerId, fields: { cash: 50.0, prestige: 99, heat: 95 } },
+      },
     });
-    expect(cheatStudioRes.isError).toBeFalsy();
-    const sData = JSON.parse(cheatStudioRes.content[0].text);
-    expect(sData.studio.trust).toBe(45);
+    expect(patchPlayerRes.isError).toBeFalsy();
+    const pData = JSON.parse(patchPlayerRes.content[0].text);
+    expect(pData.updated.cash).toBe(50.0);
+    expect(pData.updated.prestige).toBe(99);
+    expect(pData.updated.heat).toBe(95);
 
-    // 3. Cheat relationship
-    const cheatRelRes: any = handle({
+    // 2. Patch studio
+    const patchStudioRes: any = handle({
       jsonrpc: '2.0',
       id: 23,
       method: 'tools/call',
-      params: { name: 'admin_cheat_relationship', arguments: { game_id, person_id: 1, affinity: 85, favours_owed: 3 } },
+      params: { name: 'debug_patch', arguments: { game_id, table: 'studios', id: 0, fields: { cash: 500 } } },
     });
-    expect(cheatRelRes.isError).toBeFalsy();
-    const rData = JSON.parse(cheatRelRes.content[0].text);
-    expect(rData.relationship.affinity).toBe(85);
-    expect(rData.relationship.owed).toBe(3);
-
-    // 4. Raw set
-    const rawRes: any = handle({
-      jsonrpc: '2.0',
-      id: 24,
-      method: 'tools/call',
-      params: { name: 'admin_raw_set', arguments: { game_id, table: 'people', col: 'craft', row: 0, value: 100 } },
-    });
-    expect(rawRes.isError).toBeFalsy();
-    const rawData = JSON.parse(rawRes.content[0].text);
-    expect(rawData.raw.value).toBe(100);
+    expect(patchStudioRes.isError).toBeFalsy();
+    const sData = JSON.parse(patchStudioRes.content[0].text);
+    expect(sData.updated.cash).toBe(500);
   });
 
-  it('development slate and self-finance MCP tools function smoothly', async () => {
+  it('development slate and perform actions function smoothly', async () => {
     const { handle } = await import('../mcp/server.ts');
     const createRes: any = handle({
       jsonrpc: '2.0',
@@ -204,12 +218,12 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     });
     const { game_id } = JSON.parse(createRes.content[0].text);
 
-    // Develop project tool
+    // Develop project via perform
     const devRes: any = handle({
       jsonrpc: '2.0',
       id: 31,
       method: 'tools/call',
-      params: { name: 'develop_project', arguments: { game_id, scale: 'indie' } },
+      params: { name: 'perform', arguments: { game_id, action_id: 'develop:project:indie' } },
     });
     expect(devRes.isError).toBeFalsy();
 
@@ -223,7 +237,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(slateRes.isError).toBeFalsy();
     const slateData = JSON.parse(slateRes.content[0].text);
     expect(slateData.slate.length).toBeGreaterThan(0);
-    const filmId = slateData.slate[0].film;
+    expect(slateData.slate[0].film).toBeGreaterThanOrEqual(0);
 
     // Advance to next free quarter (answering any inbox items)
     for (let i = 0; i < 5; i++) {
@@ -250,35 +264,37 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     }
 
     // Check if project is still in development or already greenlit
-    const currentSlate: any = JSON.parse(handle({
+    const slateCallResult = handle({
       jsonrpc: '2.0',
       id: 34,
       method: 'tools/call',
       params: { name: 'development_slate', arguments: { game_id } },
-    }).content[0].text);
+    }) as any;
+    const currentSlate: any = JSON.parse(slateCallResult.content[0].text);
     if (currentSlate.slate.length > 0) {
       const polishRes: any = handle({
         jsonrpc: '2.0',
         id: 36,
         method: 'tools/call',
-        params: { name: 'polish_script', arguments: { game_id, film: currentSlate.slate[0].film } },
+        params: { name: 'perform', arguments: { game_id, action_id: `develop:polish:${currentSlate.slate[0].film}` } },
       });
       expect(polishRes.isError ? polishRes.content[0].text : '').toBe('');
     }
 
-    // Cheat cash and test self-finance on a fresh quarter
+    // Patch cash and perform self-finance on a fresh quarter
+    const lookRes2: any = handle({ jsonrpc: '2.0', id: 37, method: 'tools/call', params: { name: 'look', arguments: { game_id } } });
+    const pid = JSON.parse(lookRes2.content[0].text).status.id;
     handle({
       jsonrpc: '2.0',
-      id: 35,
+      id: 38,
       method: 'tools/call',
-      params: { name: 'admin_cheat_player', arguments: { game_id, cash: 2.0 } },
+      params: { name: 'debug_patch', arguments: { game_id, table: 'people', id: pid, fields: { cash: 2.0 } } },
     });
     // Clear any bookings by advancing to free quarter
-    let freeQuarter = false;
     for (let i = 0; i < 5; i++) {
       const adv: any = handle({
         jsonrpc: '2.0',
-        id: 36 + i,
+        id: 39 + i,
         method: 'tools/call',
         params: { name: 'advance', arguments: { game_id, steps: 1 } },
       });
@@ -293,7 +309,6 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
         });
       }
       if (advData.actions?.some((a: any) => a.id === 'pitch:self_finance' && !a.blocked)) {
-        freeQuarter = true;
         break;
       }
     }
@@ -301,7 +316,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       jsonrpc: '2.0',
       id: 60,
       method: 'tools/call',
-      params: { name: 'self_finance_film', arguments: { game_id } },
+      params: { name: 'perform', arguments: { game_id, action_id: 'pitch:self_finance' } },
     });
     expect(selfRes.isError).toBeFalsy();
   });
