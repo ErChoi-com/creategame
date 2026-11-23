@@ -605,7 +605,14 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'small_work': return { kind: 'work', text: `${String(d.kind) === 'theatre' ? 'A theatre run' : String(d.kind) === 'student' ? 'A student film' : String(d.kind) === 'commercial' ? 'A commercial' : 'Background work'}, done.${num(d.met) >= 0 ? ` You got to know ${personName(s, num(d.met))}.` : ''}` };
     case 'short': return { kind: 'work', text: d.festival ? 'Your short played a festival. People asked who you were.' : 'You made a short. It’s fine. Your friends liked it.' };
     case 'moment': return { kind: 'moment', text: d.landed === false ? 'It didn’t land. They noticed.' : d.gamble ? (num(d.delta) > 2 ? 'Something happened on that take.' : 'You’re not sure it worked.') : 'Done.' };
-    case 'pitched': return { kind: 'work', text: d.success ? `Someone said yes. You’re directing ${filmTitle(s, num(d.film), 0)}.` : 'You pitched it all quarter. Nobody bit.' };
+    case 'pitched': return {
+      kind: 'work',
+      text: d.success
+        ? `Someone said yes. You’re directing ${filmTitle(s, num(d.film), 0)}.`
+        : d.reason === 'director_jail'
+          ? 'You took meetings across town, but with your reputation in director jail, no studio would back a project of this scale.'
+          : 'You pitched it all quarter. Nobody bit.',
+    };
     case 'favour_called': return { kind: 'work', text: `${personName(s, num(d.from))} said yes. There’s a part for you in their next film.` };
     case 'favour_owed': return { kind: 'people', text: `${personName(s, num(d.from))} owes you one now.` };
     case 'agent_search': return (d.found as readonly number[]).length ? null : { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you.' };
@@ -637,22 +644,18 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
 
 // ---- the trades (part-10 §10.0) -----------------------------------------------------------------
 
-export function trades(log: EventLog, seed: number, year: number): string[] {
-  const out: string[] = [];
-  for (const e of log.since(0)) {
-    if (yearOfQ(e.t) !== year) continue;
-    const d = e.data;
-    if (e.kind === 'released' && (num(d.critic) >= 82 || num(d.gross) >= 400)) {
-      const lead = ((d.cast as readonly (readonly number[])[]) ?? []).find((x) => x[1] === 0);
-      const t = filmTitle(seed, num(d.film), num(d.installment));
-      out.push(num(d.critic) >= 82 ? `Critics are calling ${t} the film of the year.${lead ? ` ${personName(seed, lead[0] as number)} leads it.` : ''}` : `${t} is a runaway hit${lead ? ` for ${personName(seed, lead[0] as number)}` : ''}.`);
-    }
-    if (e.kind === 'won') out.push(`${personName(seed, e.actors[0] ?? 0)} wins best ${String(d.category)} performance.`);
-    if (e.kind === 'died' && (num(d.wins) > 0 || num(d.credits) >= 40)) out.push(`${personName(seed, e.actors[0] ?? 0)} has died, aged ${num(d.age)}.`);
-    if (e.kind === 'era') out.push('The industry has turned.');
-    if (e.kind === 'edit_cut' && e.data.disowned) out.push(`Creative fallout: director disowns ${filmTitle(seed, num(e.data.film), 0)} under Alan Smithee pseudonym.`);
-  }
-  return out.slice(0, 12);
-}
+export {
+  trades,
+  tradeArticles,
+  filmReviews,
+  generateRottenTomatoesReview,
+  type TradeArticle,
+  type TradeOutlet,
+  type TradeKind,
+  type CriticArchetype,
+  type CriticReview,
+  type RottenTomatoesSummary,
+  type TradeContextTables,
+} from './trades.ts';
 
 export { TYPE_WORDS, TYPES };
