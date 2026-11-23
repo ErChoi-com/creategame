@@ -33,7 +33,8 @@ export const quartersUsedLine = (used: number, total = QUARTERS_PER_YEAR) => `${
 /** An offer card's time cost, in words beside the dots. */
 export const takesQuarters = (n: number, total = QUARTERS_PER_YEAR) => `Takes ${n} of your ${total} quarters`;
 /** An offer card's fee, in words. */
-export const paysLine = (millions: number) => 'Pays ' + money(millions);
+// Session rounds fees to 0.01M, so a fee under ~$5K arrives as 0: say so in words, not "$0".
+export const paysLine = (millions: number) => (millions > 0 ? 'Pays ' + money(millions) : 'Pays next to nothing');
 
 /** Session.interact and try_advance_agent_tier each spend one actor quarter, so the button says so. */
 export const withQuarterCost = (label: string) => `${label} · 1 quarter`;

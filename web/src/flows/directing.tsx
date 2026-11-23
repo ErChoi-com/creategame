@@ -7,7 +7,7 @@ import { type FlowStep, type StepProps, useAction, useOnce } from '../components
 import { Button, ChoiceGroup, Segmented } from '../components/Inputs';
 import { Card, CardGrid, Screen, Section } from '../components/Layout';
 import { PRIMARY_DEV_ACTIONS } from '../lib/content';
-import { genreLabel, money } from '../lib/copy';
+import { aGenre, cap, genreLabel, money } from '../lib/copy';
 import type { FlowBase } from '../lib/game';
 import { toItems } from '../lib/options';
 
@@ -58,7 +58,7 @@ function Hire({ ctx, next, fail }: StepProps<DirectingCtx>) {
   }, fail);
   return (
     <Screen eyebrow="The phone rings" title={`${o.studio_name} wants you to direct.`}
-      lede={`A ${genreLabel(o.genre).toLowerCase()} picture, about ${money(o.budget_millions)}, already greenlit. Their film, your name on it.`}>
+      lede={`${cap(aGenre(o.genre, 'picture'))}, about ${money(o.budget_millions)}, already greenlit. Their film, your name on it.`}>
       <ChoiceGroup label="Hire offer" value={null}
         onChange={(v) => (v === 'yes' ? accept() : run(async () => { await ctx.game.api.declineHireOffer(); next(); }, fail))}
         items={[
