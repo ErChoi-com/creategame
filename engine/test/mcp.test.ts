@@ -132,4 +132,65 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(Array.isArray(events)).toBe(true);
     expect(events.length).toBeGreaterThan(0);
   });
+
+  it('admin cheat mode allows direct state modification across player, films, studios and rolodex', async () => {
+    const { handle } = await import('../mcp/server.ts');
+    const createRes: any = handle({
+      jsonrpc: '2.0',
+      id: 20,
+      method: 'tools/call',
+      params: { name: 'new_game', arguments: { background: 'drama_school', ambition: 'work', size: 'small', warmup_years: 0 } },
+    });
+    const { game_id } = JSON.parse(createRes.content[0].text);
+
+    // 1. Cheat player cash & prestige
+    const cheatPlayerRes: any = handle({
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: {
+        name: 'admin_cheat_player',
+        arguments: { game_id, cash: 50.0, prestige: 99, heat: 95 },
+      },
+    });
+    expect(cheatPlayerRes.isError).toBeFalsy();
+    const pData = JSON.parse(cheatPlayerRes.content[0].text);
+    expect(pData.player.cash).toBe(50.0);
+    expect(pData.player.prestige).toBe(99);
+    expect(pData.player.heat).toBe(95);
+
+    // 2. Cheat studio trust
+    const cheatStudioRes: any = handle({
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'tools/call',
+      params: { name: 'admin_cheat_studio', arguments: { game_id, studio_id: 0, trust: 45 } },
+    });
+    expect(cheatStudioRes.isError).toBeFalsy();
+    const sData = JSON.parse(cheatStudioRes.content[0].text);
+    expect(sData.studio.trust).toBe(45);
+
+    // 3. Cheat relationship
+    const cheatRelRes: any = handle({
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'tools/call',
+      params: { name: 'admin_cheat_relationship', arguments: { game_id, person_id: 1, affinity: 85, favours_owed: 3 } },
+    });
+    expect(cheatRelRes.isError).toBeFalsy();
+    const rData = JSON.parse(cheatRelRes.content[0].text);
+    expect(rData.relationship.affinity).toBe(85);
+    expect(rData.relationship.owed).toBe(3);
+
+    // 4. Raw set
+    const rawRes: any = handle({
+      jsonrpc: '2.0',
+      id: 24,
+      method: 'tools/call',
+      params: { name: 'admin_raw_set', arguments: { game_id, table: 'people', col: 'craft', row: 0, value: 100 } },
+    });
+    expect(rawRes.isError).toBeFalsy();
+    const rawData = JSON.parse(rawRes.content[0].text);
+    expect(rawData.raw.value).toBe(100);
+  });
 });

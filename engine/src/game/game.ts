@@ -6,13 +6,14 @@
  * from the story layer (§12.1). No table, draft or Action object crosses this boundary.
  */
 import { hashKey, Purpose, stream } from '../core/rng.ts';
+import { clamp } from '../core/util.ts';
 import type { WorldEvent } from '../core/events.ts';
 import { filmTitle, personName, studioName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
-import { EDGE_WORDS, edgeWord, slotsOf } from '../rolodex/edges.ts';
+import { EDGE_WORDS, edgeWord, ensure, slotsOf } from '../rolodex/edges.ts';
 import { KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { SelectShootStyle } from './beats.ts';
 import type { ShootStyleKey } from '../director/shoot_style.ts';
@@ -419,6 +420,125 @@ export class Game {
       });
     }
     return out;
+  }
+
+  /**
+   * Admin Mode / Cheats: Direct state modifiers (§user).
+   */
+  adminSetPlayer(mutations: {
+    cash?: number;
+    heat?: number;
+    prestige?: number;
+    affection?: number;
+    notoriety?: number;
+    craft?: number;
+    gift?: number;
+    drive?: number;
+    spendingFloor?: number;
+  }): Record<string, number> {
+    const d = new WorldDraft(this.w);
+    const pid = d.field('player').id;
+    if (pid < 0) throw new Error('No active player in world');
+    const p = d.people;
+    if (mutations.cash !== undefined) p.set('cash', pid, mutations.cash);
+    if (mutations.heat !== undefined) p.set('heat', pid, clamp(mutations.heat, 0, 100));
+    if (mutations.prestige !== undefined) p.set('prestige', pid, clamp(mutations.prestige, 0, 100));
+    if (mutations.affection !== undefined) p.set('affection', pid, clamp(mutations.affection, 0, 100));
+    if (mutations.notoriety !== undefined) p.set('notoriety', pid, clamp(mutations.notoriety, 0, 100));
+    if (mutations.craft !== undefined) p.set('craft', pid, clamp(mutations.craft, 0, 100));
+    if (mutations.gift !== undefined) p.set('gift', pid, clamp(mutations.gift, 0, 100));
+    if (mutations.drive !== undefined) p.set('drive', pid, clamp(mutations.drive, 0, 100));
+    if (mutations.spendingFloor !== undefined) p.set('floor', pid, Math.max(0.06, mutations.spendingFloor));
+    this.w = d.seal();
+    return {
+      cash: p.get('cash', pid),
+      heat: p.get('heat', pid),
+      prestige: p.get('prestige', pid),
+      affection: p.get('affection', pid),
+      notoriety: p.get('notoriety', pid),
+      craft: p.get('craft', pid),
+      gift: p.get('gift', pid),
+      drive: p.get('drive', pid),
+    };
+  }
+
+  adminSetFilm(filmId: number, mutations: {
+    budget?: number;
+    script?: number;
+    momentum?: number;
+    stage?: number;
+    chaos?: number;
+    shootStyle?: number;
+    dirFee?: number;
+    dirPoints?: number;
+  }): Record<string, number> {
+    const d = new WorldDraft(this.w);
+    const f = d.films;
+    if (filmId < 0 || filmId >= f.count) throw new Error(`Film ${filmId} does not exist`);
+    if (mutations.budget !== undefined) f.set('budget', filmId, mutations.budget);
+    if (mutations.script !== undefined) f.set('script', filmId, clamp(mutations.script, 0, 100));
+    if (mutations.momentum !== undefined) f.set('momentum', filmId, clamp(mutations.momentum, 0, 1));
+    if (mutations.stage !== undefined) f.set('stage', filmId, mutations.stage);
+    if (mutations.chaos !== undefined) f.set('chaos', filmId, clamp(mutations.chaos, 0, 1));
+    if (mutations.shootStyle !== undefined) f.set('shootStyle', filmId, mutations.shootStyle);
+    if (mutations.dirFee !== undefined) f.set('dirFee', filmId, mutations.dirFee);
+    if (mutations.dirPoints !== undefined) f.set('dirPoints', filmId, mutations.dirPoints);
+    this.w = d.seal();
+    return {
+      film: filmId,
+      budget: f.get('budget', filmId),
+      script: f.get('script', filmId),
+      momentum: f.get('momentum', filmId),
+      stage: f.get('stage', filmId),
+    };
+  }
+
+  adminForceGreenlight(filmId: number): { film: number; stage: string; start: number; quarters: number } {
+    const d = new WorldDraft(this.w);
+    const f = d.films;
+    if (filmId < 0 || filmId >= f.count) throw new Error(`Film ${filmId} does not exist`);
+    f.set('stage', filmId, STAGE.casting);
+    f.set('momentum', filmId, 0.95);
+    const q = d.field('q');
+    f.set('start', filmId, q + 1);
+    this.w = d.seal();
+    return {
+      film: filmId,
+      stage: 'casting',
+      start: q + 1,
+      quarters: f.get('quarters', filmId),
+    };
+  }
+
+  adminSetRelationship(targetPersonId: number, affinityVal: number, favoursOwed = 0): { affinity: number; owed: number } {
+    const d = new WorldDraft(this.w);
+    const pid = d.field('player').id;
+    if (pid < 0) throw new Error('No active player in world');
+    const year = yearOf(d.field('q'));
+    const row = ensure(d.edges, pid, targetPersonId, year);
+    d.edges.set('aff', row, clamp(affinityVal, -100, 100));
+    d.edges.set('owed', row, clamp(favoursOwed, 0, 10));
+    this.w = d.seal();
+    return { affinity: affinityVal, owed: favoursOwed };
+  }
+
+  adminSetStudioTrust(studioId: number, trustVal: number): { studioId: number; trust: number } {
+    const d = new WorldDraft(this.w);
+    const clampedTrust = clamp(trustVal, -50, 50);
+    setPlayer(d, (p) => ({
+      goodwill: { ...p.goodwill, [studioId]: clampedTrust },
+    }));
+    this.w = d.seal();
+    return { studioId, trust: clampedTrust };
+  }
+
+  adminRawSet(table: 'people' | 'films' | 'cast' | 'edges' | 'studios' | 'franchises', col: string, row: number, value: number): { table: string; col: string; row: number; value: number } {
+    const d = new WorldDraft(this.w);
+    const t = (d as any)[table];
+    if (!t) throw new Error(`Unknown table ${table}`);
+    t.set(col, row, value);
+    this.w = d.seal();
+    return { table, col, row, value };
   }
 
   /** Everyone whose name contains `name` (names repeat, so every match is returned). */
