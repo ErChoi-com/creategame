@@ -149,9 +149,68 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'crew_departments',
-    description: 'List the 5 key unit crew positions (Cinematographer, Picture Editor, Composer, Production Designer, 1st AD) and their production responsibilities (§14.3, §15.6).',
+    description: 'List the 3 key unit crew aspects (Cinematographer for Visuals, Picture Editor for Editorial, Composer for Sound) with one lead responsible per aspect (§14.3, §15.6).',
     inputSchema: { type: 'object', properties: {} },
     run: () => Object.entries(CREW_LABELS).map(([dept, info]) => ({ department: dept, ...info })),
+  },
+  {
+    name: 'studio_expectations',
+    description: 'Check studio expectations, studio goodwill, and director jail status across all studios (§14.8).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => ({ expectations: game(a.game_id).studioExpectations() }),
+  },
+  {
+    name: 'negotiate_deal',
+    description: 'Negotiate deal terms on a booked role or directing gig: counter for higher fee, profit points, script approval, or final cut (§14.11, §15.8).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        strategy: str('Negotiation strategy.', { enum: ['push_fee', 'trade_points', 'creative_clause', 'final_cut'] }),
+      },
+      required: ['game_id', 'strategy'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const inbox = g.inbox();
+      const dealItem = inbox.find((x) => x.kind === 'deal' || x.kind === 'directing');
+      if (!dealItem) throw new Error('No pending deal or directing offer to negotiate in inbox.');
+      let targetOptionKey = '';
+      if (dealItem.kind === 'deal') {
+        if (a.strategy === 'push_fee') targetOptionKey = 'counter:';
+        else if (a.strategy === 'trade_points') targetOptionKey = 'points:';
+        else if (a.strategy === 'creative_clause') targetOptionKey = 'creative_clause:';
+        else targetOptionKey = 'fee:';
+      } else {
+        if (a.strategy === 'push_fee' || a.strategy === 'trade_points') targetOptionKey = 'direct:counter:';
+        else if (a.strategy === 'final_cut') targetOptionKey = 'direct:final_cut:';
+        else targetOptionKey = 'direct:yes:';
+      }
+      const opt = dealItem.options.find((o) => o.id.includes(targetOptionKey)) ?? dealItem.options[0];
+      const news = g.answer(dealItem.id, opt.id);
+      return { news, negotiated: opt.label, ...hub(g) };
+    },
+  },
+  {
+    name: 'creative_input',
+    description: 'Choose your creative approach on set during production: character_arc (+fit/notices), elevate_subtext (+critic), or adlib_take (gamble for transcendent performance) (§14.11, §15.8).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        approach: str('Creative approach key.', { enum: ['character_arc', 'elevate_subtext', 'adlib_take'] }),
+      },
+      required: ['game_id', 'approach'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const inbox = g.inbox();
+      const creativeItem = inbox.find((x) => x.about === 'creative_input');
+      if (!creativeItem) throw new Error('No pending creative input moment on set in inbox.');
+      const opt = creativeItem.options.find((o) => o.id.includes(a.approach)) ?? creativeItem.options[0];
+      const news = g.answer(creativeItem.id, opt.id);
+      return { news, approach: opt.label, ...hub(g) };
+    },
   },
   {
     name: 'set_spending',

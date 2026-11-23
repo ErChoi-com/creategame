@@ -41,7 +41,7 @@ export const FILMS = {
   start: 'i32', quarters: 'u8', release: 'i32', franchise: 'i32', installment: 'u8',
   quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
   cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
-  momentum: 'f32', shootStyle: 'u8',
+  momentum: 'f32', shootStyle: 'u8', dirFee: 'f32', dirPoints: 'f32',
 } as const satisfies Schema;
 
 export const CAST = {

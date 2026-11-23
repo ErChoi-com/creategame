@@ -123,7 +123,21 @@ export function playCareerViaMCP(seed: number, archetype: Archetype = 'prize'): 
       } else if (item.kind === 'directing') {
         // Directing offer
         if (archetype === 'auteur') {
-          chosen = open.find((o: any) => o.id.startsWith('direct:yes'))?.id ?? item.defaultOption;
+          chosen = open.find((o: any) => o.id.includes('direct:final_cut') || o.id.includes('direct:counter') || o.id.startsWith('direct:yes'))?.id ?? item.defaultOption;
+        }
+      } else if (item.kind === 'deal') {
+        if (archetype === 'blockbuster') {
+          chosen = open.find((o: any) => o.id.includes('counter') || o.id.includes('points'))?.id ?? item.defaultOption;
+        } else if (archetype === 'auteur' || archetype === 'prize') {
+          chosen = open.find((o: any) => o.id.includes('creative_clause') || o.id.includes('points'))?.id ?? item.defaultOption;
+        }
+      } else if (item.about === 'creative_input') {
+        if (archetype === 'auteur') {
+          chosen = open.find((o: any) => o.id.includes('elevate_subtext'))?.id ?? item.defaultOption;
+        } else if (archetype === 'prize') {
+          chosen = open.find((o: any) => o.id.includes('adlib_take') || o.id.includes('character_arc'))?.id ?? item.defaultOption;
+        } else {
+          chosen = open.find((o: any) => o.id.includes('character_arc'))?.id ?? item.defaultOption;
         }
       }
 

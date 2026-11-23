@@ -20,9 +20,10 @@ import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
 import type { WorldDraft } from './draft.ts';
-import { player, setPlayer } from './inbox.ts';
+import { isPlayer, player, setPlayer } from './inbox.ts';
 import { releaseLift } from '../life/team.ts';
-import { BILLING, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { calculateBackendBonus } from '../leverage/deals.ts';
+import { BILLING, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
@@ -211,8 +212,40 @@ export function release(d: WorldDraft, seed: number): void {
       p.set('prestige', dir, clamp(p.get('prestige', dir) + 0.8 * deltaPrestige(1, dc, rec.critic, rec.critic), 0, 100));
       p.set('heat', dir, clamp(p.get('heat', dir) + 0.6 * deltaHeat(1, dc, budget, rec.roi, rec.audience), 0, 100));
       p.set('yFlags', dir, p.get('yFlags', dir) | 4 | 1);
-      p.set('yIncome', dir, p.get('yIncome', dir) + 0.03 * budget);
+      const dirFee = f.get('dirFee', film);
+      const dirBase = dirFee > 0 ? dirFee : 0.03 * budget;
+      const dirPoints = f.get('dirPoints', film);
+      const dirBackend = dirPoints > 0 ? calculateBackendBonus(profit, dirPoints, false) : 0;
+      p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
       p.set('lastCredit', dir, year);
+
+      // Studio expectation and director jail evaluation (§14.8)
+      const studio = f.get('studio', film);
+      const kindStr = KINDS[f.get('kind', film)];
+      let expectation: 'awards' | 'blockbuster' | 'profitable' = 'profitable';
+      if (kindStr === 'prestige') expectation = 'awards';
+      else if (budget >= 55) expectation = 'blockbuster';
+
+      let met = false;
+      let deltaTrust = 0;
+      if (expectation === 'awards') {
+        met = rec.critic >= 66;
+        deltaTrust = met ? 8 : -8;
+      } else if (expectation === 'blockbuster') {
+        met = rec.roi >= 1.40 && rec.gross >= budget * 1.6;
+        deltaTrust = met ? 10 : -14;
+      } else {
+        met = rec.roi >= 1.05;
+        deltaTrust = met ? 5 : -7;
+      }
+      const inJail = !met && ((budget >= 60 && rec.roi < 0.50) || (rec.roi < 0.40 && rec.critic < 45));
+
+      if (isPlayer(d, dir)) {
+        setPlayer(d, (pl) => ({
+          goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) + deltaTrust, -50, 50) },
+        }));
+        d.emit('studio_expectation', [dir], { film, expectation, met, deltaTrust, inJail });
+      }
     }
     const prevRelease = f.get('franchise', film) >= 0 ? d.franchises.get('ev', f.get('franchise', film)) : -1;
     const mine = player(d).bookings.find((b) => b.film === film);
@@ -224,6 +257,22 @@ export function release(d: WorldDraft, seed: number): void {
       edit: r2(z[0]), demand: r1(demand), cast: castOut, marketing: r3(rec.marketing), profit: r3(profit),
     }, causes);
     f.set('ev', film, ev);
+    // Festival circuit premiere (§10.3)
+    const qRel = f.get('release', film);
+    const qInYear = quarterOf(qRel);
+    const isFestivalCandidate = (KINDS[f.get('kind', film)] === 'prestige' || budget <= 30) && (qInYear === 0 || qInYear === 1 || qInYear === 2);
+    if (isFestivalCandidate && (mine || (dir >= 0 && isPlayer(d, dir)))) {
+      const festName = qInYear === 0 ? 'sundance' : qInYear === 1 ? 'cannes' : 'venice';
+      const rFest = stream(d.field('seed'), Purpose.awards, film, qRel);
+      const festBuzz = Math.round((rec.critic >= 64 ? (rec.critic - 60) * 0.4 + rFest.uniform(1, 3.5) : 0) * 10) / 10;
+      const acquired = budget <= 15 ? rec.critic >= 58 && rFest.chance(0.65) : false;
+      if (festBuzz > 0 || acquired) {
+        if (dir >= 0) p.set('prestige', dir, clamp(p.get('prestige', dir) + 2, 0, 100));
+        d.emit('festival_premiere', [...(dir >= 0 ? [dir] : []), ...castOut.map((x) => x[0] as number)], {
+          film, festival: festName, acquired, buzz: festBuzz,
+        }, [ev]);
+      }
+    }
     for (const i of favours) if (d.near(i)) d.emit('favour_owed', [dir, i], { film, from: dir, to: i }, [ev]);
     franchiseAfter(d, film, lead, rec.audience, rec.roi, year, r.float(), ev);
     if (mine) setPlayer(d, (x) => ({ bookings: x.bookings.filter((b) => b.film !== film) }));

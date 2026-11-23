@@ -22,6 +22,7 @@ import { publicistShield } from '../life/team.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
 import { hasFinalCut, resolveEdit } from '../director/edit.ts';
+import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
@@ -50,8 +51,20 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
     pushItem(d, { kind: 'holdout', film, about: 'holdout', options: [new SignAsIs(castRow), new HoldOut(castRow)], defaultIndex: 0, deadline: q }, [cause]);
     return;
   }
-  if (billing === 0 && standingOfPlayer(d) >= 22 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel')) {
-    pushItem(d, { kind: 'deal', film, about: 'points', options: [new TakeFee(castRow), new TakePoints(castRow)], defaultIndex: 0, deadline: q }, [cause]);
+  if (billing <= 1 && standingOfPlayer(d) >= 15 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel' || kind === 'prestige')) {
+    pushItem(d, {
+      kind: 'deal',
+      film,
+      about: 'points',
+      options: [
+        new TakeFee(castRow),
+        new TakePoints(castRow),
+        new CounterFee(castRow),
+        new TradeFeeForCreativeApproval(castRow),
+      ],
+      defaultIndex: 0,
+      deadline: q,
+    }, [cause]);
   }
 }
 
@@ -131,6 +144,19 @@ export function beats(d: WorldDraft, seed: number): void {
       }
     }
     if (q < b.start || q >= b.start + b.quarters) continue;
+    if (b.momentsAsked <= 1) {
+      const hasScriptApproval = (d.cast.get('flags', b.castRow) & 8) !== 0;
+      const highCraft = d.people.get('craft', pid) >= 60;
+      if (hasScriptApproval || highCraft) {
+        const rCreative = stream(seed, Purpose.creative, b.film, q);
+        if (hasScriptApproval || rCreative.chance(0.35)) {
+          const creativeOptions: CreativeApproach[] = ['character_arc', 'elevate_subtext', 'adlib_take'];
+          const options = creativeOptions.map((a) => new ChooseCreativeInput(b.castRow, a));
+          pushItem(d, { kind: 'moment', film: b.film, about: 'creative_input', options, defaultIndex: 0, deadline: q }, b.events);
+          setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 1 } : x)) }));
+        }
+      }
+    }
     const r = stream(seed, Purpose.shoot, b.film, q);
     const happened = MOMENTS.filter((m) => r.chance(momentOdds(d, b.film, b.castRow, m))).slice(0, 2);
     for (const m of happened) {
@@ -262,6 +288,160 @@ export class TakePoints extends WorldAction {
     d.cast.set('points', this.castRow, 0.06);
     const film = d.cast.get('film', this.castRow);
     noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'points', fee: d.cast.get('fee', this.castRow) }));
+  }
+}
+
+export class CounterFee extends WorldAction {
+  readonly key = 'deal_counter';
+  readonly id: string;
+  constructor(readonly castRow: number) { super(); this.id = `counter:${castRow}`; }
+  describe(w: World): ActionView {
+    const fee = w.cast.get('fee', this.castRow);
+    const ask = Math.round(fee * 1.35 * 1000) / 1000;
+    return {
+      id: this.id,
+      group: 'deal',
+      label: 'Counter for higher fee',
+      detail: `Push for ${money(ask)} (+35%). Your leverage determines whether the studio accepts, compromises, or balks.`,
+      cost: 'leverage',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const film = d.cast.get('film', this.castRow);
+    const studio = d.films.get('studio', film);
+    const studioKind = d.studios.get('kind', studio);
+    const pid = player(d).id;
+    const initialFee = d.cast.get('fee', this.castRow);
+    const budget = d.films.get('budget', film);
+    const standing = standingOfPlayer(d);
+    const agent = d.people.get('agent', pid);
+    const reach = agent >= 0 ? d.people.get('heat', agent) : 0;
+    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const lev = calculateNegotiationLeverage(standing, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
+    const result = evaluateCounterOffer('push_fee', initialFee, lev, budget, false, r);
+
+    d.cast.set('fee', this.castRow, result.revisedTerms.fee);
+    if (result.goodwillDelta !== 0) {
+      setPlayer(d, (p) => ({
+        goodwill: { ...p.goodwill, [studio]: clamp((p.goodwill[studio] ?? 0) + result.goodwillDelta, -50, 50) },
+      }));
+    }
+    noteOnBooking(d, film, d.emit('deal', [pid], { film, choice: 'counter_fee', fee: result.revisedTerms.fee, outcome: result.outcome }));
+  }
+}
+
+export class TradeFeeForCreativeApproval extends WorldAction {
+  readonly key = 'deal_creative';
+  readonly id: string;
+  constructor(readonly castRow: number) { super(); this.id = `creative_clause:${castRow}`; }
+  describe(w: World): ActionView {
+    const fee = w.cast.get('fee', this.castRow);
+    const cutFee = Math.round(fee * 0.75 * 1000) / 1000;
+    return {
+      id: this.id,
+      group: 'deal',
+      label: 'Trade fee for script approval',
+      detail: `Accept ${money(cutFee)} (-25%) in exchange for contractual script approval and on-set creative authority.`,
+      cost: 'a pay cut',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const film = d.cast.get('film', this.castRow);
+    const studio = d.films.get('studio', film);
+    const initialFee = d.cast.get('fee', this.castRow);
+    const newFee = Math.round(initialFee * 0.75 * 1000) / 1000;
+    d.cast.set('fee', this.castRow, newFee);
+    // Bit 8 is the script approval flag (§15.8)
+    d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | 8);
+    setPlayer(d, (p) => ({
+      goodwill: { ...p.goodwill, [studio]: clamp((p.goodwill[studio] ?? 0) + 3, -50, 50) },
+    }));
+    noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'script_approval', fee: newFee }));
+  }
+}
+
+export type CreativeApproach = 'character_arc' | 'elevate_subtext' | 'adlib_take';
+
+export class ChooseCreativeInput extends WorldAction {
+  readonly key = 'creative_input';
+  readonly id: string;
+  constructor(readonly castRow: number, readonly approach: CreativeApproach) {
+    super();
+    this.id = `creative:${castRow}:${approach}`;
+  }
+  describe(): ActionView {
+    switch (this.approach) {
+      case 'character_arc':
+        return {
+          id: this.id,
+          group: 'creative',
+          label: 'Reshape character arc',
+          detail: 'Adjust emotional beats to fit your range (+notices, +performance fit, slight script compromise).',
+          cost: 'script unity',
+        };
+      case 'elevate_subtext':
+        return {
+          id: this.id,
+          group: 'creative',
+          label: 'Elevate thematic subtext',
+          detail: 'Inject moral ambiguity and nuanced undertones (+critic praise, slightly less populist).',
+          cost: 'commercial appeal',
+        };
+      case 'adlib_take':
+        return {
+          id: this.id,
+          group: 'creative',
+          label: 'Go unscripted (ad-lib)',
+          detail: 'Break script during a pivotal scene. High craft can deliver a transcendent take; failure causes friction.',
+          cost: 'a gamble',
+        };
+    }
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const c = d.cast;
+    const p = d.people;
+    const pid = player(d).id;
+    const film = c.get('film', this.castRow);
+    const dir = d.films.get('director', film);
+    const year = yearOf(d.field('q'));
+
+    let landed = true;
+    let delta = 0;
+
+    switch (this.approach) {
+      case 'character_arc': {
+        delta = Math.round((4.0 + r.uniform(0, 3.5)) * 10) / 10;
+        c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
+        d.films.set('script', film, clamp(d.films.get('script', film) - 2, 5, 98));
+        break;
+      }
+      case 'elevate_subtext': {
+        delta = Math.round((3.0 + r.uniform(0, 3.0)) * 10) / 10;
+        d.films.set('script', film, clamp(d.films.get('script', film) + delta, 5, 98));
+        break;
+      }
+      case 'adlib_take': {
+        const craft = p.get('craft', pid);
+        const gift = p.get('gift', pid);
+        landed = (craft + gift) / 2 + r.gauss(0, 12) >= 60;
+        if (landed) {
+          // Bit 4 is the transcendent performance bit (§12.3)
+          c.set('flags', this.castRow, c.get('flags', this.castRow) | 4);
+          delta = Math.round((7.0 + r.uniform(0, 4.0)) * 10) / 10;
+          c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
+          p.set('heat', pid, clamp(p.get('heat', pid) + 4, 0, 100));
+          if (dir >= 0) nudge(d.edges, dir, pid, 6, year);
+        } else {
+          delta = -3.5;
+          c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
+          if (dir >= 0) nudge(d.edges, dir, pid, -4, year);
+        }
+        break;
+      }
+    }
+    p.set('drive', pid, clamp(p.get('drive', pid) + 2, 0, 100));
+    const actors = [pid, ...(dir >= 0 ? [dir] : [])];
+    noteOnBooking(d, film, d.emit('creative_input', actors, { film, approach: this.approach, landed, delta }));
   }
 }
 

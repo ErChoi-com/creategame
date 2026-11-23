@@ -1,13 +1,11 @@
 /**
  * design/open-calendar-redesign.md §14.3, §14.11, §15.6 and part-07-the-director.md §7.9 —
- * The Unit: cinematographer, editor, composer, production designer, first AD.
+ * The Unit: streamlined so exactly one person is responsible for each production aspect:
+ * - Visual aspect: Cinematographer (Director of Photography)
+ * - Editorial aspect: Picture Editor
+ * - Sound aspect: Composer
  *
- * Each department brings a distinct mechanical lever to production:
- * - Cinematographer: visual polish, craft synergy, and camera language.
- * - Editor: picture editing, test screening stability, and post-production luck.
- * - Composer: musical identity and audience emotional resonance.
- * - Production Designer: set richness and world authenticity.
- * - First AD: set discipline, schedule efficiency, directly mitigates chaos and budget overage.
+ * Adheres to Single Responsibility Principle (SOLID) with organic variability.
  */
 import { clamp } from '../core/util.ts';
 import type { Rng } from '../core/rng.ts';
@@ -16,8 +14,6 @@ export const CREW_DEPARTMENTS = [
   'cinematographer',
   'editor',
   'composer',
-  'production_designer',
-  'first_ad',
 ] as const;
 
 export type CrewDepartment = (typeof CREW_DEPARTMENTS)[number];
@@ -34,32 +30,40 @@ export interface UnitCrew {
   readonly cinematographer?: CrewMember;
   readonly editor?: CrewMember;
   readonly composer?: CrewMember;
-  readonly production_designer?: CrewMember;
-  readonly first_ad?: CrewMember;
 }
 
-export const CREW_LABELS: Record<CrewDepartment, { title: string; duty: string }> = {
-  cinematographer: { title: 'Director of Photography', duty: 'Visual language and lighting' },
-  editor: { title: 'Picture Editor', duty: 'Pacing, cut coherence, and test screening resonance' },
-  composer: { title: 'Composer', duty: 'Original score and emotional thematic identity' },
-  production_designer: { title: 'Production Designer', duty: 'Sets, color palette, and atmosphere' },
-  first_ad: { title: '1st Assistant Director', duty: 'Set logistics, schedule pace, and chaos control' },
+export const CREW_LABELS: Record<CrewDepartment, { title: string; aspect: string; duty: string }> = {
+  cinematographer: {
+    title: 'Director of Photography',
+    aspect: 'Visual',
+    duty: 'Visual language, lighting, and camera framing',
+  },
+  editor: {
+    title: 'Picture Editor',
+    aspect: 'Editorial',
+    duty: 'Cut pacing, narrative coherence, and test screening resonance',
+  },
+  composer: {
+    title: 'Composer',
+    aspect: 'Sound',
+    duty: 'Original musical score and emotional thematic identity',
+  },
 };
 
 /**
- * Calculates efficiency and chaos mitigation from the 1st AD (§7.9):
- * A skilled and loyal 1st AD significantly lowers production chaos and overage risk.
+ * Visual aspect lead (§7.9):
+ * Cinematographer's skill and loyalty shape visual craft lift.
  */
-export function calculateScheduleControl(firstAdSkill = 50, firstAdAffinity = 0, noise = 0): number {
-  const normSkill = clamp(firstAdSkill / 100, 0, 1);
-  const normAff = clamp(firstAdAffinity / 50, -0.5, 1.0);
-  // Returns delta to chaos (-0.25 to +0.10)
-  return clamp(-0.20 * normSkill - 0.08 * normAff + noise, -0.30, 0.15);
+export function calculateVisualSynergy(dpSkill = 50, dpAffinity = 0, noise = 0): number {
+  const normSkill = (dpSkill - 50) / 50;
+  const normAff = clamp(dpAffinity / 50, -0.5, 1.0);
+  const delta = clamp(4.0 * normSkill + 1.5 * normAff + noise, -4.0, 5.0);
+  return Math.round(delta * 10) / 10;
 }
 
 /**
- * Calculates editing bonus from picture editor (§7.7, §7.9):
- * A master editor shifts post luck mean upward and tightens the spread.
+ * Editorial aspect lead (§7.7, §7.9):
+ * Picture editor shifts post luck mean upward and tightens the spread.
  */
 export function calculateEditorSynergy(editorSkill = 50, editorAffinity = 0, noise = 0): { meanShift: number; spreadScale: number } {
   const normSkill = (editorSkill - 50) / 50;
@@ -70,33 +74,37 @@ export function calculateEditorSynergy(editorSkill = 50, editorAffinity = 0, noi
 }
 
 /**
- * Calculates visual and sound quality contribution from DP, Designer, and Composer (§7.9):
- * Contributes a combined creative lift to reception.
+ * Sound aspect lead (§7.9):
+ * Composer provides emotional score resonance and sound craft lift.
+ */
+export function calculateSoundSynergy(composerSkill = 50, noise = 0): number {
+  const normSkill = (composerSkill - 50) / 50;
+  const delta = clamp(4.0 * normSkill + noise, -4.0, 5.0);
+  return Math.round(delta * 10) / 10;
+}
+
+/**
+ * Combined creative lift helper across visual and sound leads.
  */
 export function calculateCreativeUnitLift(
   dpSkill = 50,
-  designerSkill = 50,
   composerSkill = 50,
   noise = 0,
 ): { visualCraftDelta: number; soundCraftDelta: number } {
-  const vLift = clamp(0.06 * (dpSkill - 50) + 0.04 * (designerSkill - 50) + noise, -4.0, 5.0);
-  const sLift = clamp(0.08 * (composerSkill - 50) + noise, -4.0, 5.0);
   return {
-    visualCraftDelta: Math.round(vLift * 10) / 10,
-    soundCraftDelta: Math.round(sLift * 10) / 10,
+    visualCraftDelta: calculateVisualSynergy(dpSkill, 0, noise),
+    soundCraftDelta: calculateSoundSynergy(composerSkill, noise),
   };
 }
 
 /**
- * Calculates standard salary quote for crew member based on skill and department scale (§14.11).
+ * Standard salary quote for department lead based on skill and scale (§14.11).
  */
 export function calculateCrewQuote(department: CrewDepartment, skill: number, rng?: Rng): number {
   const baseSalary: Record<CrewDepartment, number> = {
     cinematographer: 0.15,
     editor: 0.12,
     composer: 0.10,
-    production_designer: 0.10,
-    first_ad: 0.08,
   };
   const base = baseSalary[department] ?? 0.10;
   const skillFactor = Math.exp(0.02 * (skill - 50));

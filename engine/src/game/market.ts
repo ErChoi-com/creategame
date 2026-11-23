@@ -15,6 +15,7 @@ import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/per
 import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
+import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { affinity, hasClash, slotsOf } from '../rolodex/edges.ts';
 import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { sequelChance } from '../genre/franchise.ts';
@@ -451,6 +452,91 @@ export class AcceptDirecting extends WorldAction {
   }
 }
 
+export class CounterDirectingDeal extends WorldAction {
+  readonly key = 'counter_directing';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `direct:counter:${film}`; }
+  override blocked(w: World): string | null {
+    const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
+    return (w.people.get('booked', w.player.id) & mask) !== 0 ? 'You’re booked for those quarters.' : null;
+  }
+  describe(w: World): ActionView {
+    const budget = w.films.get('budget', this.film);
+    const askFee = Math.round(0.04 * budget * 1000) / 1000;
+    return {
+      id: this.id,
+      group: 'directing',
+      label: 'Counter: fee + backend points',
+      detail: `Push for $${askFee}M salary (4% of budget) and 5% profit points.`,
+      cost: 'studio goodwill',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const i = player(d).id;
+    const f = d.films;
+    const p = d.people;
+    const budget = f.get('budget', this.film);
+    const studio = f.get('studio', this.film);
+    const studioKind = d.studios.get('kind', studio);
+    const standingVal = standingScore(standing(p, i));
+    const agent = p.get('agent', i);
+    const reach = agent >= 0 ? p.get('heat', agent) : 0;
+    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const lev = calculateNegotiationLeverage(standingVal, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
+    const result = evaluateCounterOffer('push_fee', 0.03 * budget, lev, budget, true, r);
+
+    setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'accepted' as const } : e)) }));
+    f.set('director', this.film, i);
+    f.set('dirFee', this.film, result.revisedTerms.fee);
+    f.set('dirPoints', this.film, 0.05);
+    p.set('role', i, p.get('role', i) | ROLE.director);
+    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
+    if (result.goodwillDelta !== 0) {
+      setPlayer(d, (x) => ({
+        goodwill: { ...x.goodwill, [studio]: clamp((x.goodwill[studio] ?? 0) + result.goodwillDelta, -50, 50) },
+      }));
+    }
+    const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted', fee: result.revisedTerms.fee, points: 0.05 });
+    onBooked(d, -1, this.film, true, ev);
+  }
+}
+
+export class NegotiateFinalCut extends WorldAction {
+  readonly key = 'negotiate_final_cut';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `direct:final_cut:${film}`; }
+  override blocked(w: World): string | null {
+    const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
+    return (w.people.get('booked', w.player.id) & mask) !== 0 ? 'You’re booked for those quarters.' : null;
+  }
+  describe(w: World): ActionView {
+    const budget = w.films.get('budget', this.film);
+    const cutFee = Math.round(0.02 * budget * 1000) / 1000;
+    return {
+      id: this.id,
+      group: 'directing',
+      label: 'Trade salary for Final Cut',
+      detail: `Take $${cutFee}M salary (2% of budget) in exchange for contractual Final Cut authority.`,
+      cost: 'salary reduction',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const f = d.films;
+    const p = d.people;
+    const budget = f.get('budget', this.film);
+    const cutFee = Math.round(0.02 * budget * 1000) / 1000;
+
+    setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'accepted' as const } : e)) }));
+    f.set('director', this.film, i);
+    f.set('dirFee', this.film, cutFee);
+    p.set('role', i, p.get('role', i) | ROLE.director);
+    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
+    const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted', fee: cutFee, finalCut: true });
+    onBooked(d, -1, this.film, true, ev);
+  }
+}
+
 /** Turn the studio's offer down. The studio looks for another director. */
 export class DeclineDirecting extends WorldAction {
   readonly key = 'decline_directing';
@@ -567,7 +653,23 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     if (best < 0) { f.set('stage', film, STAGE.dead); return offered; }
     if (best === playerId) {
       // The studio picked you: ask, rather than assign. Your answer, or the default (decline), comes first.
-      pushItem(d, { kind: 'directing', film, about: String(film), options: [new AcceptDirecting(film), new DeclineDirecting(film)], defaultIndex: 1, deadline: q }, []);
+      pushItem(
+        d,
+        {
+          kind: 'directing',
+          film,
+          about: String(film),
+          options: [
+            new AcceptDirecting(film),
+            new CounterDirectingDeal(film),
+            new NegotiateFinalCut(film),
+            new DeclineDirecting(film),
+          ],
+          defaultIndex: 3,
+          deadline: q,
+        },
+        [],
+      );
       setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked', year: yearOf(q) }] }));
       d.emit('directing_offer', [playerId], { film, outcome: 'asked' });
       return offered;

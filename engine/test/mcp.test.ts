@@ -32,7 +32,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     }
   });
 
-  it('crew departments MCP tool is registered and lists 5 unit roles', async () => {
+  it('crew departments MCP tool lists 3 single-responsibility aspects (one lead per aspect)', async () => {
     const { handle } = await import('../mcp/server.ts');
     const res: any = handle({
       jsonrpc: '2.0',
@@ -42,13 +42,34 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     });
     expect(res.isError).toBeFalsy();
     const data = JSON.parse(res.content[0].text);
-    expect(data.length).toBe(5);
+    expect(data.length).toBe(3);
     expect(data.map((d: any) => d.department)).toEqual([
       'cinematographer',
       'editor',
       'composer',
-      'production_designer',
-      'first_ad',
     ]);
+  });
+
+  it('studio expectations and director jail MCP tool works', async () => {
+    const { handle } = await import('../mcp/server.ts');
+    const createRes: any = handle({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'new_game', arguments: { background: 'drama_school', ambition: 'work', size: 'small', warmup_years: 1 } },
+    });
+    const { game_id } = JSON.parse(createRes.content[0].text);
+    const expRes: any = handle({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'studio_expectations', arguments: { game_id } },
+    });
+    expect(expRes.isError).toBeFalsy();
+    const { expectations } = JSON.parse(expRes.content[0].text);
+    expect(expectations.length).toBeGreaterThan(0);
+    expect(expectations[0]).toHaveProperty('studioId');
+    expect(expectations[0]).toHaveProperty('trust');
+    expect(expectations[0]).toHaveProperty('inDirectorJail');
   });
 });

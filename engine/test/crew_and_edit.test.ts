@@ -7,7 +7,8 @@ import {
   calculateCreativeUnitLift,
   calculateCrewQuote,
   calculateEditorSynergy,
-  calculateScheduleControl,
+  calculateSoundSynergy,
+  calculateVisualSynergy,
   CREW_DEPARTMENTS,
   CREW_LABELS,
 } from '../src/director/crew.ts';
@@ -15,30 +16,27 @@ import {
   hasFinalCut,
   resolveEdit,
   steeredPostLuck,
-  studioPostLuck,
   FINAL_CUT_PRESTIGE_THRESHOLD,
-  TEST_SCREENING_BAD_THRESHOLD,
 } from '../src/director/edit.ts';
 
 describe('unit crew departments and effects (§14.3, §15.6)', () => {
-  it('covers all five required department roles', () => {
+  it('covers the single-responsibility aspects (visual, editorial, sound)', () => {
     expect(CREW_DEPARTMENTS).toEqual([
       'cinematographer',
       'editor',
       'composer',
-      'production_designer',
-      'first_ad',
     ]);
     for (const d of CREW_DEPARTMENTS) {
       expect(CREW_LABELS[d].title.length).toBeGreaterThan(0);
+      expect(CREW_LABELS[d].aspect.length).toBeGreaterThan(0);
       expect(CREW_LABELS[d].duty.length).toBeGreaterThan(0);
     }
   });
 
-  it('1st AD schedule control reduces chaos proportionally to skill and affinity', () => {
-    const low = calculateScheduleControl(20, 0);
-    const high = calculateScheduleControl(85, 30);
-    expect(high).toBeLessThan(low); // high reduces chaos more (more negative delta)
+  it('visual aspect (cinematographer) scales craft delta with skill and affinity', () => {
+    const low = calculateVisualSynergy(30, 0);
+    const high = calculateVisualSynergy(85, 30);
+    expect(high).toBeGreaterThan(low);
   });
 
   it('editor synergy shifts mean and tightens spread', () => {
@@ -51,8 +49,14 @@ describe('unit crew departments and effects (§14.3, §15.6)', () => {
     expect(novice.spreadScale).toBeGreaterThan(1.0); // wider variance
   });
 
+  it('sound aspect (composer) scales audio resonance', () => {
+    const novice = calculateSoundSynergy(30);
+    const master = calculateSoundSynergy(85);
+    expect(master).toBeGreaterThan(novice);
+  });
+
   it('creative unit lift calculates visual and sound contributions', () => {
-    const lift = calculateCreativeUnitLift(75, 70, 80);
+    const lift = calculateCreativeUnitLift(75, 80);
     expect(lift.visualCraftDelta).toBeGreaterThan(0);
     expect(lift.soundCraftDelta).toBeGreaterThan(0);
   });
@@ -78,7 +82,6 @@ describe('edit, test screenings, and final cut (§14.4)', () => {
     const rng = new Rng(999);
     const low = steeredPostLuck(20, 20, 30, rng);
     const high = steeredPostLuck(90, 80, 85, rng);
-    // Over many draws, high mean will exceed low mean
     expect(typeof low).toBe('number');
     expect(typeof high).toBe('number');
   });

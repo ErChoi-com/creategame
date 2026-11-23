@@ -7,7 +7,7 @@
  */
 import { hashKey, Purpose, stream } from '../core/rng.ts';
 import type { WorldEvent } from '../core/events.ts';
-import { filmTitle, personName } from '../core/names.ts';
+import { filmTitle, personName, studioName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
@@ -398,6 +398,24 @@ export class Game {
         starReliance: tend.starReliance,
         noteFrequency: tend.noteFrequency,
         noteSeverity: tend.noteSeverity,
+      });
+    }
+    return out;
+  }
+
+  /** Studio expectations and goodwill status (§14.8). */
+  studioExpectations(): Array<{ studioId: number; name: string; trust: number; inDirectorJail: boolean }> {
+    const w = this.w;
+    const s = w.studios;
+    const out: Array<{ studioId: number; name: string; trust: number; inDirectorJail: boolean }> = [];
+    const goodwill = w.player.goodwill;
+    for (let i = 0; i < s.count; i++) {
+      const trust = goodwill[i] ?? 0;
+      out.push({
+        studioId: i,
+        name: studioName(w.seed, i),
+        trust,
+        inDirectorJail: trust <= -15,
       });
     }
     return out;

@@ -77,7 +77,10 @@
     "franchise_installment",
     "script_note",
     "shoot_style",
-    "edit_cut"
+    "edit_cut",
+    "creative_input",
+    "festival_premiere",
+    "studio_expectation"
    ]
   },
   "actors": {
@@ -1773,6 +1776,115 @@
     }
    },
    "description": "Logged when post-production edit and cut resolution takes place (§14.4)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "creative_input"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "approach"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "approach": {
+        "type": "string"
+       },
+       "landed": {
+        "type": "boolean"
+       },
+       "delta": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when an actor exercises on-set creative input or an ad-lib take (§14.11, §15.8)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "festival_premiere"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "festival"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "festival": {
+        "type": "string"
+       },
+       "acquired": {
+        "type": "boolean"
+       },
+       "buzz": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when a film premieres at an international festival circuit (§10.3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "studio_expectation"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "expectation",
+       "met"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "expectation": {
+        "type": "string"
+       },
+       "met": {
+        "type": "boolean"
+       },
+       "deltaTrust": {
+        "type": "number"
+       },
+       "inJail": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   },
+   "description": "Logged when a directed film evaluates studio expectations and director jail (§14.8)."
   }
  ]
 }

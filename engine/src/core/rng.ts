@@ -38,6 +38,10 @@ export const Purpose = {
   notes: 21,
   /** Shoot style selection and overage calculation (§14.3). */
   shootStyle: 22,
+  /** Wage and deal counter-offers for actors and directors (§14.11). */
+  negotiate: 23,
+  /** Creative input and on-set improvisation choices (§15.7). */
+  creative: 24,
 } as const;
 
 function fmix32(h: number): number {
