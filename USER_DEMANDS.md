@@ -53,3 +53,23 @@
   - **Self-Casting Recognition:** Directing self-castings are acknowledged ("You cast yourself in [Film Title]").
   - **Graceful Schedule Clash Handling:** Stale inbox offer clashes no longer crash the engine with uncaught exceptions; they cleanly decline with descriptive news lines.
   - **MCP Tools Expansion:** Exposed `self_finance_film`, `develop_project`, `polish_script`, `attach_star` directly on the MCP server.
+- [x] **Phase 11 (Interactive Engine Debugger & Introspection Suite):**
+  - **Debugger vs Cheat Architecture:** Transitioned raw admin tools into a first-class interactive engine debugger (`src/debug/debugger.ts`) designed for deep introspection, mathematical transparency, non-destructive time travel, and pinpoint entity modification.
+  - **State Introspection (`debug_inspect` / `dbg.inspect`):**
+    - `player`: Inspects career standing, finances, heat, awards, unfulfilled promises, creative clauses, active calendar schedules, and current inbox items.
+    - `film`: Inspects film record, genre, budget, script quality, director, cast attachments, shooting style, unit crew, post-production state, and box office gross.
+    - `studio`: Inspects studio kind, tendencies (genre tastes, risk appetite, star reliance, note frequency/severity), slate capacity, and player trust/goodwill.
+    - `world`: Inspects macro simulation census, active production pipeline, release schedules, and 10-genre heat leaderboard.
+    - `rolodex`: Inspects full network of relationships, affinity meters, and owed favours with directors, actors, and studio heads.
+  - **Formula & Math Explainer (`debug_explain` / `dbg.explain`):**
+    - `pitch`: Step-by-step breakdown of pitch scoring (director standing vs budget difficulty, star attachment lift, relationship bonus, and greenlight odds).
+    - `development`: Momentum, package strength, script quality, and difficulty curve evaluation.
+    - `negotiation`: Player vs studio leverage metrics, counter-offer push odds, creative clause approval threshold, and backend point equity valuation.
+    - `box_office`: Multiplier breakdown, critic bias by genre, star power, buzz multiplier, and break-even revenue benchmarks.
+  - **Execution Watchpoints & Breakpoints (`debug_advance_until` / `dbg.advanceUntil`):**
+    - Step through simulation quarters until trapping on specific conditions: `inbox` (pending decisions), `offer` (acting offers received), `directing_offer` (directing pitches/offers), `film_stage` (when a targeted film reaches casting/shooting/post/released), `event` (specific event kind emitted), `metric` (threshold comparison on cash, heat, prestige, etc.), or `director_jail` (studio goodwill <= -15).
+  - **Time-Travel Snapshots & Branching (`debug_snapshot` / `dbg.snapshot*`):**
+    - Capture in-memory snapshots of full game state (`save`), restore previous states (`restore`), view snapshot catalog (`list`), and compute structural delta between two points in time (`diff`).
+  - **Surgical Entity Patching (`debug_patch` / `dbg.patchEntity`):**
+    - Safe, validated live mutation of records in `people`, `films`, `studios`, or `player` without corrupting relational integrity.
+  - **MCP Server Integration:** Exposed `debug_inspect`, `debug_explain`, `debug_advance_until`, `debug_snapshot`, `debug_patch` tools with full input validation and schemas.
