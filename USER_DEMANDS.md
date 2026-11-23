@@ -1,0 +1,29 @@
+# Callback Project — User Directives, Principles & Master Plan
+
+## 1. Core Principles & Philosophy (Non-Negotiable)
+- **Living, Breathing World:** The world is simulated systemically and runs continuously whether or not the player acts. NPCs and player share the same core rules and spine (one calendar, one standing model, one legibility engine, one rolodex).
+- **The Decision Test (§0.1):** Every system must produce a choice where two options are defensible. No chores, rote maintenance, or mathematical upkeep buttons.
+- **Player Agency & Always An Option:** The player must always have options to act—pitch projects, audition, negotiate, campaign, defend creative vision, take risks, call in favours.
+- **No Hardcoded Numbers / Organic Variability:** Never use rigid static constants for world interactions, outcomes, offers, or tendencies. Always derive values from seeded distributions, gaussians, uniform spreads, and natural variance across ranges.
+- **Prompt Budget (≤ 8 pushed prompts/year):** Quiet quarters fold without dead clicks; inbox prompts only fire when a human decision is needed.
+- **Attribution & Facts vs Story Layer:** The simulation computes and logs raw objective facts (ratings, box office, quarters, events). The story layer interprets and generates prose. Every outcome connects cleanly to its causes.
+- **OOP Design & SOLID Architecture:** Each aspect of production has a single clear owner (Single Responsibility Principle). Mechanics reuse preexisting pipelines (`WorldAction`, `ChoiceView`, `beats.ts`, `inbox.ts`) without redundant parallel subsystems.
+
+## 2. Technical & Architectural Commitments
+- **TypeScript Engine & MCP Server:** Work concurrently on the engine systems and the Model Context Protocol (MCP) server so users/agents can play Callback via JSON-RPC stdio.
+- **Continuous Subagent Playtesting:** Deploy testing subagents acting from the perspective of normal players, making authentic choices, noticing weird quirks or balance bugs, and reporting them back for rapid iteration.
+- **Deterministic RNG Streams:** Counter-based pseudo-random streams (`stream(seed, Purpose, ...)`). New purposes must use the next available integer (`negotiate: 23`, `creative: 24`).
+- **Regular Git Commits:** Regularly commit working versions to git to safeguard progress and milestone history.
+
+## 3. Systems Implementation Pipeline
+- [x] **Phase 1b:** Fix publicist booking lock (0-quarter cost) and annual heat lift scaling to resolve Prize career regression.
+- [x] **Phase 2:** Global audit events (`world_year`, `studio_year`, `franchise_installment`) with $O(1)$ counting.
+- [x] **Phase 3:** Studio tendencies (`studio/tendencies.ts`) with deterministic hash-derived taste, risk appetite, star reliance, and note frequency.
+- [x] **Phase 4:** Development & greenlight pipeline (`director/development.ts`) with momentum decay, difficulty, package strength, and greenlight probability.
+- [x] **Phase 5:** Entity interactions & script notes (`director/notes.ts`), clash avoidance, and calling in favours.
+- [x] **Phase 6:** Crew, shoot styles, budget overage risk, and final cut / disown options (`director/shoot_style.ts`).
+- [x] **MCP Server Concurrency:** Expose all new systems (development slate, script notes, shoot styles, studio tendencies) directly through MCP server tools (`shoot_styles`, `set_shoot_style`, `development_slate`, `studio_tendencies`, `negotiate_deal`, `creative_input`, `studio_expectations`).
+- [x] **Player Playthrough Subagents:** Run automated career playthrough sessions via MCP and evaluate game balance, career variety, and satisfaction (`scripts/mcp-player.ts`).
+- [x] **Phase 7 (The Unit & The Edit — Streamlined):** Unit crew cut down to 3 single-responsibility aspects: Cinematographer (Visual), Picture Editor (Editorial), Composer (Sound) with exactly one person responsible per aspect. Post-production edit resolution, test screenings, reshoots, and final cut resolution (`director/crew.ts`, `director/edit.ts`, `beats.ts`, `events.schema.json`).
+- [x] **Phase 8 (Deep Wage Negotiation & Creative Input):** Actor & director wage counter-offers (`push_fee`), backend points trade-offs (`trade_points`), creative control / script approval clauses (`creative_clause`, `SCRIPT_APPROVAL_FLAG`), on-set ad-lib takes (`adlib_take`), character arc reshaping, and subtext elevation (`leverage/deals.ts`, `beats.ts`, `market.ts`).
+- [x] **Phase 9 (Festival Circuits & Studio Expectations / Director Jail):** International festival circuit premieres (Sundance, Cannes, Venice) with festival buzz and distribution acquisition odds; studio expectations (awards, blockbuster, profitable) with trust scaling and Director Jail mechanics (§7.12, §10.3, §13.8, §14.8).
