@@ -480,6 +480,117 @@ const TOOLS: Tool[] = [
     run: (a) => ({ raw: game(a.game_id).adminRawSet(a.table as any, a.col, Number(a.row), Number(a.value)) }),
   },
   {
+    name: 'debug_inspect',
+    description: 'Debugger tool to inspect deep state of any entity or subsystem: player, person, film, studio, world, or rolodex.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        target: str('Inspection target.', { enum: ['player', 'person', 'film', 'studio', 'world', 'rolodex'] }),
+        id: { type: 'integer', description: 'Entity ID (optional for player and world).' },
+      },
+      required: ['game_id', 'target'],
+    },
+    run: (a) => game(a.game_id).debugger.inspect(a.target as any, a.id !== undefined ? Number(a.id) : undefined),
+  },
+  {
+    name: 'debug_explain',
+    description: 'Debugger tool to explain underlying simulation formulas and mechanical logic: pitch odds, development progress, negotiation leverage, or box office splits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        topic: str('Formula topic to explain.', { enum: ['pitch', 'development', 'negotiation', 'box_office'] }),
+        scale: str('Scale for pitch breakdown (micro, indie, prestige, studio, tentpole).'),
+        film: { type: 'integer', description: 'Film id for development or box office breakdown.' },
+        fee: { type: 'number', description: 'Fee for negotiation breakdown.' },
+        budget: { type: 'number', description: 'Budget for negotiation or box office breakdown.' },
+      },
+      required: ['game_id', 'topic'],
+    },
+    run: (a) => game(a.game_id).debugger.explain(a.topic as any, a as Record<string, unknown>),
+  },
+  {
+    name: 'debug_advance_until',
+    description: 'Debugger breakpoint execution: runs simulation until a specific watchpoint or condition triggers (e.g. event emitted, offer received, film stage reached, metric threshold crossed, or director jail entered).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        condition: str('Breakpoint condition type.', { enum: ['inbox', 'offer', 'directing_offer', 'film_stage', 'event', 'metric', 'director_jail'] }),
+        kind: str('Event kind for event breakpoint (e.g. won, nominated, festival_premiere, studio_expectation).'),
+        film: { type: 'integer', description: 'Film id for film_stage breakpoint.' },
+        stage: str('Target stage name for film_stage breakpoint (casting, booked, shooting, post, released, dead, development).'),
+        metric: str('Metric name for metric breakpoint (cash, heat, prestige, craft).'),
+        op: str('Comparison operator for metric breakpoint.', { enum: ['<', '<=', '>', '>=', '=='] }),
+        value: { type: 'number', description: 'Target metric value.' },
+        max_quarters: { type: 'integer', description: 'Maximum quarters to run (default 24, max 120).' },
+      },
+      required: ['game_id', 'condition'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const cond: any = {
+        type: a.condition,
+        kind: a.kind,
+        film: a.film !== undefined ? Number(a.film) : undefined,
+        stage: a.stage,
+        metric: a.metric,
+        op: a.op,
+        value: a.value !== undefined ? Number(a.value) : undefined,
+      };
+      const maxQ = a.max_quarters !== undefined ? Number(a.max_quarters) : 24;
+      return g.debugger.advanceUntil(cond, maxQ);
+    },
+  },
+  {
+    name: 'debug_snapshot',
+    description: 'Debugger time-travel machine: save, restore, list, or diff named in-memory game state snapshots to explore divergent branches or test changes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        action: str('Snapshot action.', { enum: ['save', 'restore', 'list', 'diff'] }),
+        name: str('Snapshot name.'),
+        name_b: str('Second snapshot name for diff action.'),
+      },
+      required: ['game_id', 'action'],
+    },
+    run: (a) => {
+      const dbg = game(a.game_id).debugger;
+      switch (a.action) {
+        case 'save':
+          if (!a.name) throw new Error('Snapshot name required to save');
+          return dbg.snapshotSave(String(a.name));
+        case 'restore':
+          if (!a.name) throw new Error('Snapshot name required to restore');
+          return dbg.snapshotRestore(String(a.name));
+        case 'list':
+          return { snapshots: dbg.snapshotList() };
+        case 'diff':
+          if (!a.name || !a.name_b) throw new Error('Both name and name_b required for diff');
+          return dbg.snapshotDiff(String(a.name), String(a.name_b));
+        default:
+          throw new Error(`Unknown snapshot action: ${a.action}`);
+      }
+    },
+  },
+  {
+    name: 'debug_patch',
+    description: 'Debugger surgical mutator: patch arbitrary fields on any entity in people, films, studios, or edges tables.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        table: str('Target table.', { enum: ['people', 'films', 'studios', 'edges'] }),
+        id: { type: 'integer', description: 'Row ID.' },
+        fields: { type: 'object', description: 'Key-value map of columns and values to update.' },
+      },
+      required: ['game_id', 'table', 'id', 'fields'],
+    },
+    run: (a) => game(a.game_id).debugger.patchEntity(a.table as any, Number(a.id), a.fields as Record<string, number>),
+  },
+  {
     name: 'save_game',
     description: 'Save a game to a JSON file.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), path: str('File path to write.') }, required: ['game_id', 'path'] },

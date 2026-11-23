@@ -86,10 +86,21 @@ export interface CreateOptions {
   readonly warmupYears?: number;
 }
 
+import { EngineDebugger } from './debugger.ts';
+
 export class Game {
   private newsFrom: number;
   private newsQ: number;
   private cache: (History & { seen: number }) | null = null;
+  private dbg?: EngineDebugger;
+
+  get state(): World {
+    return this.w;
+  }
+
+  get debugger(): EngineDebugger {
+    return (this.dbg ??= new EngineDebugger(this));
+  }
 
   private constructor(private w: World) {
     this.newsFrom = w.log.size;

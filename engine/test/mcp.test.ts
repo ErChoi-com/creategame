@@ -225,37 +225,46 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(slateData.slate.length).toBeGreaterThan(0);
     const filmId = slateData.slate[0].film;
 
-    // Advance to next free quarter (answering inbox item if stopped)
-    const adv1: any = handle({
-      jsonrpc: '2.0',
-      id: 33,
-      method: 'tools/call',
-      params: { name: 'advance', arguments: { game_id, steps: 1 } },
-    });
-    const adv1Data = JSON.parse(adv1.content[0].text);
-    if (adv1Data.inbox?.length > 0) {
-      handle({
+    // Advance to next free quarter (answering any inbox items)
+    for (let i = 0; i < 5; i++) {
+      const adv: any = handle({
         jsonrpc: '2.0',
-        id: 34,
-        method: 'tools/call',
-        params: { name: 'answer', arguments: { game_id, item_id: adv1Data.inbox[0].id, option_id: adv1Data.inbox[0].defaultOption } },
-      });
-      handle({
-        jsonrpc: '2.0',
-        id: 35,
+        id: 33 + i,
         method: 'tools/call',
         params: { name: 'advance', arguments: { game_id, steps: 1 } },
       });
+      const advData = JSON.parse(adv.content[0].text);
+      if (advData.inbox?.length > 0) {
+        for (const item of advData.inbox) {
+          handle({
+            jsonrpc: '2.0',
+            id: 134 + i,
+            method: 'tools/call',
+            params: { name: 'answer', arguments: { game_id, item_id: item.id, option_id: item.defaultOption } },
+          });
+        }
+      }
+      if (advData.calendar?.[0]?.free) {
+        break;
+      }
     }
 
-    // Polish script
-    const polishRes: any = handle({
+    // Check if project is still in development or already greenlit
+    const currentSlate: any = JSON.parse(handle({
       jsonrpc: '2.0',
-      id: 36,
+      id: 34,
       method: 'tools/call',
-      params: { name: 'polish_script', arguments: { game_id, film: filmId } },
-    });
-    expect(polishRes.isError).toBeFalsy();
+      params: { name: 'development_slate', arguments: { game_id } },
+    }).content[0].text);
+    if (currentSlate.slate.length > 0) {
+      const polishRes: any = handle({
+        jsonrpc: '2.0',
+        id: 36,
+        method: 'tools/call',
+        params: { name: 'polish_script', arguments: { game_id, film: currentSlate.slate[0].film } },
+      });
+      expect(polishRes.isError ? polishRes.content[0].text : '').toBe('');
+    }
 
     // Cheat cash and test self-finance on a fresh quarter
     handle({

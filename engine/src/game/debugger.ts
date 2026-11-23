@@ -1,0 +1,765 @@
+/**
+ * design/part-16-admin.md §16.6 and user-demands — Interactive Engine Debugger & Introspection Suite
+ *
+ * Provides comprehensive game state inspection, table querying, formula explanation,
+ * breakpoint/watchpoint execution traps, and time-travel snapshot branching for Callback.
+ */
+import { clamp } from '../core/util.ts';
+import { stream, Purpose } from '../core/rng.ts';
+import { KINDS, type FilmKind, type Ambition } from '../actor/ambition.ts';
+import { GENRES, TYPES, type Genre, type RoleType } from '../actor/persona.ts';
+import { filmTitle, personName, studioName } from '../core/names.ts';
+import { pitchChance, chanceWords, directorSkill, directorCommand } from '../director/director.ts';
+import { projectDifficulty, packageStrength, greenlightProbability, momentumWords } from '../director/development.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
+import { STUDIO_KINDS, type StudioKind } from '../studio/studios.ts';
+import { calculateNegotiationLeverage, evaluateCounterOffer, calculateBackendBonus } from '../leverage/deals.ts';
+import { productionValue, GENRE_CRITIC_BIAS } from '../actor/reception.ts';
+import { slotsOf } from '../rolodex/edges.ts';
+import { quarterName } from '../story/words.ts';
+import { fromSave, toSave, type SaveFile } from './save.ts';
+import { step } from './loop.ts';
+import { WorldDraft } from './draft.ts';
+import { setPlayer } from './inbox.ts';
+import {
+  type World,
+  PEOPLE,
+  FILMS,
+  CAST,
+  STUDIOS,
+  EDGES,
+  FRANCHISES,
+  STAGE,
+  BILLING,
+  ROLE,
+  FLAG,
+  FILM_FLAGS,
+  yearOf,
+  quarterOf,
+  standingOf,
+} from './world.ts';
+import type { Game, NewsView } from './game.ts';
+import type { WorldEvent } from '../core/events.ts';
+
+const STAGE_NAMES = ['casting', 'booked', 'shooting', 'post', 'released', 'dead', 'development'] as const;
+
+export interface BreakpointCondition {
+  type: 'inbox' | 'offer' | 'directing_offer' | 'film_stage' | 'event' | 'metric' | 'director_jail';
+  kind?: string;
+  film?: number;
+  stage?: string;
+  metric?: 'cash' | 'heat' | 'prestige' | 'affection' | 'notoriety' | 'craft' | 'drive';
+  op?: '<' | '<=' | '>' | '>=' | '==';
+  value?: number;
+  studio_id?: number;
+  lead_only?: boolean;
+}
+
+export interface BreakpointResult {
+  hitBreakpoint: boolean;
+  reason: string;
+  quartersAdvanced: number;
+  triggerEvent?: WorldEvent;
+  news: NewsView[];
+  status: unknown;
+}
+
+export class EngineDebugger {
+  private readonly snapshots = new Map<string, SaveFile>();
+
+  constructor(private readonly g: Game) {}
+
+  // -----------------------------------------------------------------------------------------------
+  // 1. STATE INSPECTION & INTROSPECTION
+  // -----------------------------------------------------------------------------------------------
+
+  inspect(target: 'player' | 'person' | 'film' | 'studio' | 'world' | 'rolodex', id?: number): Record<string, unknown> {
+    const w = this.g.state;
+    switch (target) {
+      case 'player': {
+        const pid = w.player.id;
+        if (pid < 0) return { error: 'No active player in world' };
+        return this.inspectPerson(pid);
+      }
+      case 'person': {
+        const targetId = id ?? w.player.id;
+        return this.inspectPerson(targetId);
+      }
+      case 'film': {
+        if (id === undefined) throw new Error('Film id required for film inspection');
+        return this.inspectFilm(id);
+      }
+      case 'studio': {
+        if (id === undefined) throw new Error('Studio id required for studio inspection');
+        return this.inspectStudio(id);
+      }
+      case 'world': {
+        return this.inspectWorld();
+      }
+      case 'rolodex': {
+        const targetId = id ?? w.player.id;
+        return this.inspectRolodex(targetId);
+      }
+      default:
+        throw new Error(`Unknown inspection target: ${target}`);
+    }
+  }
+
+  private inspectPerson(pid: number): Record<string, unknown> {
+    const w = this.g.state;
+    const p = w.people;
+    if (pid < 0 || pid >= p.count) throw new Error(`Person ${pid} does not exist`);
+
+    const flags = p.get('flags', pid);
+    const role = p.get('role', pid);
+    const roles: string[] = [];
+    if (role & ROLE.actor) roles.push('actor');
+    if (role & ROLE.director) roles.push('director');
+    if (role & ROLE.agent) roles.push('agent');
+    if (role & ROLE.producer) roles.push('producer');
+
+    const st = standingOf(w.people, pid);
+    const booked = p.get('booked', pid);
+    const bookingSchedule = Array.from({ length: 16 }, (_, k) => {
+      const q = w.q + k;
+      const isBooked = ((booked >> k) & 1) === 1;
+      return { q, quarter: quarterName(q), year: yearOf(q), booked: isBooked };
+    });
+
+    const isPlayer = pid === w.player.id;
+    const agentId = p.get('agent', pid);
+
+    return {
+      id: pid,
+      name: isPlayer ? w.player.name : personName(w.seed, pid),
+      isPlayer,
+      alive: (flags & FLAG.alive) !== 0,
+      retired: (flags & FLAG.retired) !== 0,
+      roles,
+      age: yearOf(w.q) - p.get('born', pid),
+      born: p.get('born', pid),
+      finances: {
+        cashMillions: Math.round(p.get('cash', pid) * 1000) / 1000,
+        spendingFloorThousands: Math.round(p.get('floor', pid) * 1000),
+        debt: p.get('cash', pid) < 0,
+      },
+      standing: {
+        heat: Math.round(st.heat),
+        prestige: Math.round(st.prestige),
+        affection: Math.round(st.affection),
+        notoriety: Math.round(st.notoriety),
+        score: Math.round((st.heat + st.prestige + st.affection - st.notoriety * 0.2) * 10) / 10,
+      },
+      craft: {
+        craft: p.get('craft', pid),
+        gift: p.get('gift', pid),
+        drive: p.get('drive', pid),
+        directorSkill: directorSkill(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
+        directorCommand: directorCommand(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
+      },
+      directing: {
+        credits: p.get('dirCredits', pid),
+        criticAverage: p.get('dirCredits', pid) > 0 ? Math.round((p.get('dirCriticSum', pid) / p.get('dirCredits', pid)) * 10) / 10 : 0,
+      },
+      representation: {
+        agentId: agentId >= 0 ? agentId : null,
+        agentName: agentId >= 0 ? personName(w.seed, agentId) : null,
+      },
+      schedule: bookingSchedule.slice(0, 8),
+    };
+  }
+
+  private inspectFilm(filmId: number): Record<string, unknown> {
+    const w = this.g.state;
+    const f = w.films;
+    if (filmId < 0 || filmId >= f.count) throw new Error(`Film ${filmId} does not exist`);
+
+    const stageIdx = f.get('stage', filmId);
+    const stageName = STAGE_NAMES[stageIdx] ?? 'unknown';
+    const kindIdx = f.get('kind', filmId);
+    const kind = KINDS[kindIdx] ?? 'indie';
+    const genreIdx = f.get('genre', filmId);
+    const genre = GENRES[genreIdx] ?? 'drama';
+    const studioId = f.get('studio', filmId);
+    const dirId = f.get('director', filmId);
+    const honours = f.get('honours', filmId);
+
+    const isDisowned = (honours & FILM_FLAGS.disowned) !== 0;
+    const isSelfFinanced = (honours & FILM_FLAGS.selfFinanced) !== 0;
+
+    const c0 = f.get('cast0', filmId);
+    const castN = f.get('castN', filmId);
+    const castRoster: Array<Record<string, unknown>> = [];
+    if (c0 >= 0) {
+      for (let k = 0; k < castN; k++) {
+        const row = c0 + k;
+        const actorId = w.cast.get('person', row);
+        const billingIdx = w.cast.get('billing', row);
+        castRoster.push({
+          row,
+          actorId,
+          name: actorId >= 0 ? (actorId === w.player.id ? w.player.name : personName(w.seed, actorId)) : '(uncast)',
+          billing: BILLING[billingIdx] ?? 'part',
+          fee: w.cast.get('fee', row),
+          points: w.cast.get('points', row),
+          prep: w.cast.get('prep', row),
+          perf: w.cast.get('perf', row),
+          notices: w.cast.get('notices', row),
+        });
+      }
+    }
+
+    return {
+      film: filmId,
+      title: filmTitle(w.seed, filmId, f.get('installment', filmId)),
+      stage: stageName,
+      stageCode: stageIdx,
+      kind,
+      genre,
+      studio: {
+        id: studioId,
+        name: studioName(w.seed, studioId),
+      },
+      director: {
+        id: dirId,
+        name: dirId >= 0 ? (dirId === w.player.id ? (isDisowned ? 'Alan Smithee (disowned)' : w.player.name) : personName(w.seed, dirId)) : '(none)',
+        disowned: isDisowned,
+        selfFinanced: isSelfFinanced,
+        fee: f.get('dirFee', filmId),
+        points: f.get('dirPoints', filmId),
+      },
+      production: {
+        budgetMillions: Math.round(f.get('budget', filmId) * 1000) / 1000,
+        scriptQuality: Math.round(f.get('script', filmId) * 10) / 10,
+        momentum: Math.round(f.get('momentum', filmId) * 100) / 100,
+        momentumLabel: momentumWords(f.get('momentum', filmId)),
+        chaos: Math.round(f.get('chaos', filmId) * 100) / 100,
+        shootStyle: f.get('shootStyle', filmId),
+        startQuarter: f.get('start', filmId),
+        startLabel: quarterName(f.get('start', filmId)),
+        quartersDuration: f.get('quarters', filmId),
+        releaseQuarter: f.get('release', filmId),
+        releaseLabel: quarterName(f.get('release', filmId)),
+      },
+      reception: stageIdx >= STAGE.released ? {
+        quality: f.get('quality', filmId),
+        criticScore: f.get('critic', filmId),
+        audienceScore: f.get('audience', filmId),
+        grossMillions: f.get('gross', filmId),
+        roi: f.get('roi', filmId),
+      } : null,
+      cast: castRoster,
+    };
+  }
+
+  private inspectStudio(studioId: number): Record<string, unknown> {
+    const w = this.g.state;
+    const s = w.studios;
+    if (studioId < 0 || studioId >= s.size) throw new Error(`Studio ${studioId} does not exist`);
+
+    const kindIdx = s.get('kind', studioId);
+    const kind = STUDIO_KINDS[kindIdx];
+    const tend = studioTendencies(w.seed, studioId, kindIdx);
+    const trust = w.player.goodwill[studioId] ?? 0;
+    const inJail = trust <= -15;
+
+    // Active productions
+    const liveFilms = w.live.filter((fId) => w.films.get('studio', fId) === studioId).map((fId) => ({
+      film: fId,
+      title: filmTitle(w.seed, fId, w.films.get('installment', fId)),
+      stage: STAGE_NAMES[w.films.get('stage', fId)] ?? 'unknown',
+      budget: w.films.get('budget', fId),
+    }));
+
+    return {
+      studioId,
+      name: studioName(w.seed, studioId),
+      category: kind?.key ?? 'studio',
+      budgetRange: kind?.budget ?? [1, 50],
+      filmsPerYear: kind?.filmsPerYear ?? 4,
+      finances: {
+        cash: s.get('cash', studioId),
+      },
+      tendencies: {
+        riskAppetite: Math.round(tend.riskAppetite * 100) / 100,
+        starReliance: Math.round(tend.starReliance * 100) / 100,
+        noteFrequency: Math.round(tend.noteFrequency * 100) / 100,
+      },
+      playerRelationship: {
+        trust,
+        inDirectorJail: inJail,
+      },
+      activeProductions: liveFilms,
+    };
+  }
+
+  private inspectWorld(): Record<string, unknown> {
+    const w = this.g.state;
+    let alive = 0;
+    let retired = 0;
+    let dead = 0;
+    let actors = 0;
+    let directors = 0;
+    let agents = 0;
+    let producers = 0;
+    let totalCash = 0;
+
+    for (let i = 0; i < w.people.count; i++) {
+      const fl = w.people.get('flags', i);
+      if (fl & FLAG.alive) alive++;
+      else dead++;
+      if (fl & FLAG.retired) retired++;
+
+      const r = w.people.get('role', i);
+      if (r & ROLE.actor) actors++;
+      if (r & ROLE.director) directors++;
+      if (r & ROLE.agent) agents++;
+      if (r & ROLE.producer) producers++;
+      totalCash += w.people.get('cash', i);
+    }
+
+    const stageCounts: Record<string, number> = {};
+    for (const name of STAGE_NAMES) stageCounts[name] = 0;
+    for (const fId of w.live) {
+      const st = w.films.get('stage', fId);
+      const name = STAGE_NAMES[st] ?? 'other';
+      stageCounts[name] = (stageCounts[name] ?? 0) + 1;
+    }
+
+    const genreHeatMap = GENRES.map((g, idx) => ({ genre: g, heat: w.genreHeat[idx] ?? 50 })).sort((a, b) => b.heat - a.heat);
+
+    return {
+      seed: w.seed,
+      quarter: w.q,
+      quarterName: quarterName(w.q),
+      year: yearOf(w.q),
+      era: w.era,
+      census: {
+        totalPeople: w.people.count,
+        alive,
+        retired,
+        dead,
+        actors,
+        directors,
+        agents,
+        producers,
+        totalEconomyCashMillions: Math.round(totalCash * 10) / 10,
+      },
+      productionPipeline: {
+        totalLiveFilms: w.live.length,
+        byStage: stageCounts,
+      },
+      genreHeatLeaderboard: genreHeatMap,
+      eventLogSize: w.log.size,
+    };
+  }
+
+  private inspectRolodex(personId: number): Record<string, unknown> {
+    const w = this.g.state;
+    const p = w.people;
+    const connections: Array<Record<string, unknown>> = [];
+
+    for (const row of slotsOf(w.edges, personId)) {
+      const other = w.edges.get('other', row);
+      if (other < 0) continue;
+      const aff = w.edges.get('aff', row);
+      const owed = w.edges.get('owed', row);
+      const shared = w.edges.get('shared', row);
+      const clash = w.edges.get('clash', row);
+      const roles = p.get('role', other);
+
+      connections.push({
+        targetId: other,
+        name: other === w.player.id ? w.player.name : personName(w.seed, other),
+        role: roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor',
+        affinity: aff,
+        favoursOwed: owed,
+        sharedProjects: shared,
+        clashes: clash,
+        alive: (p.get('flags', other) & FLAG.alive) !== 0,
+      });
+    }
+
+    return {
+      personId,
+      name: personId === w.player.id ? w.player.name : personName(w.seed, personId),
+      totalConnections: connections.length,
+      network: connections.sort((a, b) => (b.affinity as number) - (a.affinity as number)),
+    };
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // 2. FORMULA EXPLAINER
+  // -----------------------------------------------------------------------------------------------
+
+  explain(topic: 'pitch' | 'casting' | 'box_office' | 'negotiation' | 'development', args: Record<string, unknown> = {}): Record<string, unknown> {
+    const w = this.g.state;
+    const p = w.people;
+    const pid = w.player.id;
+
+    switch (topic) {
+      case 'pitch': {
+        const scale = (args.scale as string) || 'indie';
+        const budgets: Record<string, number> = { micro: 0.5, indie: 2.0, prestige: 12.0, studio: 30.0, tentpole: 120.0 };
+        const budget = budgets[scale] ?? 2.0;
+
+        const dirCredits = p.get('dirCredits', pid);
+        const avgCritic = dirCredits > 0 ? p.get('dirCriticSum', pid) / dirCredits : 0;
+        const stScore = (p.get('heat', pid) + p.get('prestige', pid) + p.get('affection', pid) - p.get('notoriety', pid) * 0.2);
+
+        let relationshipBonus = 0;
+        for (const row of slotsOf(w.edges, pid)) {
+          relationshipBonus += Math.max(0, w.edges.get('aff', row)) * 0.05;
+          if (w.edges.get('owed', row) > 0) relationshipBonus += 2.5 * w.edges.get('owed', row);
+        }
+        relationshipBonus = Math.min(relationshipBonus, 25);
+
+        const recordTerm = dirCredits > 0 ? 0.4 * (avgCritic - 55) + 4 * Math.min(dirCredits, 5) : 0;
+        const standingTerm = 0.55 * stScore;
+        const need = 30 + 14 * Math.log10(budget + 1);
+        const netLeverage = standingTerm + recordTerm + relationshipBonus - need;
+        const prob = pitchChance(stScore, dirCredits, avgCritic, relationshipBonus, budget);
+
+        return {
+          formula: 'P(pitch) = clamp(sigmoid(0.09 * (0.55 * Standing + Record + Relationship - Need)), 0.02, 0.9)',
+          scale,
+          budgetMillions: budget,
+          breakdown: {
+            standingScore: Math.round(stScore * 10) / 10,
+            standingTerm: Math.round(standingTerm * 10) / 10,
+            directorCredits: dirCredits,
+            averageCriticRating: Math.round(avgCritic * 10) / 10,
+            recordTerm: Math.round(recordTerm * 10) / 10,
+            relationshipBonus: Math.round(relationshipBonus * 10) / 10,
+            budgetDifficultyNeed: Math.round(need * 10) / 10,
+            netLeverage: Math.round(netLeverage * 10) / 10,
+          },
+          greenlightProbability: Math.round(prob * 1000) / 10,
+          ratingWord: chanceWords(prob),
+        };
+      }
+
+      case 'development': {
+        const filmId = args.film !== undefined ? Number(args.film) : (w.live.find((f) => w.films.get('stage', f) === STAGE.development) ?? -1);
+        if (filmId < 0) return { error: 'No project currently in development to explain.' };
+
+        const budget = w.films.get('budget', filmId);
+        const genre = w.films.get('genre', filmId);
+        const heat = w.genreHeat[genre] ?? 50;
+        const studio = w.films.get('studio', filmId);
+        const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
+        const dir = w.films.get('director', filmId);
+        const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
+        const dirStanding = dir >= 0 ? (p.get('heat', dir) + p.get('prestige', dir)) / 2 : 40;
+        const script = w.films.get('script', filmId);
+        const momentum = w.films.get('momentum', filmId);
+
+        const diff = projectDifficulty(budget, heat, tend.riskAppetite);
+        const pkg = packageStrength(dirStanding, dirCraft, script, 0, heat, tend.starReliance);
+        const pGreen = greenlightProbability(pkg, diff, momentum);
+
+        return {
+          formula: 'P(greenlight) = 0.16 * sigmoid(0.10 * (Package - Difficulty * 100)) * Momentum',
+          filmId,
+          title: filmTitle(w.seed, filmId, 0),
+          breakdown: {
+            budgetMillions: budget,
+            genreHeat: heat,
+            studioRiskAppetite: tend.riskAppetite,
+            difficultyScore: Math.round(diff * 100 * 10) / 10,
+            directorCraft: dirCraft,
+            scriptQuality: script,
+            packageStrength: Math.round(pkg * 10) / 10,
+            currentMomentum: Math.round(momentum * 100) / 100,
+            momentumDecayRate: 'x0.96 per quarter',
+          },
+          quarterlyGreenlightProbability: Math.round(pGreen * 1000) / 10,
+        };
+      }
+
+      case 'negotiation': {
+        const initialFee = Number(args.fee ?? 0.5);
+        const budget = Number(args.budget ?? 15.0);
+        const isDirector = Boolean(args.is_director);
+        const agent = p.get('agent', pid);
+        const agentReach = agent >= 0 ? p.get('heat', agent) : 0;
+        const stScore = (p.get('heat', pid) + p.get('prestige', pid) + p.get('affection', pid) - p.get('notoriety', pid) * 0.2);
+
+        const lev = calculateNegotiationLeverage(stScore, agentReach, 1.0, 1.0, 0);
+
+        return {
+          formula: 'Leverage = (Standing / 50) * (1 + 0.35 * AgentReach / 50) / RiskResistance',
+          initialFee,
+          budget,
+          isDirector,
+          breakdown: {
+            actorStandingScore: Math.round(stScore * 10) / 10,
+            agentReach: Math.round(agentReach * 10) / 10,
+            effectiveLeverage: Math.round(lev * 100) / 100,
+          },
+          outcomes: {
+            pushFeeAcceptOdds: Math.round(clamp(0.25 + 0.45 * (lev - 0.75), 0.05, 0.90) * 100),
+            walkawayRisk: lev < 0.45 ? '35% risk' : '0% risk',
+            backendPointsEligible: lev >= 0.65,
+          },
+        };
+      }
+
+      case 'box_office': {
+        const budget = Number(args.budget ?? 20.0);
+        const script = Number(args.script ?? 65.0);
+        const genre = (args.genre as string) || 'drama';
+        const pv = productionValue(budget);
+        const marketing = 0.45 * budget;
+        const breakEven = budget * 2.2;
+
+        return {
+          budgetMillions: budget,
+          scriptQuality: script,
+          genre,
+          breakdown: {
+            productionValueScore: Math.round(pv * 10) / 10,
+            marketingSpendMillions: Math.round(marketing * 1000) / 1000,
+            breakEvenBenchmarkMillions: Math.round(breakEven * 1000) / 1000,
+            genreCriticBias: GENRE_CRITIC_BIAS[genre] ?? 0,
+          },
+          profitShareModel: {
+            netPointsThreshold: `${breakEven.toFixed(2)}M (2.2x budget)`,
+            firstDollarGrossThreshold: '$0.00 (all gross receipts)',
+          },
+        };
+      }
+
+      default:
+        throw new Error(`Unsupported explanation topic: ${topic}`);
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // 3. EXECUTION TRAPS & BREAKPOINTS
+  // -----------------------------------------------------------------------------------------------
+
+  advanceUntil(condition: BreakpointCondition, maxQuarters = 24): BreakpointResult {
+    let advanced = 0;
+    const collectedNews: NewsView[] = [];
+    const initialLogSize = this.g.state.log.size;
+
+    while (advanced < maxQuarters && !this.g.isOver()) {
+      // 1. Inspect inbox triggers
+      const inbox = this.g.inbox();
+      if (inbox.length > 0) {
+        if (condition.type === 'inbox') {
+          return {
+            hitBreakpoint: true,
+            reason: `Inbox item pending: ${inbox[0]?.title}`,
+            quartersAdvanced: advanced,
+            news: collectedNews,
+            status: this.g.status(),
+          };
+        }
+        if (condition.type === 'offer') {
+          const offerItem = inbox.find((i) => i.kind === 'offers');
+          if (offerItem) {
+            return {
+              hitBreakpoint: true,
+              reason: `Casting offer received: ${offerItem.title}`,
+              quartersAdvanced: advanced,
+              news: collectedNews,
+              status: this.g.status(),
+            };
+          }
+        }
+        if (condition.type === 'directing_offer') {
+          const dirItem = inbox.find((i) => i.kind === 'directing');
+          if (dirItem) {
+            return {
+              hitBreakpoint: true,
+              reason: `Directing offer received: ${dirItem.title}`,
+              quartersAdvanced: advanced,
+              news: collectedNews,
+              status: this.g.status(),
+            };
+          }
+        }
+        // Auto-answer default to keep stepping
+        this.g.answer(inbox[0]!.id, inbox[0]!.defaultOption);
+      }
+
+      // 2. Advance by one step
+      const stepLogStart = this.g.state.log.size;
+      const adv = this.g.advance();
+      collectedNews.push(...adv.news);
+      advanced++;
+
+      // 3. Inspect newly emitted events
+      const newEvents = this.g.events(stepLogStart);
+      for (const ev of newEvents) {
+        if (condition.type === 'event' && ev.kind === condition.kind) {
+          return {
+            hitBreakpoint: true,
+            reason: `Target event emitted: ${ev.kind}`,
+            quartersAdvanced: advanced,
+            triggerEvent: ev,
+            news: collectedNews,
+            status: this.g.status(),
+          };
+        }
+      }
+
+      // 4. Inspect film stage condition
+      if (condition.type === 'film_stage' && condition.film !== undefined) {
+        const curStage = STAGE_NAMES[this.g.state.films.get('stage', condition.film)] ?? '';
+        if (curStage === condition.stage) {
+          return {
+            hitBreakpoint: true,
+            reason: `Film ${condition.film} reached stage: ${curStage}`,
+            quartersAdvanced: advanced,
+            news: collectedNews,
+            status: this.g.status(),
+          };
+        }
+      }
+
+      // 5. Inspect director jail condition
+      if (condition.type === 'director_jail') {
+        const expectations = this.g.studioExpectations();
+        const jailed = expectations.find((e) => e.inDirectorJail);
+        if (jailed) {
+          return {
+            hitBreakpoint: true,
+            reason: `Director Jail triggered at studio ${jailed.studioName} (trust: ${jailed.trust})`,
+            quartersAdvanced: advanced,
+            news: collectedNews,
+            status: this.g.status(),
+          };
+        }
+      }
+
+      // 6. Inspect metric condition
+      if (condition.type === 'metric' && condition.metric) {
+        const p = this.g.state.people;
+        const pid = this.g.state.player.id;
+        const val = p.get(condition.metric === 'cash' ? 'cash' : condition.metric === 'heat' ? 'heat' : condition.metric === 'prestige' ? 'prestige' : 'craft', pid);
+        const targetVal = condition.value ?? 0;
+        let match = false;
+        switch (condition.op ?? '>=') {
+          case '<=': match = val <= targetVal; break;
+          case '<': match = val < targetVal; break;
+          case '>=': match = val >= targetVal; break;
+          case '>': match = val > targetVal; break;
+          case '==': match = Math.abs(val - targetVal) < 1e-4; break;
+        }
+        if (match) {
+          return {
+            hitBreakpoint: true,
+            reason: `Metric condition met: ${condition.metric} (${val}) ${condition.op ?? '>='} ${targetVal}`,
+            quartersAdvanced: advanced,
+            news: collectedNews,
+            status: this.g.status(),
+          };
+        }
+      }
+
+      if (adv.over) break;
+    }
+
+    return {
+      hitBreakpoint: false,
+      reason: this.g.isOver() ? 'Life reached conclusion' : 'Max quarters reached without triggering breakpoint',
+      quartersAdvanced: advanced,
+      news: collectedNews,
+      status: this.g.status(),
+    };
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // 4. TIME TRAVEL & STATE SNAPSHOTS
+  // -----------------------------------------------------------------------------------------------
+
+  snapshotSave(name: string): Record<string, unknown> {
+    const saveObj = this.g.save();
+    this.snapshots.set(name, saveObj);
+    return {
+      name,
+      savedAtYear: yearOf(this.g.state.q),
+      quarter: quarterName(this.g.state.q),
+      totalSavedSnapshots: this.snapshots.size,
+    };
+  }
+
+  snapshotRestore(name: string): Record<string, unknown> {
+    const saveObj = this.snapshots.get(name);
+    if (!saveObj) throw new Error(`Snapshot '${name}' not found. Available: ${[...this.snapshots.keys()].join(', ')}`);
+    const restoredWorld = fromSave(saveObj);
+    // Replace state in current game
+    (this.g as any).w = restoredWorld;
+    (this.g as any).newsFrom = restoredWorld.log.size;
+    (this.g as any).newsQ = restoredWorld.q;
+    return {
+      name,
+      restoredToYear: yearOf(this.g.state.q),
+      quarter: quarterName(this.g.state.q),
+      status: this.g.status(),
+    };
+  }
+
+  snapshotList(): Array<Record<string, unknown>> {
+    const out: Array<Record<string, unknown>> = [];
+    for (const [name, snap] of this.snapshots.entries()) {
+      const q = Number((snap.snapshot as any).q ?? 0);
+      out.push({
+        name,
+        year: yearOf(q),
+        quarter: quarterName(q),
+        seed: snap.seed,
+        logEventsCount: snap.log.length,
+      });
+    }
+    return out;
+  }
+
+  snapshotDiff(nameA: string, nameB: string): Record<string, unknown> {
+    const snapA = this.snapshots.get(nameA);
+    const snapB = this.snapshots.get(nameB);
+    if (!snapA) throw new Error(`Snapshot '${nameA}' not found`);
+    if (!snapB) throw new Error(`Snapshot '${nameB}' not found`);
+
+    const qA = Number((snapA.snapshot as any).q ?? 0);
+    const qB = Number((snapB.snapshot as any).q ?? 0);
+
+    return {
+      nameA,
+      nameB,
+      quarterDelta: qB - qA,
+      eventsEmittedDelta: snapB.log.length - snapA.log.length,
+    };
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // 5. SURGICAL STATE MUTATOR
+  // -----------------------------------------------------------------------------------------------
+
+  patchEntity(table: 'people' | 'films' | 'studios' | 'edges', id: number, fields: Record<string, number>): Record<string, unknown> {
+    const d = new WorldDraft(this.g.state);
+    const targetTable = d[table] as any;
+    if (!targetTable || id < 0 || id >= targetTable.count) {
+      throw new Error(`Table ${table} row ${id} does not exist`);
+    }
+
+    const previous: Record<string, number> = {};
+    const updated: Record<string, number> = {};
+
+    for (const [col, val] of Object.entries(fields)) {
+      try {
+        previous[col] = targetTable.get(col, id);
+        targetTable.set(col, id, val);
+        updated[col] = targetTable.get(col, id);
+      } catch (err) {
+        throw new Error(`Failed to patch column '${col}' on table '${table}': ${String(err)}`);
+      }
+    }
+
+    (this.g as any).w = d.seal();
+    return { table, id, previous, updated };
+  }
+}
