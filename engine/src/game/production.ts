@@ -23,7 +23,7 @@ import type { WorldDraft } from './draft.ts';
 import { isPlayer, player, setPlayer } from './inbox.ts';
 import { releaseLift } from '../life/team.ts';
 import { calculateBackendBonus } from '../leverage/deals.ts';
-import { BILLING, FILM_FLAGS, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { BILLING, CAST_FLAGS, FILM_FLAGS, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
@@ -192,7 +192,9 @@ export function release(d: WorldDraft, seed: number): void {
       if (b === 0) flags |= 16;
       p.set('yFlags', i, flags);
       const points = c.get('points', row);
-      const backend = points > 0 ? points * Math.max(0, profit) : 0;
+      const isGross = (c.get('flags', row) & CAST_FLAGS.grossPoints) !== 0;
+      const pointsKind = isGross ? 'first_dollar_gross' : 'net_points';
+      const backend = points > 0 ? calculateBackendBonus(rec.gross, budget, points, pointsKind) : 0;
       if (backend > 0) p.set('yIncome', i, p.get('yIncome', i) + backend);
       if (dir >= 0 && dir !== i) workedTogether(d.edges, dir, i, 4 + 0.25 * (nt - 55) + 0.1 * (rec.critic - 55), year);
       if (lead >= 0 && lead !== i) workedTogether(d.edges, lead, i, 3 + 0.1 * (rec.audience - 55), year);
@@ -218,8 +220,10 @@ export function release(d: WorldDraft, seed: number): void {
       const dirFee = f.get('dirFee', film);
       const dirBase = dirFee > 0 ? dirFee : 0.03 * budget;
       const dirPoints = f.get('dirPoints', film);
+      const isDirGross = (f.get('honours', film) & FILM_FLAGS.grossPoints) !== 0 || (f.get('honours', film) & FILM_FLAGS.selfFinanced) !== 0;
+      const dirPointsKind = isDirGross ? 'first_dollar_gross' : 'net_points';
       const dirBackend = (!isDisowned && dirPoints > 0)
-        ? calculateBackendBonus(rec.gross, budget, dirPoints, 'net_points')
+        ? calculateBackendBonus(rec.gross, budget, dirPoints, dirPointsKind)
         : 0;
       p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
       p.set('lastCredit', dir, year);

@@ -13,6 +13,7 @@ import { Game } from '../src/game/game.ts';
 import {
   ChooseCreativeInput,
   CounterFee,
+  DemandGrossPoints,
   TakeFee,
   TakePoints,
   TradeFeeForCreativeApproval,
@@ -80,19 +81,31 @@ describe('wage and deal negotiation (§14.11, §15.8)', () => {
     const g = Game.create({ seed: 77, background: 'drama_school', ambition: 'craft', size: 'small', warmupYears: 1 });
     const takeFee = new TakeFee(0);
     const takePts = new TakePoints(0);
+    const grossPts = new DemandGrossPoints(0);
     const counter = new CounterFee(0);
     const creative = new TradeFeeForCreativeApproval(0);
 
     // Using game internal world to verify descriptions
     const viewFee = takeFee.describe(g.w);
     const viewPts = takePts.describe(g.w);
+    const viewGrossPts = grossPts.describe(g.w);
     const viewCounter = counter.describe(g.w);
     const viewCreative = creative.describe(g.w);
 
     expect(viewFee.label).toBe('Take the money');
-    expect(viewPts.label).toBe('Take points');
+    expect(viewPts.label).toContain('net profit points');
+    expect(viewGrossPts.label).toContain('first-dollar gross');
     expect(viewCounter.label).toBe('Counter for higher fee');
     expect(viewCreative.label).toBe('Trade fee for script approval');
+  });
+
+  it('demand_gross_points negotiation yields gross revenue points on high leverage', () => {
+    const rng = new Rng(5555);
+    const res = evaluateCounterOffer('demand_gross_points', 1.0, 2.5, 60, false, rng);
+    expect(res.outcome).toBe('accepted');
+    expect(res.revisedTerms.pointsKind).toBe('first_dollar_gross');
+    expect(res.revisedTerms.points).toBeGreaterThan(0);
+    expect(res.revisedTerms.fee).toBeLessThan(1.0);
   });
 
   it('on-set creative input choices provide character_arc, elevate_subtext, and adlib_take', () => {

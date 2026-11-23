@@ -183,7 +183,11 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
         negotiationCount++;
         let strategy = 'push_fee';
         if (archetype === 'blockbuster') {
-          strategy = item.options.some((o: any) => o.id.includes('points:')) ? 'trade_points' : 'push_fee';
+          strategy = item.options.some((o: any) => o.id.includes('gross_points:'))
+            ? 'demand_gross_points'
+            : item.options.some((o: any) => o.id.includes('points:'))
+            ? 'trade_points'
+            : 'push_fee';
         } else if (archetype === 'prize') {
           strategy = item.options.some((o: any) => o.id.includes('creative_clause:')) ? 'creative_clause' : 'trade_points';
         } else if (archetype === 'auteur') {

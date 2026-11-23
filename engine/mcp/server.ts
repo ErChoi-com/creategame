@@ -166,7 +166,7 @@ const TOOLS: Tool[] = [
       type: 'object',
       properties: {
         game_id: str('Game id.'),
-        strategy: str('Negotiation strategy.', { enum: ['push_fee', 'trade_points', 'creative_clause', 'final_cut'] }),
+        strategy: str('Negotiation strategy.', { enum: ['push_fee', 'trade_points', 'trade_net_points', 'demand_gross_points', 'creative_clause', 'final_cut'] }),
       },
       required: ['game_id', 'strategy'],
     },
@@ -178,11 +178,13 @@ const TOOLS: Tool[] = [
       let targetOptionKey = '';
       if (dealItem.kind === 'deal') {
         if (a.strategy === 'push_fee') targetOptionKey = 'counter:';
-        else if (a.strategy === 'trade_points') targetOptionKey = 'points:';
+        else if (a.strategy === 'demand_gross_points') targetOptionKey = 'gross_points:';
+        else if (a.strategy === 'trade_points' || a.strategy === 'trade_net_points') targetOptionKey = 'points:';
         else if (a.strategy === 'creative_clause') targetOptionKey = 'creative_clause:';
         else targetOptionKey = 'fee:';
       } else {
-        if (a.strategy === 'push_fee' || a.strategy === 'trade_points') targetOptionKey = 'direct:counter:';
+        if (a.strategy === 'push_fee') targetOptionKey = 'direct:counter:';
+        else if (a.strategy === 'demand_gross_points' || a.strategy === 'trade_points' || a.strategy === 'trade_net_points') targetOptionKey = 'direct:counter:';
         else if (a.strategy === 'final_cut') targetOptionKey = 'direct:final_cut:';
         else targetOptionKey = 'direct:yes:';
       }

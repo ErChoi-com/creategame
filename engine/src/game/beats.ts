@@ -24,7 +24,7 @@ import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../d
 import { hasFinalCut, resolveEdit } from '../director/edit.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
-import { FILM_FLAGS, STAGE, yearOf, type World } from './world.ts';
+import { CAST_FLAGS, FILM_FLAGS, STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
 
 function standingOfPlayer(d: WorldDraft): number {
@@ -59,6 +59,7 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
       options: [
         new TakeFee(castRow),
         new TakePoints(castRow),
+        new DemandGrossPoints(castRow),
         new CounterFee(castRow),
         new TradeFeeForCreativeApproval(castRow),
       ],
@@ -281,13 +282,72 @@ export class TakePoints extends WorldAction {
   constructor(readonly castRow: number) { super(); this.id = `points:${castRow}`; }
   describe(w: World): ActionView {
     const fee = w.cast.get('fee', this.castRow);
-    return { id: this.id, group: 'deal', label: 'Take points', detail: `Half the fee (${money(fee / 2)}) and 6% of the profit. A hit pays far more. A flop pays half.`, cost: 'a gamble' };
+    return {
+      id: this.id,
+      group: 'deal',
+      label: 'Take net profit points',
+      detail: `Half the fee (${money(fee / 2)}) and 6% Net Profit Points. Pays out if the film clears 2.2x budget (break-even).`,
+      cost: 'a gamble',
+    };
   }
   apply(d: WorldDraft): void {
     d.cast.set('fee', this.castRow, d.cast.get('fee', this.castRow) / 2);
     d.cast.set('points', this.castRow, 0.06);
+    d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) & ~CAST_FLAGS.grossPoints);
     const film = d.cast.get('film', this.castRow);
-    noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'points', fee: d.cast.get('fee', this.castRow) }));
+    noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'net_points', fee: d.cast.get('fee', this.castRow), points: 6.0, pointsKind: 'net_points' }));
+  }
+}
+
+export class DemandGrossPoints extends WorldAction {
+  readonly key = 'deal_gross_points';
+  readonly id: string;
+  constructor(readonly castRow: number) { super(); this.id = `gross_points:${castRow}`; }
+  describe(w: World): ActionView {
+    const fee = w.cast.get('fee', this.castRow);
+    const cutFee = Math.round(fee * 0.65 * 1000) / 1000;
+    return {
+      id: this.id,
+      group: 'deal',
+      label: 'Demand first-dollar gross (revenue points)',
+      detail: `Trade 35% salary (${money(cutFee)}) for 2%–5% of gross box office receipts from ticket one, bypassing studio overhead.`,
+      cost: 'star leverage',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const film = d.cast.get('film', this.castRow);
+    const studio = d.films.get('studio', film);
+    const studioKind = d.studios.get('kind', studio);
+    const pid = player(d).id;
+    const initialFee = d.cast.get('fee', this.castRow);
+    const budget = d.films.get('budget', film);
+    const standing = standingOfPlayer(d);
+    const agent = d.people.get('agent', pid);
+    const reach = agent >= 0 ? d.people.get('heat', agent) : 0;
+    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const lev = calculateNegotiationLeverage(standing, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
+    const result = evaluateCounterOffer('demand_gross_points', initialFee, lev, budget, false, r);
+
+    d.cast.set('fee', this.castRow, result.revisedTerms.fee);
+    d.cast.set('points', this.castRow, result.revisedTerms.points);
+    if (result.revisedTerms.pointsKind === 'first_dollar_gross') {
+      d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | CAST_FLAGS.grossPoints);
+    } else {
+      d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) & ~CAST_FLAGS.grossPoints);
+    }
+    if (result.goodwillDelta !== 0) {
+      setPlayer(d, (p) => ({
+        goodwill: { ...p.goodwill, [studio]: clamp((p.goodwill[studio] ?? 0) + result.goodwillDelta, -50, 50) },
+      }));
+    }
+    noteOnBooking(d, film, d.emit('deal', [pid], {
+      film,
+      choice: result.revisedTerms.pointsKind === 'first_dollar_gross' ? 'gross_points' : 'net_points',
+      fee: result.revisedTerms.fee,
+      points: result.revisedTerms.points,
+      pointsKind: result.revisedTerms.pointsKind,
+      outcome: result.outcome,
+    }));
   }
 }
 

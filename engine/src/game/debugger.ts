@@ -500,7 +500,9 @@ export class EngineDebugger {
           outcomes: {
             pushFeeAcceptOdds: Math.round(clamp(0.25 + 0.45 * (lev - 0.75), 0.05, 0.90) * 100),
             walkawayRisk: lev < 0.45 ? '35% risk' : '0% risk',
-            backendPointsEligible: lev >= 0.65,
+            netPointsAcceptOdds: Math.round(clamp(0.50 + 0.35 * (lev - 0.6), 0.20, 0.95) * 100),
+            grossPointsEligible: lev >= 1.4,
+            grossPointsAcceptOdds: Math.round(clamp(0.15 + 0.40 * (lev - 1.4), 0.05, 0.85) * 100),
           },
         };
       }
@@ -525,7 +527,11 @@ export class EngineDebugger {
           },
           profitShareModel: {
             netPointsThreshold: `${breakEven.toFixed(2)}M (2.2x budget)`,
-            firstDollarGrossThreshold: '$0.00 (all gross receipts)',
+            firstDollarGrossThreshold: '$0.00 (all gross receipts from dollar one)',
+            examplePayoutOn100MGross: {
+              fivePercentGrossPoints: `$${(100 * 0.05 * 0.62).toFixed(2)}M (guaranteed rental share)`,
+              fivePercentNetPoints: breakEven >= 100 ? '$0.00 (wiped out by budget & marketing)' : `$${((100 - breakEven) * 0.05).toFixed(2)}M`,
+            },
           },
         };
       }

@@ -9,7 +9,7 @@
 import { clamp, sigmoid } from '../core/util.ts';
 import type { Rng } from '../core/rng.ts';
 
-export type NegotiationStrategy = 'push_fee' | 'trade_points' | 'creative_clause';
+export type NegotiationStrategy = 'push_fee' | 'trade_points' | 'trade_net_points' | 'demand_gross_points' | 'creative_clause';
 
 export interface DealTerms {
   readonly fee: number; // $M
@@ -106,12 +106,12 @@ export function evaluateCounterOffer(
       };
     }
 
-    case 'trade_points': {
-      // Trading 30% upfront fee for 3% to 6% backend equity
-      const feeCut = 0.70;
-      const pointsOffered = Math.round(clamp(2.5 + 2.0 * effectiveLeverage, 2.0, 7.5) * 10) / 10;
-      const pointsKind = effectiveLeverage >= 2.0 && budget >= 50 ? 'first_dollar_gross' : 'net_points';
-      const acceptOdds = sigmoid(2.4 * (effectiveLeverage - 0.65));
+    case 'trade_points':
+    case 'trade_net_points': {
+      // Trading 25% upfront fee for 4% to 8% Net Profit Points
+      const feeCut = 0.75;
+      const pointsOffered = Math.round(clamp(3.5 + 2.0 * effectiveLeverage, 3.0, 8.5) * 10) / 10;
+      const acceptOdds = sigmoid(2.5 * (effectiveLeverage - 0.50));
 
       if (rng.chance(acceptOdds)) {
         return {
@@ -119,25 +119,69 @@ export function evaluateCounterOffer(
           revisedTerms: {
             fee: Math.round(initialFee * feeCut * 1000) / 1000,
             points: pointsOffered,
-            pointsKind,
+            pointsKind: 'net_points',
             hasScriptApproval: false,
             hasFinalCut: false,
           },
           goodwillDelta: 3,
-          summary: `The studio welcomed the pay cut ($${(initialFee * feeCut).toFixed(3)}M) and granted ${pointsOffered}% ${pointsKind === 'first_dollar_gross' ? 'First-Dollar Gross' : 'Net Profit Points'}.`,
+          summary: `The studio welcomed the pay cut ($${(initialFee * feeCut).toFixed(3)}M) and granted ${pointsOffered}% Net Profit Points (pays if film clears 2.2x budget).`,
         };
       }
       return {
         outcome: 'compromise',
         revisedTerms: {
-          fee: Math.round(initialFee * 0.80 * 1000) / 1000,
-          points: 2.0,
+          fee: Math.round(initialFee * 0.85 * 1000) / 1000,
+          points: 3.0,
           pointsKind: 'net_points',
           hasScriptApproval: false,
           hasFinalCut: false,
         },
         goodwillDelta: 1,
-        summary: `The studio countered with a moderate equity package: 2.0% Net Points with a modest fee discount.`,
+        summary: `The studio countered with a moderate net profit package: 3.0% Net Points with a slight fee discount.`,
+      };
+    }
+
+    case 'demand_gross_points': {
+      // Trading 35% upfront fee for 2.0% to 5.0% First-Dollar Gross (Revenue Points)
+      const feeCut = 0.65;
+      const pointsOffered = Math.round(clamp(2.0 + 1.2 * (effectiveLeverage - 1.4), 2.0, 5.0) * 10) / 10;
+      // High threshold: studios guard First-Dollar Gross fiercely
+      const acceptOdds = sigmoid(2.2 * (effectiveLeverage - 1.55));
+
+      if (rng.chance(acceptOdds)) {
+        return {
+          outcome: 'accepted',
+          revisedTerms: {
+            fee: Math.round(initialFee * feeCut * 1000) / 1000,
+            points: pointsOffered,
+            pointsKind: 'first_dollar_gross',
+            hasScriptApproval: false,
+            hasFinalCut: false,
+          },
+          goodwillDelta: 2,
+          summary: `The studio yielded to your immense star power: granted ${pointsOffered}% First-Dollar Gross (Revenue Points) from ticket #1 alongside a reduced upfront fee ($${(initialFee * feeCut).toFixed(3)}M).`,
+        };
+      }
+      // Compromise if leverage is decent
+      if (effectiveLeverage >= 1.1) {
+        return {
+          outcome: 'compromise',
+          revisedTerms: {
+            fee: Math.round(initialFee * 0.75 * 1000) / 1000,
+            points: 5.0,
+            pointsKind: 'net_points',
+            hasScriptApproval: false,
+            hasFinalCut: false,
+          },
+          goodwillDelta: 0,
+          summary: `The studio refused gross revenue points ('only true A-listers get gross points'), but compromised with 5.0% Net Profit Points.`,
+        };
+      }
+      return {
+        outcome: 'rejected',
+        revisedTerms: baseTerms,
+        goodwillDelta: -2,
+        summary: `The studio laughed off your demand for First-Dollar Gross. The standard commercial offer stands.`,
       };
     }
 
@@ -184,11 +228,13 @@ export function calculateBackendBonus(
   pointsKind: 'none' | 'net_points' | 'first_dollar_gross',
 ): number {
   if (points <= 0 || pointsKind === 'none') return 0;
+  const pct = points > 1.0 ? points / 100 : points;
   if (pointsKind === 'first_dollar_gross') {
-    return Math.round(gross * (points / 100) * 1000) / 1000;
+    // First-Dollar Gross: direct percentage of total box office revenue from ticket #1
+    return Math.round(gross * pct * 1000) / 1000;
   }
   // Net points: pays share on profits above 2.2x budget (break-even benchmark)
   const breakEven = budget * 2.2;
   const profit = Math.max(0, gross - breakEven);
-  return Math.round(profit * (points / 100) * 1000) / 1000;
+  return Math.round(profit * pct * 1000) / 1000;
 }

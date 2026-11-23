@@ -63,6 +63,14 @@ export const FILM_FLAGS = {
   selfFinanced: 2,
   disowned: 4,
   finalCut: 8,
+  grossPoints: 16,
+} as const;
+
+export const CAST_FLAGS = {
+  breakingType: 2,
+  transcendent: 4,
+  scriptApproval: 8,
+  grossPoints: 16,
 } as const;
 
 export interface World {

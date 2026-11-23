@@ -73,3 +73,16 @@
   - **Surgical Entity Patching (`debug_patch` / `dbg.patchEntity`):**
     - Safe, validated live mutation of records in `people`, `films`, `studios`, or `player` without corrupting relational integrity.
   - **MCP Server Integration:** Exposed `debug_inspect`, `debug_explain`, `debug_advance_until`, `debug_snapshot`, `debug_patch` tools with full input validation and schemas.
+- [x] **Phase 12 (Backend Equity Depth — Gross Revenue vs Net Profit):**
+  - **First-Dollar Gross (FDG / Revenue Points) vs Net Profit Points:**
+    - First-Dollar Gross pays direct percentage on worldwide box office receipts starting from ticket #1, completely bypassing studio distribution fees, marketing costs, and Hollywood accounting.
+    - Net Profit Points pays only after production budget and marketing clear the $2.2 \times \text{budget}$ break-even benchmark.
+  - **Contract Actions & Negotiation Strategies:**
+    - `TakePoints`: Takes 6.0% Net Profit Points (trades half salary; pays out if film clears $2.2 \times \text{budget}$).
+    - `DemandGrossPoints` (`deal_gross_points` / MCP strategy `demand_gross_points`): Demands 2.0% to 5.0% First-Dollar Gross. Requires high star leverage ($\ge 1.4$ / Heat $\ge 45$); on moderate leverage studio compromises with generous Net Points.
+    - Updated `CAST_FLAGS` and `FILM_FLAGS` with bitmask `grossPoints: 16`.
+  - **Production Payout Architecture (`production.ts`):**
+    - Unified actor and director backend resolution using `calculateBackendBonus(gross, budget, points, pointsKind)`.
+    - Automatically recognizes self-financed indie films as First-Dollar Gross equity.
+  - **Transparency & Math Explainers:**
+    - Debugger `explain('negotiation')` and `explain('box_office')` break down side-by-side projected payouts for Gross Revenue Points vs Net Profit Points and report the break-even hurdle.
