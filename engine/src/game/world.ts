@@ -58,6 +58,13 @@ export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4,
 export const BILLING = ['lead', 'supporting', 'bit'] as const;
 export type BillingName = (typeof BILLING)[number];
 
+export const FILM_FLAGS = {
+  scriptApproval: 1,
+  selfFinanced: 2,
+  disowned: 4,
+  finalCut: 8,
+} as const;
+
 export interface World {
   readonly seed: number;
   /** Absolute quarter index from START_YEAR Q1. */

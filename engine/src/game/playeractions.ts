@@ -16,14 +16,14 @@ import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../rolodex/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
-import { personName } from '../core/names.ts';
+import { filmTitle, personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, pushItem, setPlayer } from './inbox.ts';
 import { newFilm } from './market.ts';
 import { onBooked } from './beats.ts';
-import { bookingMask, FLAG, ROLE, yearOf, type PEOPLE, type World } from './world.ts';
+import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -375,8 +375,11 @@ export class PitchFilm extends WorldAction {
   private chance(p: Reader, e: Parameters<typeof slotsOf>[0], i: number): number {
     const n = p.get('dirCredits', i);
     let rel = 0;
-    for (const row of slotsOf(e, i)) rel += Math.max(0, e.get('aff', row)) * 0.05;
-    return pitchChance(standingScore(standing(p, i)), n, n ? p.get('dirCriticSum', i) / n : 0, Math.min(rel, 20), this.budget());
+    for (const row of slotsOf(e, i)) {
+      rel += Math.max(0, e.get('aff', row)) * 0.05;
+      if (e.get('owed', row) > 0) rel += 2.5 * e.get('owed', row);
+    }
+    return pitchChance(standingScore(standing(p, i)), n, n ? p.get('dirCriticSum', i) / n : 0, Math.min(rel, 25), this.budget());
   }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
@@ -398,16 +401,188 @@ export class PitchFilm extends WorldAction {
     }
     const want: readonly string[] = PITCH_SCALES[this.scale].studios;
     const studios: number[] = [];
-    for (let s = 0; s < d.studios.size; s++) if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) studios.push(s);
-    const studio = studios.length ? r.pick(studios) : 0;
+    for (let s = 0; s < d.studios.size; s++) {
+      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
+        const trust = player(d).goodwill[s] ?? 0;
+        if (trust > -15) studios.push(s);
+      }
+    }
+    if (studios.length === 0) {
+      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
+      return;
+    }
+    const studio = r.pick(studios);
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const kind: FilmKind = PITCH_SCALES[this.scale].kind;
-    const film = newFilm(d, r, studio, kind, genre, this.budget() * r.uniform(0.7, 1.4));
+    const actualBudget = this.budget() * r.uniform(0.7, 1.4);
+    const film = newFilm(d, r, studio, kind, genre, actualBudget);
     d.films.set('director', film, i);
+    const dirFee = Math.round(actualBudget * r.uniform(0.04, 0.06) * 1000) / 1000;
+    const dirPoints = Math.round(r.uniform(4.0, 8.0) * 10) / 10;
+    d.films.set('dirFee', film, dirFee);
+    d.films.set('dirPoints', film, dirPoints);
     p.set('role', i, p.get('role', i) | ROLE.director);
     p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     const ev = d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
+  }
+}
+
+export class SelfFinanceFilm extends WorldAction {
+  readonly key = 'self_finance';
+  readonly id = 'pitch:self_finance';
+  override cost(): Cost { return { quarters: 1, money: 0.5 }; }
+  override blocked(w: World): string | null {
+    if (!freeNow(w)) return 'You’re booked.';
+    if (w.people.get('cash', w.player.id) < 0.5) return 'Requires $500K in personal cash.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const cash = w.people.get('cash', w.player.id);
+    return {
+      id: this.id, group: 'directing', label: 'Self-finance a micro-budget feature ($500K)',
+      detail: `Finance your own film directly ($0.500M). Complete artistic control, guaranteed greenlight, and 25% backend equity. Cash: ${money(cash)}.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const p = d.people;
+    const i = player(d).id;
+    book(d, 1);
+    p.set('cash', i, p.get('cash', i) - 0.5);
+    const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
+    const studios: number[] = [];
+    for (let s = 0; s < d.studios.size; s++) if (STUDIO_KINDS[d.studios.get('kind', s)]?.key === 'indie') studios.push(s);
+    const studio = studios.length ? r.pick(studios) : 0;
+    const actualBudget = 0.5 * r.uniform(0.9, 1.1);
+    const film = newFilm(d, r, studio, 'indie', genre, actualBudget);
+    d.films.set('director', film, i);
+    d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
+    d.films.set('dirFee', film, 0.05);
+    d.films.set('dirPoints', film, 25.0);
+    p.set('role', i, p.get('role', i) | ROLE.director);
+    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    const ev = d.emit('pitched', [i], { scale: 'micro', success: true, film, studio, selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    onBooked(d, -1, film, true, ev);
+  }
+}
+
+export class DevelopProject extends WorldAction {
+  readonly key = 'develop_project';
+  readonly id: string;
+  constructor(readonly scale: PitchScale) { super(); this.id = `develop:project:${scale}`; }
+  private budget(): number { return PITCH_SCALES[this.scale].budget; }
+  override cost(): Cost { return { quarters: 1, money: 0 }; }
+  override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
+  describe(): ActionView {
+    const s = PITCH_SCALES[this.scale];
+    return {
+      id: this.id, group: 'directing', label: `Develop ${s.label} into development slate`,
+      detail: `Spend a quarter writing and optioning an original script (${money(s.budget)}). Enters your development slate to polish and package for greenlight.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const p = d.people;
+    const i = player(d).id;
+    book(d, 1);
+    const craft = p.get('craft', i);
+    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
+    const studios: number[] = [];
+    for (let s = 0; s < d.studios.size; s++) {
+      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
+        const trust = player(d).goodwill[s] ?? 0;
+        if (trust > -15) studios.push(s);
+      }
+    }
+    const studio = studios.length ? r.pick(studios) : 0;
+    const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
+    const kind: FilmKind = PITCH_SCALES[this.scale].kind;
+    const actualBudget = this.budget() * r.uniform(0.8, 1.2);
+    const film = newFilm(d, r, studio, kind, genre, actualBudget);
+    d.films.set('stage', film, STAGE.development);
+    d.films.set('director', film, i);
+    d.films.set('script', film, clamp(55 + 0.3 * craft + r.gauss(0, 8), 20, 95));
+    d.films.set('momentum', film, clamp(0.70 + 0.15 * (craft / 100) + r.gauss(0, 0.04), 0.45, 0.95));
+    const dirFee = Math.round(actualBudget * r.uniform(0.04, 0.06) * 1000) / 1000;
+    const dirPoints = Math.round(r.uniform(5.0, 9.0) * 10) / 10;
+    d.films.set('dirFee', film, dirFee);
+    d.films.set('dirPoints', film, dirPoints);
+    p.set('role', i, p.get('role', i) | ROLE.director);
+    d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, stage: 'development' });
+  }
+}
+
+export class PolishScript extends WorldAction {
+  readonly key = 'polish_script';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `develop:polish:${film}`; }
+  override cost(): Cost { return { quarters: 1, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!freeNow(w)) return 'You’re booked.';
+    const f = w.films;
+    if (f.get('stage', this.film) !== STAGE.development || f.get('director', this.film) !== w.player.id) {
+      return 'Project is no longer in development.';
+    }
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = filmTitle(w.seed, this.film, 0);
+    const script = Math.round(w.films.get('script', this.film));
+    return {
+      id: this.id, group: 'directing', label: `Polish screenplay: ${title}`,
+      detail: `Spend a quarter rewriting ${title} (draft: ${script}/100). Boosts script quality and project momentum.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const p = d.people;
+    const i = player(d).id;
+    book(d, 1);
+    const craft = p.get('craft', i);
+    const gain = clamp(10 + 0.1 * (craft - 50) + r.gauss(0, 3), 4, 20);
+    const f = d.films;
+    f.set('script', this.film, clamp(f.get('script', this.film) + gain, 10, 98));
+    f.set('momentum', this.film, clamp(f.get('momentum', this.film) + 0.12, 0.1, 0.98));
+    d.emit('script_note', [i], { film: this.film, choice: 'polish', scriptDelta: Math.round(gain), goodwillDelta: 0 });
+  }
+}
+
+export class AttachStar extends WorldAction {
+  readonly key = 'attach_star';
+  readonly id: string;
+  constructor(readonly film: number, readonly person: number) {
+    super();
+    this.id = `develop:attach:${film}:${person}`;
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const f = w.films;
+    if (f.get('stage', this.film) !== STAGE.development || f.get('director', this.film) !== w.player.id) {
+      return 'Project is no longer in development.';
+    }
+    if (f.get('reserved', this.film) === this.person) return 'Already attached.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const star = personName(w.seed, this.person);
+    const title = filmTitle(w.seed, this.film, 0);
+    return {
+      id: this.id, group: 'directing', label: `Attach ${star} to ${title}`,
+      detail: `Attach ${star} to the project package, significantly accelerating greenlight odds.`,
+      cost: 'relationship capital',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const f = d.films;
+    f.set('reserved', this.film, this.person);
+    f.set('momentum', this.film, clamp(f.get('momentum', this.film) + 0.20, 0.2, 1.0));
+    const row = ensure(d.edges, this.person, i, yearOf(d.field('q')));
+    if (d.edges.get('owed', row) > 0) {
+      d.edges.set('owed', row, d.edges.get('owed', row) - 1);
+    }
+    d.emit('favour_called', [i, this.person], { from: this.person, film: this.film });
   }
 }
 
@@ -510,7 +685,22 @@ export function playerActions(w: World): WorldAction[] {
   else out.push(new DropAgent());
   if (pl.team.publicist) out.push(new FirePublicist());
   else for (const terms of PUBLICIST_TIERS) out.push(new HirePublicist(terms));
-  for (const scale of Object.keys(PITCH_SCALES) as PitchScale[]) out.push(new PitchFilm(scale));
+  for (const scale of Object.keys(PITCH_SCALES) as PitchScale[]) {
+    out.push(new PitchFilm(scale));
+    out.push(new DevelopProject(scale));
+  }
+  out.push(new SelfFinanceFilm());
+  for (const film of w.live) {
+    if (w.films.get('stage', film) === STAGE.development && w.films.get('director', film) === i) {
+      out.push(new PolishScript(film));
+      for (const row of slotsOf(w.edges, i)) {
+        const other = w.edges.get('other', row);
+        if (owedBy(w, other, i) > 0 && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) {
+          out.push(new AttachStar(film, other));
+        }
+      }
+    }
+  }
   for (const row of slotsOf(w.edges, i)) {
     const other = w.edges.get('other', row);
     if (owedBy(w, other, i) > 0 && (p.get('role', other) & ROLE.director) && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(new CallInFavour(other));

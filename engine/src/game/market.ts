@@ -415,8 +415,16 @@ export class NameCast extends WorldAction {
     if (this.salary !== undefined && !(this.salary >= 0)) return 'A salary cannot be negative.';
     return living(w.people, this.person) ? null : 'They are not working.';
   }
-  describe(): ActionView {
-    return { id: this.id, group: 'directing', label: 'Cast someone', detail: 'Name a person for a part. They decide for themselves.', cost: 'free' };
+  describe(w: World): ActionView {
+    const isSelf = this.person === w.player.id;
+    const name = isSelf ? 'yourself' : (this.person >= 0 ? personName(w.seed, this.person) : 'someone');
+    return {
+      id: this.id,
+      group: 'directing',
+      label: `Cast ${name} as ${BILLING[this.billing] ?? 'part'}`,
+      detail: isSelf ? 'Star in your own film. You take the role directly.' : `Name ${name} for ${BILLING[this.billing] ?? 'part'}. They decide for themselves.`,
+      cost: 'free',
+    };
   }
   apply(d: WorldDraft): void {
     const pid = player(d).id;
@@ -633,7 +641,9 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     // You are in the studio's pool only if you have no answer on this film yet, and the studio's own roll looks at you.
     // A studio asks at most one film a year, one open at a time, and only if your record supports it (§14.7).
     const thisYear = yearOf(q);
-    const youInPool = playerId >= 0 && !player(d).directing.some((x) => x.film === film)
+    const studio = f.get('studio', film);
+    const inDirectorJail = (player(d).goodwill[studio] ?? 0) <= -15;
+    const youInPool = playerId >= 0 && !inDirectorJail && !player(d).directing.some((x) => x.film === film)
       && !player(d).directing.some((x) => x.state === 'asked' || x.year === thisYear)
       && (p.get('dirCredits', playerId) >= 1 || standingScore(standing(p, playerId)) >= DIRECTING_STANDING)
       && stream(seed, Purpose.directOffer, film, q * 16 + 15).float() < STUDIO_DIRECT_ODDS;

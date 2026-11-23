@@ -25,6 +25,18 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       return { title: 'Awards season', body: `People are talking about you in ${title}. ${rank <= 2 ? 'You’re one of the favourites.' : 'You’re on the long list.'} A campaign costs money and lunches.` };
     }
     case 'directing': return { title: 'A studio wants you to direct', body: 'They have the money and the script. They want your name on it.' };
+    case 'script_note': return {
+      title: `Studio script note: ${title}`,
+      body: 'The studio sent over development notes. Conceding preserves goodwill and momentum; defending your vision protects artistic depth.',
+    };
+    case 'shoot_style': return {
+      title: `Director's approach: ${title}`,
+      body: 'Select your shoot style for principal photography. Heavy coverage is safe; long takes and improvisation demand craft and carry schedule risks.',
+    };
+    case 'edit_cut': return {
+      title: `The cut of ${title}`,
+      body: 'Post-production is wrapping. Lock your director’s cut, preview for test audiences, accept the studio’s commercial recut, or disown the picture.',
+    };
     case 'agent': {
       const ids = about.split(',').map(Number);
       return ids.length > 1

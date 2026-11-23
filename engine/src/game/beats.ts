@@ -24,7 +24,7 @@ import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../d
 import { hasFinalCut, resolveEdit } from '../director/edit.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
-import { STAGE, yearOf, type World } from './world.ts';
+import { FILM_FLAGS, STAGE, yearOf, type World } from './world.ts';
 import type { Booking } from './player.ts';
 
 function standingOfPlayer(d: WorldDraft): number {
@@ -607,7 +607,7 @@ export class ChooseEditCut extends WorldAction {
 
     let testScore = 52.0;
     if (disowned) {
-      f.set('director', this.film, -1);
+      f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.disowned);
       if (studio >= 0) {
         setPlayer(d, (pl) => ({ goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) - 15, -50, 50) } }));
       }

@@ -381,10 +381,11 @@ export function filmography(h: History): FilmRow[] {
     if (c.acting && c.heatDelta <= -6) did ??= 'It cost you.';
     if (c.acting) best = Math.max(best, c.notices);
     const aw = (h.awards.get(c.film) ?? []).map((a) => (a === 'won' ? 'won' : a === 'nominated' ? 'nominated' : a === 'critics' ? 'a critics’ prize' : 'a festival prize'));
+    const isDisowned = h.events.some((e) => e.kind === 'edit_cut' && num(e.data.film) === c.film && e.data.disowned === true);
     return {
-      film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: c.directing ? 'director' : BILLING_WORDS[c.billing] ?? 'a part',
-      kind: KIND_WORDS[c.kind] ?? 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? 'you' : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
-      costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: did,
+      film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: c.directing ? (isDisowned ? 'director (disowned as Alan Smithee)' : 'director') : BILLING_WORDS[c.billing] ?? 'a part',
+      kind: KIND_WORDS[c.kind] ?? 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? (isDisowned ? 'Alan Smithee (disowned)' : 'you') : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
+      costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: isDisowned ? 'Disowned under Alan Smithee pseudonym following creative clashes.' : did,
       reveal: revealLines(h, c), finance: financeLines(c),
     };
   });
@@ -613,7 +614,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'hire': return { kind: 'team', text: hireText(s, d) };
     case 'directing_offer': return { kind: 'work', text: d.outcome === 'asked' ? `A studio wants you to direct ${filmTitle(s, num(d.film), 0)}.` : d.outcome === 'accepted' ? `You are directing ${filmTitle(s, num(d.film), 0)}.` : `You turned down ${filmTitle(s, num(d.film), 0)}.` };
     case 'cast_filled': return { kind: 'work', text: `The casting director filled ${num(d.open)} part${num(d.open) === 1 ? '' : 's'} you left open in ${filmTitle(s, num(d.film), 0)}.` };
-    case 'cast_named': return { kind: 'work', text: `You named ${personName(s, num(d.person))} for a part in ${filmTitle(s, num(d.film), 0)}.` };
+    case 'cast_named': return { kind: 'work', text: num(d.person) === h.person ? `You cast yourself in ${filmTitle(s, num(d.film), 0)}.` : `You named ${personName(s, num(d.person))} for a part in ${filmTitle(s, num(d.film), 0)}.` };
     case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${filmTitle(s, num(d.film), 0)}.` } : null;
     case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${filmTitle(s, num(d.film), 0)}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };
     case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${filmTitle(s, num(d.film), 0)}.` : `A critics’ prize for ${filmTitle(s, num(d.film), 0)}.` };
@@ -624,6 +625,11 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'spending': return { kind: 'money', text: 'You settle on a new way of living.' };
     case 'disappeared': return { kind: 'work', text: 'You go quiet. People notice, eventually.' };
     case 'refocused': return { kind: 'drive', text: `You want something different now: ${AMBITION_NAMES[d.ambition as Ambition] ?? ''}.` };
+    case 'script_note': return { kind: 'work', text: d.choice === 'ambiguity' ? `You defended your vision against studio notes on ${filmTitle(s, num(d.film), 0)}.` : d.choice === 'clarity' ? `You took the studio note on ${filmTitle(s, num(d.film), 0)} to sharpen clarity.` : `You revised the script on ${filmTitle(s, num(d.film), 0)} to ${d.choice === 'your_part' ? 'punch up your part' : 'strengthen the ensemble'}.` };
+    case 'shoot_style': return { kind: 'work', text: `You chose a ${String(d.style).replace(/_/g, ' ')} shoot style for ${filmTitle(s, num(d.film), 0)}.` };
+    case 'edit_cut': return { kind: 'work', text: d.disowned ? `You disowned ${filmTitle(s, num(d.film), 0)} as Alan Smithee following post-production fallout.` : d.choice === 'contest_cut' ? `You fought for your cut on ${filmTitle(s, num(d.film), 0)} (test screening score: ${Math.round(num(d.testScore))}).` : d.choice === 'lock_cut' ? `You locked your director's cut on ${filmTitle(s, num(d.film), 0)}.` : `You yielded to the studio's edit on ${filmTitle(s, num(d.film), 0)}.` };
+    case 'festival_premiere': return { kind: 'awards', text: `${filmTitle(s, num(d.film), 0)} premiered at ${String(d.festival).toUpperCase()} with ${d.buzz} buzz.${d.acquired ? ' Acquired for distribution.' : ''}` };
+    case 'studio_expectation': return { kind: 'world', text: d.met ? `The studio was pleased with ${filmTitle(s, num(d.film), 0)} (${d.expectation} expectations met).` : `The studio was disappointed by ${filmTitle(s, num(d.film), 0)} (${d.inJail ? 'Director Jail warning' : 'missed expectations'}).` };
     case 'passed_role': return null;
     default: return null;
   }
@@ -644,6 +650,7 @@ export function trades(log: EventLog, seed: number, year: number): string[] {
     if (e.kind === 'won') out.push(`${personName(seed, e.actors[0] ?? 0)} wins best ${String(d.category)} performance.`);
     if (e.kind === 'died' && (num(d.wins) > 0 || num(d.credits) >= 40)) out.push(`${personName(seed, e.actors[0] ?? 0)} has died, aged ${num(d.age)}.`);
     if (e.kind === 'era') out.push('The industry has turned.');
+    if (e.kind === 'edit_cut' && e.data.disowned) out.push(`Creative fallout: director disowns ${filmTitle(seed, num(e.data.film), 0)} under Alan Smithee pseudonym.`);
   }
   return out.slice(0, 12);
 }

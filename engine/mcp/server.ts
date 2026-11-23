@@ -205,11 +205,73 @@ const TOOLS: Tool[] = [
     run: (a) => {
       const g = game(a.game_id);
       const inbox = g.inbox();
-      const creativeItem = inbox.find((x) => x.about === 'creative_input');
+      const creativeItem = inbox.find((x) => x.about === 'creative_input' || x.options.some((o) => o.id.startsWith('creative:')));
       if (!creativeItem) throw new Error('No pending creative input moment on set in inbox.');
       const opt = creativeItem.options.find((o) => o.id.includes(a.approach)) ?? creativeItem.options[0];
       const news = g.answer(creativeItem.id, opt.id);
       return { news, approach: opt.label, ...hub(g) };
+    },
+  },
+  {
+    name: 'self_finance_film',
+    description: 'Directly finance a micro-budget feature ($500K) from your personal savings. Guarantees greenlight, gives 25% backend equity, and secures complete Final Cut (§14.4).',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      const news = g.selfFinanceFilm();
+      return { news, ...hub(g) };
+    },
+  },
+  {
+    name: 'develop_project',
+    description: 'Option an original screenplay idea into your studio development slate (§14.2). Enters STAGE.development where you can polish the script and attach stars before greenlight.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        scale: str('Budget scale.', { enum: ['micro', 'indie', 'prestige', 'studio', 'tentpole'] }),
+      },
+      required: ['game_id', 'scale'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const news = g.developProject(a.scale);
+      return { news, ...hub(g) };
+    },
+  },
+  {
+    name: 'polish_script',
+    description: 'Spend a quarter polishing a screenplay currently in your development slate (§14.2), boosting script quality (+10-15) and project momentum.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        film: { type: 'integer', description: 'Film id in development.' },
+      },
+      required: ['game_id', 'film'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const news = g.polishScript(a.film);
+      return { news, ...hub(g) };
+    },
+  },
+  {
+    name: 'attach_star',
+    description: 'Attach a known actor or collaborator from your rolodex to a project in development (§14.2), significantly accelerating greenlight odds.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        game_id: str('Game id.'),
+        film: { type: 'integer', description: 'Film id in development.' },
+        person_id: { type: 'integer', description: 'Person id to attach.' },
+      },
+      required: ['game_id', 'film', 'person_id'],
+    },
+    run: (a) => {
+      const g = game(a.game_id);
+      const news = g.attachStar(a.film, a.person_id);
+      return { news, ...hub(g) };
     },
   },
   {

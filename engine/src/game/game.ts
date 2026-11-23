@@ -27,7 +27,7 @@ import { moneyWords, movementWord, quarterName } from '../story/words.ts';
 import { WorldDraft } from './draft.ts';
 import { setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
-import { payWords, playerActions } from './playeractions.ts';
+import { payWords, playerActions, type PitchScale } from './playeractions.ts';
 import { NameCast } from './market.ts';
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
@@ -65,7 +65,7 @@ const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
 function roleWord(role: number): string {
   return role & ROLE.director ? 'director' : role & ROLE.agent ? 'agent' : role & ROLE.producer ? 'producer' : 'actor';
 }
-export interface InboxView { readonly id: string; readonly kind: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
+export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
   readonly year: number; readonly season: string; readonly quarter?: string; readonly age: number;
@@ -169,7 +169,7 @@ export class Game {
     return w.player.inbox.map((item) => {
       const t = item.film >= 0 ? filmTitle(w.seed, item.film, w.films.get('installment', item.film)) : '';
       const text = itemText(w.seed, item.kind, item.about, t);
-      return { id: item.id, kind: item.kind, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
+      return { id: item.id, kind: item.kind, about: item.about, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
     });
   }
 
@@ -210,7 +210,9 @@ export class Game {
       agent: agent >= 0 ? `${personName(w.seed, agent)}, ${agencyKind(standingScore({ heat: p.get('heat', agent), prestige: p.get('prestige', agent), affection: p.get('affection', agent), notoriety: p.get('notoriety', agent) })) === 'big' ? 'a big agency' : 'a boutique'}` : null,
       team: teamLines(w),
       gift: credits >= 3 ? (p.get('gift', i) >= 60 ? 'The camera loves you.' : p.get('gift', i) >= 40 ? 'The camera is on your side, mostly.' : 'You have to work for every frame.') : null,
-      people: this.people(), stance: pl.stance, credits, honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },
+      people: this.people(), stance: pl.stance, credits,
+      creditsBreakdown: { acting: credits, directing: p.get('dirCredits', i), total: credits + p.get('dirCredits', i) },
+      honours: { nominations: p.get('noms', i), wins: p.get('wins', i) },
       promptsThisYear: h.events.filter((e) => e.kind === 'asked' && yearOf(e.t) === yearOf(w.q)).length, isOver: this.isOver(), endReason: pl.endReason,
       lastYear: lastYear ? yearCard(h, pl.ambition, lastYear.year) : null,
     };
@@ -305,7 +307,17 @@ export class Game {
     const a = item.options.find((x) => x.id === optionId) as WorldAction | undefined;
     if (!a) throw new Error(`no such option: ${optionId}`);
     const why = a.blocked(this.w);
-    if (why) throw new Error(why);
+    if (why) {
+      if (item.kind === 'offers' || item.kind === 'directing') {
+        const d = new WorldDraft(this.w);
+        setPlayer(d, (p) => ({ inbox: p.inbox.filter((x) => x.id !== itemId) }));
+        const filmId = (item as unknown as { film?: number }).film ?? -1;
+        d.emit('passed_role', [this.w.player.id], { film: filmId, reason: why });
+        this.w = d.seal();
+        return [{ kind: 'work', text: `Offer passed: ${why}` }];
+      }
+      throw new Error(why);
+    }
     const d = new WorldDraft(this.w);
     setPlayer(d, (p) => ({ inbox: p.inbox.filter((x) => x.id !== itemId) }));
     d.emit('answered', [this.w.player.id], { item: itemId, kind: item.kind, choice: a.key, option: optionId, default: optionId === item.options[item.defaultIndex]?.id }, [item.event]);
@@ -564,6 +576,22 @@ export class Game {
     if (why) throw new Error(why);
     this.w = a.perform(this.w, this.rngFor(a.id)).state;
     return this.freshNews();
+  }
+
+  selfFinanceFilm(): NewsView[] {
+    return this.perform('pitch:self_finance');
+  }
+
+  developProject(scale: PitchScale): NewsView[] {
+    return this.perform(`develop:project:${scale}`);
+  }
+
+  polishScript(film: number): NewsView[] {
+    return this.perform(`develop:polish:${film}`);
+  }
+
+  attachStar(film: number, person: number): NewsView[] {
+    return this.perform(`develop:attach:${film}:${person}`);
   }
 
   /**

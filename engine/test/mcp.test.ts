@@ -193,4 +193,107 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     const rawData = JSON.parse(rawRes.content[0].text);
     expect(rawData.raw.value).toBe(100);
   });
+
+  it('development slate and self-finance MCP tools function smoothly', async () => {
+    const { handle } = await import('../mcp/server.ts');
+    const createRes: any = handle({
+      jsonrpc: '2.0',
+      id: 30,
+      method: 'tools/call',
+      params: { name: 'new_game', arguments: { background: 'industry_family', ambition: 'voice', size: 'small', warmup_years: 1 } },
+    });
+    const { game_id } = JSON.parse(createRes.content[0].text);
+
+    // Develop project tool
+    const devRes: any = handle({
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'tools/call',
+      params: { name: 'develop_project', arguments: { game_id, scale: 'indie' } },
+    });
+    expect(devRes.isError).toBeFalsy();
+
+    // Check development slate
+    const slateRes: any = handle({
+      jsonrpc: '2.0',
+      id: 32,
+      method: 'tools/call',
+      params: { name: 'development_slate', arguments: { game_id } },
+    });
+    expect(slateRes.isError).toBeFalsy();
+    const slateData = JSON.parse(slateRes.content[0].text);
+    expect(slateData.slate.length).toBeGreaterThan(0);
+    const filmId = slateData.slate[0].film;
+
+    // Advance to next free quarter (answering inbox item if stopped)
+    const adv1: any = handle({
+      jsonrpc: '2.0',
+      id: 33,
+      method: 'tools/call',
+      params: { name: 'advance', arguments: { game_id, steps: 1 } },
+    });
+    const adv1Data = JSON.parse(adv1.content[0].text);
+    if (adv1Data.inbox?.length > 0) {
+      handle({
+        jsonrpc: '2.0',
+        id: 34,
+        method: 'tools/call',
+        params: { name: 'answer', arguments: { game_id, item_id: adv1Data.inbox[0].id, option_id: adv1Data.inbox[0].defaultOption } },
+      });
+      handle({
+        jsonrpc: '2.0',
+        id: 35,
+        method: 'tools/call',
+        params: { name: 'advance', arguments: { game_id, steps: 1 } },
+      });
+    }
+
+    // Polish script
+    const polishRes: any = handle({
+      jsonrpc: '2.0',
+      id: 36,
+      method: 'tools/call',
+      params: { name: 'polish_script', arguments: { game_id, film: filmId } },
+    });
+    expect(polishRes.isError).toBeFalsy();
+
+    // Cheat cash and test self-finance on a fresh quarter
+    handle({
+      jsonrpc: '2.0',
+      id: 35,
+      method: 'tools/call',
+      params: { name: 'admin_cheat_player', arguments: { game_id, cash: 2.0 } },
+    });
+    // Clear any bookings by advancing to free quarter
+    let freeQuarter = false;
+    for (let i = 0; i < 5; i++) {
+      const adv: any = handle({
+        jsonrpc: '2.0',
+        id: 36 + i,
+        method: 'tools/call',
+        params: { name: 'advance', arguments: { game_id, steps: 1 } },
+      });
+      const advData = JSON.parse(adv.content[0].text);
+      if (advData.inbox?.length > 0) {
+        // Answer default to clear inbox
+        handle({
+          jsonrpc: '2.0',
+          id: 50 + i,
+          method: 'tools/call',
+          params: { name: 'answer', arguments: { game_id, item_id: advData.inbox[0].id, option_id: advData.inbox[0].defaultOption } },
+        });
+      }
+      if (advData.actions?.some((a: any) => a.id === 'pitch:self_finance' && !a.blocked)) {
+        freeQuarter = true;
+        break;
+      }
+    }
+    const selfRes: any = handle({
+      jsonrpc: '2.0',
+      id: 60,
+      method: 'tools/call',
+      params: { name: 'self_finance_film', arguments: { game_id } },
+    });
+    expect(selfRes.isError).toBeFalsy();
+  });
 });

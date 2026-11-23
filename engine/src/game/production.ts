@@ -23,7 +23,7 @@ import type { WorldDraft } from './draft.ts';
 import { isPlayer, player, setPlayer } from './inbox.ts';
 import { releaseLift } from '../life/team.ts';
 import { calculateBackendBonus } from '../leverage/deals.ts';
-import { BILLING, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { BILLING, FILM_FLAGS, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
@@ -206,16 +206,21 @@ export function release(d: WorldDraft, seed: number): void {
       castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend)]);
     }
     if (dir >= 0) {
+      const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
       const dc = p.get('dirCredits', dir) + 1;
       p.set('dirCredits', dir, Math.min(255, dc));
-      p.set('dirCriticSum', dir, p.get('dirCriticSum', dir) + rec.critic);
-      p.set('prestige', dir, clamp(p.get('prestige', dir) + 0.8 * deltaPrestige(1, dc, rec.critic, rec.critic), 0, 100));
+      if (!isDisowned) {
+        p.set('dirCriticSum', dir, p.get('dirCriticSum', dir) + rec.critic);
+        p.set('prestige', dir, clamp(p.get('prestige', dir) + 0.8 * deltaPrestige(1, dc, rec.critic, rec.critic), 0, 100));
+      }
       p.set('heat', dir, clamp(p.get('heat', dir) + 0.6 * deltaHeat(1, dc, budget, rec.roi, rec.audience), 0, 100));
       p.set('yFlags', dir, p.get('yFlags', dir) | 4 | 1);
       const dirFee = f.get('dirFee', film);
       const dirBase = dirFee > 0 ? dirFee : 0.03 * budget;
       const dirPoints = f.get('dirPoints', film);
-      const dirBackend = dirPoints > 0 ? calculateBackendBonus(profit, dirPoints, false) : 0;
+      const dirBackend = (!isDisowned && dirPoints > 0)
+        ? calculateBackendBonus(rec.gross, budget, dirPoints, 'net_points')
+        : 0;
       p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
       p.set('lastCredit', dir, year);
 
