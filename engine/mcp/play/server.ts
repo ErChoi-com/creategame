@@ -64,6 +64,44 @@ function prune(v: unknown): unknown {
 }
 
 /** One person with their defaults left out: not owed, alive, no favours, no falling-outs and no shared films are implied. */
+/** Reply budget for a list: a page stops before it would pass this many characters. */
+const PAGE_BUDGET = 30000;
+
+/** Cuts one page out of a list. Fills up to `limit` rows, stops early at the budget, and says where the next page starts (null on the last). */
+function pageItems(rows: unknown[], a: Record<string, any>, fallbackLimit: number) {
+  const offset = Math.max(0, Math.floor(Number(a.offset) || 0));
+  const limit = Math.max(1, Math.min(Math.floor(Number(a.limit) || fallbackLimit), 200));
+  const items: unknown[] = [];
+  let size = 2; // the surrounding brackets
+  let i = offset;
+  for (; i < rows.length && items.length < limit; i++) {
+    const cost = JSON.stringify(rows[i]).length + 1;
+    if (items.length > 0 && size + cost > PAGE_BUDGET) break; // always return at least one row
+    items.push(rows[i]);
+    size += cost;
+  }
+  return { total: rows.length, offset, next_offset: i < rows.length ? i : null, items };
+}
+
+/** Films: filter by year or year range and by a text query, then project the fields for the chosen detail level, then page. */
+function filmPage(all: any[], a: Record<string, any>) {
+  const year = a.year == null ? null : Number(a.year);
+  const from = a.from == null ? null : Number(a.from);
+  const to = a.to == null ? null : Number(a.to);
+  const q = typeof a.query === 'string' && a.query.trim() ? a.query.trim().toLowerCase() : null;
+  const detail = a.detail === 'full' || a.detail === 'normal' ? a.detail : 'brief';
+  const rows = all.filter((f) => (year === null || f.year === year)
+    && (from === null || f.year >= from)
+    && (to === null || f.year <= to)
+    && (q === null || JSON.stringify([f.title, f.part, f.genre, f.kind, f.director, f.costars]).toLowerCase().includes(q)));
+  const project = (f: any) => {
+    if (detail === 'full') return f;
+    const brief = { film: f.film, title: f.title, year: f.year, part: f.part, genre: f.genre, boxOffice: f.boxOffice, awards: f.awards };
+    return detail === 'brief' ? brief : { ...brief, kind: f.kind, director: f.director, reviews: f.reviews, audience: f.audience, costars: f.costars, whatItDid: f.whatItDid };
+  };
+  return pageItems(rows.map(project), a, 20);
+}
+
 function lean(person: { owesYou: boolean; alive: boolean; favours: number; fallings: number; films: readonly unknown[] }) {
   const { owesYou, alive, favours, fallings, films, ...rest } = person;
   return {
@@ -301,14 +339,14 @@ const TOOLS: Tool[] = [
   {
     name: 'find_person',
     description: 'Find people by name. Names repeat, so every match comes back with its id, role, age and whether they are alive. Use an id with cast().',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.') }, required: ['game_id', 'name'] },
-    run: (a) => ({ people: game(a.game_id).findPeople(String(a.name)) }),
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id', 'name'] },
+    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name)) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'my_projects',
-    description: 'Films you direct that are still casting, with the part slots and who holds each. Use the film id with cast().',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
-    run: (a) => ({ projects: game(a.game_id).projects() }),
+    description: 'Films you direct that are still casting, with the part slots and who holds each. Use the film id with cast(). Pages of 10; pass next_offset to see more.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
+    run: (a) => { const p = pageItems(game(a.game_id).projects() as unknown[], a, 10); return { projects: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'cast',
@@ -325,8 +363,8 @@ const TOOLS: Tool[] = [
   {
     name: 'development_slate',
     description: 'Projects you direct currently in development hell (§14.2), showing momentum words, package strength, difficulty, and greenlight probability.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
-    run: (a) => ({ slate: game(a.game_id).developmentSlate() }),
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
+    run: (a) => { const p = pageItems(game(a.game_id).developmentSlate() as unknown[], a, 10); return { slate: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'set_spending',
@@ -368,7 +406,13 @@ const TOOLS: Tool[] = [
       properties: {
         game_id: str('Game id.'),
         view: str('Which view.', { enum: ['films', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'events'] }),
-        year: { type: 'integer', description: 'Optional calendar year for trades view.' },
+        year: { type: 'integer', description: 'Optional calendar year. Trades: that year. Films: only films from that year.' },
+        from: { type: 'integer', description: 'Films: first year to include.' },
+        to: { type: 'integer', description: 'Films: last year to include.' },
+        query: str('Films and people: keep rows whose text contains this (case-insensitive), e.g. a title, a genre, a costar.'),
+        detail: str('Films: "brief" (default: title, year, part, genre, box office, awards), "normal" (adds kind, director, reviews, audience, costars, what it did), or "full" (everything).', { enum: ['brief', 'normal', 'full'] }),
+        limit: { type: 'integer', description: 'Rows per page (default 20 for films and people, 50 for events, max 200).' },
+        offset: { type: 'integer', description: 'Rows to skip. Pass the previous reply\'s next_offset to get the next page.' },
         format: str('Optional format for trades: "headlines" (default) or "articles" (rich trade press pieces with review digests, feuds, and rumors).', { enum: ['headlines', 'articles'] }),
       },
       required: ['game_id', 'view'],
@@ -377,14 +421,14 @@ const TOOLS: Tool[] = [
       const g = game(a.game_id);
       const trim = <T,>(v: T): T => (viewOf(a) === 'lean' ? (prune(v) as T) : v); // a missing key means none
       switch (a.view) {
-        case 'films': return trim(g.filmography());
+        case 'films': return filmPage(g.filmography(), a);
         case 'timeline': return trim(g.timeline());
         case 'road': return trim(g.roadNotTaken());
         case 'people': return trim(viewOf(a) === 'lean' ? g.people().map(lean) : g.people());
         case 'eras': return trim(g.eras());
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : g.trades(a.year);
         case 'milestones': return trim(g.milestones());
-        case 'events': return trim(g.events());
+        case 'events': return pageItems(trim(g.events()) as unknown[], a, 50);
         default: throw new Error(`unknown view ${a.view}`);
       }
     },

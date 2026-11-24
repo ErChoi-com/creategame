@@ -117,11 +117,23 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       params: { name: 'history', arguments: { game_id, view: 'events' } },
     });
     expect(histEventsRes.isError).toBeFalsy();
-    const events = JSON.parse(histEventsRes.content[0].text);
-    expect(Array.isArray(events)).toBe(true);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events[0]).toHaveProperty('kind');
-    expect(events[0]).toHaveProperty('t');
+    // Events are paged: { total, offset, next_offset, items }. Pages must not overlap.
+    const page1 = JSON.parse(histEventsRes.content[0].text);
+    expect(Array.isArray(page1.items)).toBe(true);
+    expect(page1.items.length).toBeGreaterThan(0);
+    expect(page1.items.length).toBeLessThanOrEqual(50);
+    expect(page1.items[0]).toHaveProperty('kind');
+    expect(page1.items[0]).toHaveProperty('t');
+    if (page1.total > page1.items.length) {
+      expect(page1.next_offset).toBe(page1.items.length);
+      const page2: any = handle({
+        jsonrpc: '2.0', id: 12, method: 'tools/call',
+        params: { name: 'history', arguments: { game_id, view: 'events', offset: page1.next_offset } },
+      });
+      const p2 = JSON.parse(page2.content[0].text);
+      expect(p2.offset).toBe(page1.next_offset);
+      expect(JSON.stringify(p2.items[0])).not.toBe(JSON.stringify(page1.items[0]));
+    }
 
     // Test history view='milestones'
     const histMilestonesRes: any = handle({
