@@ -143,8 +143,9 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       params: { name: 'history', arguments: { game_id, view: 'milestones' } },
     });
     expect(histMilestonesRes.isError).toBeFalsy();
-    const milestones = JSON.parse(histMilestonesRes.content[0].text);
-    expect(Array.isArray(milestones)).toBe(true);
+    const milestonesPage = JSON.parse(histMilestonesRes.content[0].text); // paged: { total, items, ... }
+    expect(Array.isArray(milestonesPage.items)).toBe(true);
+    expect(milestonesPage.total).toBeGreaterThanOrEqual(0);
 
     // Test history view='trades' (default headlines and rich articles format)
     const tradesHeadlinesRes: any = handle({
@@ -154,7 +155,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       params: { name: 'history', arguments: { game_id, view: 'trades' } },
     });
     expect(tradesHeadlinesRes.isError).toBeFalsy();
-    const headlines = JSON.parse(tradesHeadlinesRes.content[0].text);
+    const headlines = JSON.parse(tradesHeadlinesRes.content[0].text).items; // paged: { total, items, ... }
     expect(Array.isArray(headlines)).toBe(true);
 
     const tradesArticlesRes: any = handle({

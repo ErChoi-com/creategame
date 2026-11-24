@@ -44,7 +44,7 @@ function viewOf(a: Record<string, any>): View {
 /** Everything a player needs to see between turns: the hub (ux/02), as plain data. */
 function hub(g: Game, a: Record<string, any> = {}, opts: { actions?: boolean } = {}) {
   const view = viewOf(a);
-  if (view === 'lean') return leanHub(g, a.detail === true, opts.actions === true);
+  if (view === 'lean') return leanHub(g, a.detail === true, opts.actions === true, typeof a.category === 'string' && a.category ? a.category : null);
   if (view === 'compact') return compactHub(g);
   return { status: g.status(), ledger: g.ledger(), calendar: g.calendar(), stance: g.stance(), inbox: g.inbox(), actions: g.availableActions() };
 }
@@ -163,7 +163,7 @@ function compactHub(g: Game) {
  * A missing key means none/empty. `withActions` is true only for look/new_game/load_game: a reply to a move
  * (answer, perform, advance...) carries the news and what is waiting, and the action list is one `look` away.
  */
-function leanHub(g: Game, detail: boolean, withActions: boolean) {
+function leanHub(g: Game, detail: boolean, withActions: boolean, category: string | null = null) {
   const st = g.status();
   const full: Record<string, unknown> = {
     name: st.name, age: st.age, year: st.year, season: st.season, standing: st.standing, movement: st.movement,
@@ -188,7 +188,12 @@ function leanHub(g: Game, detail: boolean, withActions: boolean) {
       if (detail) (open[a.group] ??= []).push({ id: a.id, label: a.label, cost: a.cost, detail: a.detail });
       else (plain[a.group] ??= []).push({ id: a.id, label: a.label, cost: a.cost });
     }
-    out.actions = detail ? open : Object.fromEntries(Object.entries(plain).map(([group, rows]) => [group, mergeActions(rows)]));
+    if (category) {
+      // One group, one row per action, nothing folded: the list you asked for and nothing else.
+      out.actions = { [category]: (detail ? open : plain)[category] ?? [] };
+    } else {
+      out.actions = detail ? open : Object.fromEntries(Object.entries(plain).map(([group, rows]) => [group, mergeActions(rows)]));
+    }
     if (detail) { out.blocked = blocked; out.ledger = g.ledger(); out.stance = g.stance(); }
     else if (blockedCount) out.blocked = blockedCount;
   }
@@ -321,7 +326,7 @@ const TOOLS: Tool[] = [
   {
     name: 'look',
     description: 'The hub: status, calendar, stance, inbox (things waiting on you) and available actions.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), category: str('Only one group of actions, in full, one row per action (e.g. "small work", "directing", "team").') }, required: ['game_id'] },
     run: (a) => hub(game(a.game_id), a, { actions: true }),
   },
   {
@@ -422,17 +427,17 @@ const TOOLS: Tool[] = [
       const trim = <T,>(v: T): T => (viewOf(a) === 'lean' ? (prune(v) as T) : v); // a missing key means none
       switch (a.view) {
         case 'films': return filmPage(g.filmography(), a);
-        case 'timeline': return trim(g.timeline());
-        case 'road': return trim(g.roadNotTaken());
+        case 'timeline': return pageItems(trim(g.timeline()) as unknown[], a, 20);
+        case 'road': return pageItems(trim(g.roadNotTaken()) as unknown[], a, 20);
         case 'people': {
           const q = typeof a.query === 'string' && a.query.trim() ? a.query.trim().toLowerCase() : null;
           const rows = (viewOf(a) === 'lean' ? g.people().map(lean) : g.people()) as any[];
           const hits = q === null ? rows : rows.filter((p) => JSON.stringify(p).toLowerCase().includes(q));
           return pageItems(hits, a, 20);
         }
-        case 'eras': return trim(g.eras());
-        case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : g.trades(a.year);
-        case 'milestones': return trim(g.milestones());
+        case 'eras': return pageItems(trim(g.eras()) as unknown[], a, 20);
+        case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : pageItems(g.trades(a.year) as unknown[], a, 20);
+        case 'milestones': return pageItems(trim(g.milestones()) as unknown[], a, 20);
         case 'events': return pageItems(trim(g.events()) as unknown[], a, 50);
         default: throw new Error(`unknown view ${a.view}`);
       }
@@ -441,8 +446,13 @@ const TOOLS: Tool[] = [
   {
     name: 'person',
     description: 'Everything you know about one person in the world (their career, your history together).',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), person_id: { type: 'integer', description: 'Person id from history(people) or status().people.' } }, required: ['game_id', 'person_id'] },
-    run: (a) => game(a.game_id).person(a.person_id),
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), person_id: { type: 'integer', description: 'Person id from history(people) or status().people.' }, limit: { type: 'integer', description: 'Films per page (default 10).' }, offset: { type: 'integer', description: 'Films to skip; pass films_next_offset to see more.' } }, required: ['game_id', 'person_id'] },
+    run: (a) => {
+      const p: any = game(a.game_id).person(a.person_id);
+      if (!p || !Array.isArray(p.films)) return p;
+      const films = pageItems(p.films, a, 10); // the films list pages; the rest of the person comes whole
+      return { ...p, films: films.items, films_total: films.total, films_next_offset: films.next_offset };
+    },
   },
   {
     name: 'obituary',
