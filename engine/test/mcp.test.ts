@@ -435,7 +435,9 @@ describe('lean replies over stdio', () => {
       const detail = await s.call('look', { game_id: id, detail: true });
       expect(detail.json.ledger).toBeDefined();
       expect(detail.json.actions['small work'][0].detail.length).toBeGreaterThan(0); // descriptions are one flag away
-      expect((await s.call('history', { game_id: id, view: 'people' })).json.length).toBe(full.json.status.people.length);
+      const peoplePage = (await s.call('history', { game_id: id, view: 'people' })).json; // paged: { total, items, ... }
+      expect(peoplePage.total).toBe(full.json.status.people.length);
+      expect(peoplePage.items.length).toBe(full.json.status.people.length);
     } finally { s.close(); }
   }, 60_000);
 
