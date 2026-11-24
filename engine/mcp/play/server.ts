@@ -424,7 +424,12 @@ const TOOLS: Tool[] = [
         case 'films': return filmPage(g.filmography(), a);
         case 'timeline': return trim(g.timeline());
         case 'road': return trim(g.roadNotTaken());
-        case 'people': return trim(viewOf(a) === 'lean' ? g.people().map(lean) : g.people());
+        case 'people': {
+          const q = typeof a.query === 'string' && a.query.trim() ? a.query.trim().toLowerCase() : null;
+          const rows = (viewOf(a) === 'lean' ? g.people().map(lean) : g.people()) as any[];
+          const hits = q === null ? rows : rows.filter((p) => JSON.stringify(p).toLowerCase().includes(q));
+          return pageItems(hits, a, 20);
+        }
         case 'eras': return trim(g.eras());
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : g.trades(a.year);
         case 'milestones': return trim(g.milestones());
