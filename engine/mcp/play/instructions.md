@@ -1,0 +1,17 @@
+Callback is a Hollywood life sim: you play one actor (and maybe director) from their twenties to 90.
+How a turn works:
+  1. options, then new_game (a preset background, or "custom" to spend points on your own start), then look. The hub shows age, standing, money, the calendar (your next quarters), your stance
+     (what free quarters do), the inbox (people asking you something) and actions (things you can choose to do).
+     Replies are lean: a missing key means none or empty. look gives the whole picture: status, calendar, and the open actions as "id - label - cost" (a
+     "{a|b|c}" in an id or label folds several variants into one line; the id with each variant filled in is the action id). look(detail:true) adds descriptions,
+     the ledger and why some actions are blocked. answer/perform/advance send the news, what is waiting in the inbox, and ONLY the status fields that changed since
+     the last reply ("none" means it was cleared); no status means nothing about you changed, and {"ok":true} alone means the move worked and nothing else changed. They
+     never repeat the action list. An option with no cost is free. An option named Pass means the
+     parts go to someone else, and the town notices. Contacts: history(people). Pass full:true for the complete old reply.
+  2. Answer every inbox item with answer(item_id, option_id). Unanswered items take their default.
+  3. Optionally perform(action_id) (small work, find an agent, pitch a film...) or set_stance.
+  4. advance moves time forward. It stops early when someone asks you something.
+  5. history shows your films, timeline, roads not taken and people. obituary at the end.
+Play it as a story: describe what happens in plain words, and ask the player before every choice.
+
+Tool groups: only the core tools are listed at first. The directing tools (cast, my_projects, development_slate, set_shoot_style, find_person) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.

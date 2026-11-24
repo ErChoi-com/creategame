@@ -35,7 +35,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
 
   it('MCP server registers exactly the 25 essential tools with zero redundant bloat', async () => {
     const { TOOLS } = await import('../mcp/server.ts');
-    expect(TOOLS.length).toBe(25);
+    expect(TOOLS.length).toBe(25); // codebase tools live in mcp/dev/, a separate server (test/mcp_dev.test.ts)
     const names = TOOLS.map((t) => t.name).sort();
     expect(names).toEqual([
       'advance',
@@ -377,4 +377,136 @@ describe('compact hub (the `compact` flag)', () => {
     expect(made.actions[0].detail).toBeDefined();
     call('close_game', { game_id: made.game_id });
   });
+});
+
+// The stdio server is read by an assistant, so its replies default to the lean hub (see leanHub in the server for what
+// is left out and where to get it). Direct handle() callers - the scripts above - keep the full shape, so these run the
+// real server as a child process and play a game through it.
+describe('lean replies over stdio', () => {
+  async function playSession() {
+    const { spawn } = await import('node:child_process');
+    const { createInterface } = await import('node:readline');
+    const server = spawn('node', ['--experimental-transform-types', '--no-warnings', 'mcp/server.ts']);
+    const waiting = new Map<number, (m: any) => void>();
+    createInterface({ input: server.stdout }).on('line', (l) => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
+    let n = 0;
+    const call = (name: string, args: Record<string, unknown> = {}) => new Promise<{ json: any; bytes: number; text: string }>((resolve) => {
+      const id = ++n;
+      waiting.set(id, (m) => { const text = m.result.content[0].text as string; resolve({ json: JSON.parse(text), bytes: text.length, text }); });
+      server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
+    });
+    return { call, close: () => server.kill() };
+  }
+  /** "pitch:{a|b} - Pitch {x|y} to direct - a quarter" -> ["pitch:a", "pitch:b"]; a plain line gives its id. */
+  const idsOf = (line: string): string[] => {
+    const id = line.split(' — ')[0]!;
+    const m = /^(.*)\{([^}]*)\}(.*)$/.exec(id);
+    return m ? m[2]!.split('|').map((v) => m[1]! + v + m[3]!) : [id];
+  };
+
+  it('look sends far less than the full hub, but every open action is still there', async () => {
+    const s = await playSession();
+    try {
+      const made = await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 });
+      const id = made.json.game_id;
+      const lean = await s.call('look', { game_id: id });
+      const full = await s.call('look', { game_id: id, full: true });
+      expect(lean.bytes).toBeLessThan(full.bytes * 0.25);
+      expect(lean.text).not.toContain('\n'); // no indentation
+      const open = full.json.actions.filter((a: any) => a.blocked === null).map((a: any) => a.id).sort();
+      const listed = (Object.values(lean.json.actions) as string[][]).flat().flatMap(idsOf).sort();
+      expect(listed).toEqual(open); // folding variants never hides an action
+      expect((Object.values(lean.json.actions) as string[][]).flat().length).toBeLessThan(open.length); // and it did fold some
+      for (const line of (Object.values(lean.json.actions) as string[][]).flat()) expect(line).toMatch(/^\S+ — .+ — .+$|^\S+ — .+$/); // id, label, cost
+      expect(lean.json.status.contacts).toBe(full.json.status.people.length);
+      expect(lean.json.status.people).toBeUndefined();
+      const detail = await s.call('look', { game_id: id, detail: true });
+      expect(detail.json.ledger).toBeDefined();
+      expect(detail.json.actions['small work'][0].detail.length).toBeGreaterThan(0); // descriptions are one flag away
+      expect((await s.call('history', { game_id: id, view: 'people' })).json.length).toBe(full.json.status.people.length);
+    } finally { s.close(); }
+  }, 60_000);
+
+  it('a move sends only what changed: no name, persona or action list after the first look', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
+      const adv = (await s.call('advance', { game_id: id })).json;
+      expect(adv.actions).toBeUndefined();
+      expect(adv.calendar).toBeUndefined();
+      expect(adv.status?.name).toBeUndefined();
+      expect(adv.status?.persona).toBeUndefined();
+      expect(adv.status?.season).toBe('Q2'); // the one thing that changed
+      // Taking the offer: the news says what happened, and nothing else is repeated.
+      const offer = adv.inbox[0];
+      const take = offer.options.find((o: any) => o.id.startsWith('take'));
+      const took = (await s.call('answer', { game_id: id, item_id: offer.id, option_id: take.id })).json;
+      expect(took.news[0].text).toContain('You’re in');
+      expect(took.status).toBeUndefined();
+      expect(JSON.stringify(took).length).toBeLessThan(200);
+    } finally { s.close(); }
+  }, 60_000);
+
+  it('a move that changes nothing you can see still says it worked', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
+      const offer = (await s.call('advance', { game_id: id })).json.inbox[0];
+      const passed = (await s.call('answer', { game_id: id, item_id: offer.id, option_id: offer.defaultOption })).json;
+      expect(passed.news !== undefined || passed.ok === true).toBe(true);
+    } finally { s.close(); }
+  }, 60_000);
+
+  it('inbox options drop the fixed parts: no group, a bare Pass, no cost when free', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
+      let reply = (await s.call('advance', { game_id: id })).json;
+      for (let i = 0; i < 12 && !reply.inbox; i++) reply = (await s.call('advance', { game_id: id })).json;
+      const options = reply.inbox.flatMap((item: any) => item.options);
+      expect(options.length).toBeGreaterThan(1);
+      for (const o of options) { expect(o.group).toBeUndefined(); expect(o.cost).not.toBe('free'); expect(o.id).toBeTruthy(); expect(o.label).toBeTruthy(); }
+      const pass = options.find((o: any) => o.id.startsWith('pass'));
+      expect(pass).toEqual({ id: pass.id, label: 'Pass' });
+      expect(reply.inbox[0].defaultOption).toBeTruthy(); // the default still names an option that exists
+      expect(options.some((o: any) => o.id === reply.inbox[0].defaultOption)).toBe(true);
+    } finally { s.close(); }
+  }, 60_000);
+
+  it('a stretch of ordinary play stays cheap: small average, small worst case', async () => {
+    const s = await playSession();
+    try {
+      let reply = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json;
+      const id = reply.game_id;
+      const sizes: number[] = [];
+      let looks = 0;
+      for (let i = 0; i < 50 && !reply.status?.isOver; i++) {
+        let r;
+        if (reply.inbox?.length) {
+          const item = reply.inbox[0];
+          r = await s.call('answer', { game_id: id, item_id: item.id, option_id: item.defaultOption });
+        } else if (i % 7 === 0) { r = await s.call('look', { game_id: id }); looks++; }
+        else r = await s.call('advance', { game_id: id });
+        if (!r.json.actions) sizes.push(r.bytes); // moves only; look has its own ceiling below
+        else expect(r.bytes).toBeLessThan(1_800);
+        reply = r.json;
+        if (!reply.inbox && !reply.actions) reply = { ...reply, inbox: undefined };
+      }
+      expect(looks).toBeGreaterThan(0);
+      expect(sizes.length).toBeGreaterThan(20);
+      expect(sizes.reduce((a, b) => a + b, 0) / sizes.length).toBeLessThan(550); // before this change the average was about 900
+      expect(Math.max(...sizes)).toBeLessThan(1_500);
+    } finally { s.close(); }
+  }, 120_000);
+
+  it('full:true still gives the complete old reply', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
+      const full = (await s.call('advance', { game_id: id, full: true })).json;
+      expect(full.status.name).toBeDefined();
+      expect(full.calendar.quarters.length).toBeGreaterThan(0);
+      expect(Array.isArray(full.actions)).toBe(true);
+    } finally { s.close(); }
+  }, 60_000);
 });

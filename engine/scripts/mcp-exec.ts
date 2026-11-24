@@ -5,7 +5,7 @@ import { handle } from '../mcp/server.ts';
 const saveFlagIdx = process.argv.indexOf('--save');
 const SAVE_PATH = saveFlagIdx !== -1 && process.argv[saveFlagIdx + 1]
   ? path.resolve(process.argv[saveFlagIdx + 1])
-  : path.resolve(process.env.CALLBACK_SAVE_PATH ?? 'c:/Users/warfr/callbackgame/save_valen_cross.json');
+  : path.resolve(process.env.CALLBACK_SAVE_PATH ?? 'save.json');
 
 function call(name: string, args: Record<string, unknown> = {}): any {
   const req = {

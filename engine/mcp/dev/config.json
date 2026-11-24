@@ -1,0 +1,30 @@
+{
+  "name": "callback-dev",
+  "version": "0.2.0",
+  "groups": {
+    "navigate": {
+      "about": "find files and symbols, outline, read lines, search text, repo map",
+      "default": true,
+      "tools": [
+        "repo_map",
+        "find_files",
+        "find_symbol",
+        "outline",
+        "read_lines",
+        "search_text",
+        "list_dir",
+        "file_index"
+      ]
+    },
+    "analyze": {
+      "about": "design sections, imports, tests, git history",
+      "default": true,
+      "tools": [
+        "find_section",
+        "imports",
+        "tests_for",
+        "git_log"
+      ]
+    }
+  }
+}

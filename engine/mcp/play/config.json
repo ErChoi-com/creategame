@@ -1,0 +1,49 @@
+{
+  "name": "callback-ts",
+  "version": "0.2.0",
+  "groups": {
+    "core": {
+      "about": "play a life: start, look, answer, perform, advance, history, saves",
+      "default": true,
+      "tools": [
+        "options",
+        "new_game",
+        "look",
+        "answer",
+        "perform",
+        "advance",
+        "set_stance",
+        "set_spending",
+        "history",
+        "person",
+        "obituary",
+        "save_game",
+        "load_game",
+        "list_games",
+        "close_game"
+      ]
+    },
+    "directing": {
+      "about": "cast, find people, development slate, shoot styles (only when directing a film)",
+      "default": false,
+      "tools": [
+        "cast",
+        "my_projects",
+        "development_slate",
+        "set_shoot_style",
+        "find_person"
+      ]
+    },
+    "debug": {
+      "about": "inspect, explain, snapshot, patch and fast-forward a game (balance and debugging work)",
+      "default": false,
+      "tools": [
+        "debug_inspect",
+        "debug_explain",
+        "debug_advance_until",
+        "debug_snapshot",
+        "debug_patch"
+      ]
+    }
+  }
+}

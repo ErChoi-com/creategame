@@ -12,7 +12,8 @@
     "play": "vite-node scripts/play.ts",
     "dep-graph": "vite-node tools/dependency_graph.ts",
     "audit:orphans": "vite-node tools/audit_orphans.ts",
-    "vectors": "python tools/dump_vectors.py"
+    "vectors": "python tools/dump_vectors.py",
+    "mcp": "vite-node scripts/mcp-call.ts"
   },
   "devDependencies": {
     "typescript": "5.6.3",
