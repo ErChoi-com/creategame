@@ -637,7 +637,12 @@ def start_development(
         installment_number = franchise.installments_starred + 1
         years_since_last = current_year - franchise.last_installment_year
         continuity = ENGAGEMENT_PASSION_PROJECT if franchise.last_director_npc_id == PLAYER_DIRECTOR_ID else 0.0
-        locked_franchise_bonus = sequel_bonus(installment_number, franchise.prior_audience_score) + spacing_modifier(installment_number, years_since_last) + continuity
+        # v41 — the franchise's own traits plus a one-time per-film wobble from rng; this is the
+        # single draw (locked here, never re-rolled at resolution).
+        locked_franchise_bonus = (
+            sequel_bonus(installment_number, franchise.prior_audience_score, rng, franchise.traits)
+            + spacing_modifier(installment_number, years_since_last, rng, franchise.traits) + continuity
+        )
         if cast_decision == "recast":
             locked_franchise_bonus -= recast_audience_penalty(studio_protectiveness(franchise), rng, is_animation)
         elif cast_decision == "write_out":

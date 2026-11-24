@@ -120,6 +120,14 @@ base = { 1st sequel: +32,  2nd: +30,  3rd: +20,
 
 So the first sequel is usually the most profitable film in a franchise, the well runs dry around six, and quality-of-the-last-one gates everything.
 
+*(v41 — the table above is the **centre line** for a typical franchise, not a lookup. No two properties follow it exactly.)*
+
+**Each franchise has a personality**, drawn once when it is born and fixed for life: how strong its sequel pull is, how fast its glow fades across installments, what gap between films suits it, how hard audiences punish a rushed release, how long it stays on the studio's mind while idle, how readily it comes back from retirement, and how easily its characters spin off. These are ranges, so one franchise is a fast-fading hit that reboots easily and another a slow burn nobody remembers. The player sees what stands out in plain words (`franchise_status()["personality"]`).
+
+**Each film then wobbles around its own franchise's line.** The wobble is drawn once, when the installment is locked in, and never re-rolled.
+
+**The edges are fades, not walls.** A rushed sequel is punished more the more it is rushed, and a long gap earns anticipation gradually (the spacing curve is smooth around the franchise's own ideal gap). A franchise idle for years loses the studio's interest gradually instead of at a fixed year. A reboot's chance eases in over the years after the minimum wait, and a revival returns a varying share of the old glow. A character's spin-off bar differs per franchise.
+
 | Type | How it works |
 |---|---|
 | **Straight sequel** | The curve above |

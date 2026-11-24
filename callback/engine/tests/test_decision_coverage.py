@@ -59,11 +59,16 @@ class TestFullEightArchetypeCoverage(unittest.TestCase):
     (needs an available-for-campaign comedy/musical LEAD role the same year, prestige_chaser's own
     genre-buzz scoring doesn't specifically chase) moved out to seed 628 — confirmed by direct
     search, not guessed — so the widened 100-219→100-650 range below is a real, verified margin
-    past that hit, not an arbitrarily large one."""
+    past that hit, not an arbitrarily large one.
+
+    v41 — franchise traits and per-film wobble (genre/franchise.py) added RNG draws per film, which
+    again reshuffled the rare seeds: `director.hire_offer.decline` (a hire offer arriving while
+    standing is still "unknown") first re-lands at seed 670 for prestige_chaser (confirmed by a
+    direct scan, next hits 744/754), so the range widens 650→700. Not a policy regression."""
 
     def test_zero_gaps_across_full_archetype_set(self):
         visited: Counter = Counter()
-        for seed in range(100, 650):
+        for seed in range(100, 700):
             prestige_chaser(seed=seed, years=15, visited=visited)
         for name in ARCHETYPE_NAMES:
             if name == "prestige_chaser":

@@ -214,7 +214,7 @@ def accept_and_play(
         palette=palette,
         genre_demand_override=demand, release_strategy=release_strategy,
         script_note=script_note, orientation_effect=orientation_effect, director_override=director_override,
-        franchise_audience_bonus=franchise_audience_bonus(role, state.franchises, current_year(state)),
+        franchise_audience_bonus=franchise_audience_bonus(role, state.franchises, current_year(state), rng),
         franchise_protectiveness=studio_protectiveness(existing_franchise) if existing_franchise else 0.0,
         streaming_multiplier_override=streaming_multiplier_override,
         streaming_bid_selector=streaming_bid_selector,

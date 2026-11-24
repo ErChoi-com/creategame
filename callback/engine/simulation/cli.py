@@ -81,7 +81,14 @@ def prompt(msg: str, auto_default: str, auto: bool) -> str:
     return val or auto_default
 
 
-def choose(options: list[tuple[str, str]], msg: str, auto_default_index: int, auto: bool) -> str:
+def choose(options: list[tuple[str, str]], msg: str, auto_default_index: int, auto: bool,
+           *, compact: bool = False) -> str:
+    """compact: a self-playing run that has already shown this menu once prints nothing for it —
+    the offer board re-asks hundreds of times a year (keep looking, audition after audition), and
+    re-listing every option each pass made one --auto run ~75,000 lines long. The caller prints a
+    one-line summary instead."""
+    if auto and compact:
+        return options[auto_default_index][0]
     for i, (_, label) in enumerate(options, 1):
         print(f"    {i}. {label}")
     default = str(auto_default_index + 1)
@@ -195,6 +202,13 @@ def _print_listings(listings: list[dict]) -> None:
         print(f"  (+{dead_count} more — auditioned and missed, nothing left to act on there)")
 
 
+def _board_summary(tally: dict, n_listings: int, auto: bool) -> None:
+    """One line standing in for the per-audition/per-pass chatter a self-playing run skips."""
+    if auto and (tally["auditions"] or tally["looked"]):
+        print(f"  (self-play: kept looking {tally['looked']}x to {n_listings} listings, "
+              f"{tally['auditions']} audition(s), {tally['landed']} landed)")
+
+
 OFFER_BOARD_HARD_CAP = 200  # a safety valve, not a design cap — see generate_more_listings()
 
 
@@ -203,6 +217,8 @@ def offer_board_screen(session: Session, auto: bool) -> int | None:
     print_section(f"THIS YEAR'S OFFER BOARD ({len(listings)} listings)", indent="")
     _print_listings(listings)
 
+    first_pass = True
+    tally = {"auditions": 0, "landed": 0, "looked": 0}  # --auto summary, see _board_summary()
     while True:
         actionable = [o for o in listings if o["available"] or o["can_audition"]]
         can_keep_looking = len(listings) < OFFER_BOARD_HARD_CAP
@@ -216,7 +232,9 @@ def offer_board_screen(session: Session, auto: bool) -> int | None:
         options.append(("__director__", "Click on a director for more on them"))
         # default to "keep looking" if nothing's on yet and there's still room to look
         default_index = 0 if (actionable or not can_keep_looking) else len(options) - 3
-        pick = choose(options, "  [A]udition/accept which one, keep looking, or skip?", default_index, auto)
+        pick = choose(options, "  [A]udition/accept which one, keep looking, or skip?", default_index, auto,
+                      compact=not first_pass)
+        first_pass = False
 
         if pick == "__director__":
             npc_id = prompt("  Whose id? (see 'director: <id>' on a listing)", "", auto)
@@ -231,12 +249,14 @@ def offer_board_screen(session: Session, auto: bool) -> int | None:
         if pick == "__more__":
             more = session.generate_more_listings()
             print(f"\n  ({len(more)} more listings)")
-            _print_listings(more)
+            if not auto:  # a self-playing run only needs the count; the cards are the bulk of the log
+                _print_listings(more)
             listings = listings + more
             continue
         if pick == "__skip__":
             if not actionable:
                 print("  Nothing on the board came through this year.")
+            _board_summary(tally, len(listings), auto)
             return None
 
         idx = int(pick)
@@ -249,13 +269,16 @@ def offer_board_screen(session: Session, auto: bool) -> int | None:
             approach = choose(
                 session.audition_approach_options(),
                 f"  How do you play the {_genre_label(chosen)} audition?", 0, auto,
+                compact=tally["auditions"] > 0,
             )
             landed = session.audition(idx, approach)
             chosen["can_audition"] = False
             chosen["available"] = landed
+            tally["auditions"] += 1
+            tally["landed"] += bool(landed)
             if landed:
                 print(f"    You got it — {_genre_label(chosen)} ({chosen['billing']}) at {chosen['studio_name']}.")
-            else:
+            elif not auto:
                 print(f"    Didn't land it — {chosen['studio_name']} went with someone else.")
             continue
         if not chosen["guaranteed"]:
@@ -274,6 +297,7 @@ def offer_board_screen(session: Session, auto: bool) -> int | None:
             chosen["fee_millions"] = result["fee_millions"]
             if stance != "accept":
                 print(f"    {result['message']} New number: ${result['fee_millions']:.2f}M.")
+        _board_summary(tally, len(listings), auto)
         return idx
 
 

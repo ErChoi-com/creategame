@@ -16,11 +16,25 @@ from callback.engine.actor.standing import star_power
 from callback.engine.core.meters import StandingModel
 from callback.engine.core.util import clamp, sigmoid
 from callback.engine.director.skill import ENGAGEMENT_PASSION_PROJECT
-from callback.engine.genre.franchise import SEQUEL_BONUS_AUDIENCE_CENTRE, sequel_bonus, spacing_modifier
+from callback.engine.genre.franchise import (
+    SEQUEL_BONUS_AUDIENCE_CENTRE, FranchiseTraits, sequel_bonus, spacing_modifier, traits_for,
+)
 from callback.engine.leverage.indispensability import character_identification, decay_dormant, indispensability
 
 NEW_FRANCHISE_CHANCE = 0.05  # a fresh franchise starting from an original role, per offer rolled
-SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS = 4  # a franchise dormant longer than this isn't greenlighting a sequel
+SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS = 4  # the TYPICAL window a franchise can sit idle before the studio
+# loses interest — each franchise scales it by its own staying_power, and the edge is a fade
+# (dormancy_fade below), not a wall.
+DORMANCY_FADE_WIDTH_YEARS = 2.5  # how long the fade from "still on the studio's mind" to "forgotten" runs
+
+
+def dormancy_fade(years_dormant: float, staying_power: float = 1.0) -> float:
+    """1.0 while a franchise is still on the studio's mind, sliding to 0.0 as it sits idle. The
+    slide starts at the franchise's own window (SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS scaled by its
+    staying_power) and runs DORMANCY_FADE_WIDTH_YEARS — so a typical franchise is at full strength
+    through four idle years, about half strength at five, and gone by seven."""
+    window = SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS * max(staying_power, 0.1)
+    return clamp((window + 1.5 - years_dormant) / DORMANCY_FADE_WIDTH_YEARS, 0.0, 1.0)
 
 # A studio doesn't roll one flat number for "is this a sequel year" regardless of how the last
 # installment actually did — sequel_probability() reads the same prior_audience_score the sequel-
@@ -113,15 +127,68 @@ class FranchiseEntry:
     # is the honest "no real track record" floor, not a neutral non-zero stand-in — matching
     # trailing_overage's own zero-default, not trailing_roi's 1.0 one (ROI has a meaningful neutral
     # point at breakeven; gross does not).
+    # v41 — this franchise's own personality (genre.franchise.FranchiseTraits), flat so every one is
+    # a plain number. Defaults are the typical franchise, so an older entry or a hand-built test
+    # one behaves exactly as before; a franchise born in play gets its own via traits_for().
+    sequel_vigor: float = 1.0
+    curve_decay: float = 1.0
+    ideal_gap: float = 2.0
+    gap_tolerance: float = 1.0
+    fatigue_bite: float = 1.0
+    staying_power: float = 1.0
+    reboot_appeal: float = 1.0
+    spinoff_bar: float = 55.0
+
+    @property
+    def traits(self) -> FranchiseTraits:
+        return FranchiseTraits(
+            self.sequel_vigor, self.curve_decay, self.ideal_gap, self.gap_tolerance,
+            self.fatigue_bite, self.staying_power, self.reboot_appeal, self.spinoff_bar,
+        )
+
+
+def describe_personality(f: "FranchiseEntry") -> list[str]:
+    """Plain-words read of a franchise's traits for the player — the unremarkable middle of every
+    range says nothing, only what stands out. A trait the player can't see is just hidden balance."""
+    notes: list[str] = []
+    for value, low_cut, high_cut, low_text, high_text in (
+        (f.sequel_vigor, 0.90, 1.12, "modest pull at the box office", "strong pull at the box office"),
+        (f.curve_decay, 0.92, 1.12, "holds its glow across sequels", "glow fades fast after the early films"),
+        (f.ideal_gap, 1.8, 2.8, "can be turned out quickly", "wants long gaps between films"),
+        (f.fatigue_bite, 0.8, 1.2, "audiences forgive a rushed release", "audiences tire of a rushed release"),
+        (f.staying_power, 0.85, 1.15, "the studio forgets it quickly", "stays on the studio's mind for years"),
+        (f.reboot_appeal, 0.8, 1.3, "hard to bring back once retired", "easy to bring back once retired"),
+        (f.spinoff_bar, 49.0, 62.0, "its characters spin off easily", "its characters rarely spin off"),
+    ):
+        if value < low_cut:
+            notes.append(low_text)
+        elif value > high_cut:
+            notes.append(high_text)
+    return notes
+
+
+def _trait_fields(franchise_id: str) -> dict:
+    t = traits_for(franchise_id)
+    return dict(
+        sequel_vigor=t.sequel_vigor, curve_decay=t.curve_decay, ideal_gap=t.ideal_gap,
+        gap_tolerance=t.gap_tolerance, fatigue_bite=t.fatigue_bite, staying_power=t.staying_power,
+        reboot_appeal=t.reboot_appeal, spinoff_bar=t.spinoff_bar,
+    )
 
 
 def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng: random.Random) -> Role:
     """Called on a freshly-sampled Role before it's ever shown on the board: with some chance,
     turns it into either the next installment of an existing open franchise (same genre/studio,
     continuity intact) or the first installment of a brand-new one."""
+    # A franchise's pull on the studio fades as it sits idle (dormancy_fade) rather than dropping off
+    # a cliff, and how fast depends on the franchise itself (staying_power).
+    fades = {
+        f.franchise_id: dormancy_fade(current_year - f.last_installment_year, f.staying_power)
+        for f in franchises.values()
+    }
     eligible = [
         f for f in franchises.values()
-        if current_year - f.last_installment_year <= SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS
+        if fades[f.franchise_id] > 0.0
         and f.you_are_current_lead  # recast franchises keep going (advance_franchises_without_you
         # below), just never as a role offered back to the person who was replaced.
     ]
@@ -130,7 +197,7 @@ def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng:
     # nobody liked are no longer competing for the same flat chance, each stands on its own
     # reception. First one to clear its own bar wins the slot.
     for f in rng.sample(eligible, len(eligible)):
-        if rng.random() < sequel_probability(f.prior_audience_score, f.indispensability):
+        if rng.random() < sequel_probability(f.prior_audience_score, f.indispensability) * fades[f.franchise_id]:
             return replace(role, genre=f.genre, studio=f.studio_id, franchise_id=f.franchise_id,
                             installment_number=f.installments_starred + 1)
     if rng.random() < NEW_FRANCHISE_CHANCE:
@@ -139,17 +206,23 @@ def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng:
     return role
 
 
-def franchise_audience_bonus(role: Role, franchises: dict, current_year: int) -> float:
+def franchise_audience_bonus(role: Role, franchises: dict, current_year: int, rng: random.Random | None = None) -> float:
     """§9.5's sequel-value curve — a real box-office bonus, applied straight onto AudienceScore,
     scaled by how well the last installment actually landed (not just "it's a sequel") — plus a
     spacing modifier (genre.franchise.spacing_modifier): a rushed sequel reads as oversaturated,
-    a well-spaced one benefits from real anticipation."""
+    a well-spaced one benefits from real anticipation. The franchise's own traits shape both, and
+    with an rng the film also gets its own wobble — call this ONCE per film and keep the number;
+    without an rng it returns the franchise's centre value (what a preview should show)."""
     if not role.franchise_id:
         return 0.0
     f = franchises.get(role.franchise_id)
     prior_audience = f.prior_audience_score if f else SEQUEL_BONUS_AUDIENCE_CENTRE
     years_since_last = current_year - f.last_installment_year if f else 999
-    return sequel_bonus(role.installment_number, prior_audience) + spacing_modifier(role.installment_number, years_since_last)
+    traits = f.traits if f else FranchiseTraits()
+    return (
+        sequel_bonus(role.installment_number, prior_audience, rng, traits)
+        + spacing_modifier(role.installment_number, years_since_last, rng, traits)
+    )
 
 
 def director_continuity_bonus(role: Role, franchises: dict, requested_director_npc_id: str | None) -> float:
@@ -196,6 +269,7 @@ def update_franchise_after_project(
         # stand-in does. A founding installment that was self-financed from day one never had a
         # studio's money in it at all, so there's nothing to buy out later.
         owned_by_studio=not getattr(role, "self_financed", False),
+        **_trait_fields(role.franchise_id),
     )
     new_character_id = character_identification(prior.character_id, spotlight, memorability=audience_score)
     new_installments = prior.installments_starred + 1
@@ -245,13 +319,31 @@ REBOOT_PEAK_COEF = 0.0025
 REBOOT_CHANCE_CEILING = 0.20
 # A reboot doesn't hand back full peak value — a real, partial second life, the same "seeded off
 # the parent's own real number, not starting cold" logic create_spinoff_entry already uses.
-REBOOT_REVIVAL_INDISPENSABILITY_SHARE = 0.55
+REBOOT_REVIVAL_INDISPENSABILITY_SHARE = 0.55  # the centre of the range below (and what a
+# plain preview shows)
+REBOOT_REVIVAL_SHARE_RANGE = (0.35, 0.80)  # a revival can be a faint echo or nearly the old glow
 
 
-def reboot_probability(years_dormant: int, peak_indispensability: float) -> float:
+def revival_share(rng: random.Random) -> float:
+    return rng.uniform(*REBOOT_REVIVAL_SHARE_RANGE)
+
+
+REBOOT_RAMP_START_SHARE = 0.5  # share of the full chance on the first eligible year...
+REBOOT_RAMP_YEARS = 2.0  # ...climbing to the full chance over this many more years
+
+
+def reboot_probability(years_dormant: int, peak_indispensability: float, reboot_appeal: float = 1.0) -> float:
+    """Nobody reboots something that only just ended (REBOOT_MIN_DORMANT_YEARS), but the chance
+    eases in over the next couple of years instead of switching on at full strength, and each
+    property's own reboot_appeal (a nostalgic cult hit vs. a forgotten footnote) scales it."""
     if years_dormant < REBOOT_MIN_DORMANT_YEARS:
         return 0.0
-    return clamp(REBOOT_CHANCE_BASE + REBOOT_PEAK_COEF * peak_indispensability, 0.0, REBOOT_CHANCE_CEILING)
+    ramp = clamp(
+        REBOOT_RAMP_START_SHARE + (1.0 - REBOOT_RAMP_START_SHARE) * (years_dormant - REBOOT_MIN_DORMANT_YEARS) / REBOOT_RAMP_YEARS,
+        REBOOT_RAMP_START_SHARE, 1.0,
+    )
+    chance = (REBOOT_CHANCE_BASE + REBOOT_PEAK_COEF * peak_indispensability) * ramp * max(reboot_appeal, 0.0)
+    return clamp(chance, 0.0, REBOOT_CHANCE_CEILING)
 
 
 def resolve_reboots(retired: dict, current_year: int, rng: random.Random) -> tuple[dict, dict]:
@@ -271,10 +363,10 @@ def resolve_reboots(retired: dict, current_year: int, rng: random.Random) -> tup
     revived = {}
     for franchise_id, f in retired.items():
         years_dormant = current_year - (f.retired_year if f.retired_year is not None else current_year)
-        if rng.random() < reboot_probability(years_dormant, f.peak_indispensability):
+        if rng.random() < reboot_probability(years_dormant, f.peak_indispensability, f.reboot_appeal):
             revived[franchise_id] = replace(
                 f,
-                indispensability=f.peak_indispensability * REBOOT_REVIVAL_INDISPENSABILITY_SHARE,
+                indispensability=f.peak_indispensability * revival_share(rng),
                 last_installment_year=current_year,
                 retired_year=None,
                 you_are_current_lead=True,
@@ -407,10 +499,11 @@ def advance_franchises_without_you(franchises: dict, current_year: int, rng: ran
     for franchise_id, f in franchises.items():
         if f.you_are_current_lead:
             continue
-        if current_year - f.last_installment_year > SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS:
+        fade = dormancy_fade(current_year - f.last_installment_year, f.staying_power)
+        if fade <= 0.0:
             continue  # too stale for a quiet off-screen sequel — decay_dormant_franchises and a
             # real reboot roll are what bring a franchise back from here, not this function
-        if rng.random() >= sequel_probability(f.prior_audience_score, f.indispensability):
+        if rng.random() >= sequel_probability(f.prior_audience_score, f.indispensability) * fade:
             continue
         drift_sd = (
             WITHOUT_YOU_AUDIENCE_DRIFT_SD_WRITTEN_OUT if f.exit_type == "written_out"
@@ -544,7 +637,7 @@ def franchise_buyout_cost(trailing_gross: float, protectiveness: float) -> float
 def spinoff_available(franchise: "FranchiseEntry") -> bool:
     # A character you've been recast out of isn't yours to pitch a new property off of anymore —
     # that standing belongs to whoever's playing the part now (nobody, mechanically), not you.
-    return franchise.you_are_current_lead and franchise.indispensability >= SPINOFF_INDISPENSABILITY_THRESHOLD
+    return franchise.you_are_current_lead and franchise.indispensability >= franchise.spinoff_bar
 
 
 def create_spinoff_entry(parent: "FranchiseEntry", new_franchise_id: str, current_year: int) -> FranchiseEntry:
@@ -559,4 +652,5 @@ def create_spinoff_entry(parent: "FranchiseEntry", new_franchise_id: str, curren
     return FranchiseEntry(
         franchise_id=new_franchise_id, genre=parent.genre, studio_id=parent.studio_id,
         prior_audience_score=seeded_audience, last_installment_year=current_year,
+        **_trait_fields(new_franchise_id),
     )

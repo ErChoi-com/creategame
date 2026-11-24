@@ -34,14 +34,14 @@ from callback.engine.simulation._director import PLAYER_DIRECTOR_ID
 from callback.engine.simulation._franchises import (
     FRANCHISE_INDISPENSABILITY_HOLDOUT_THRESHOLD,
     REBOOT_MIN_DORMANT_YEARS,
-    REBOOT_REVIVAL_INDISPENSABILITY_SHARE,
-    SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS,
-    SPINOFF_INDISPENSABILITY_THRESHOLD,
     WRITEOUT_HOLDOUT_NOTORIETY_DISCOUNT,
     apply_exit,
     create_spinoff_entry,
+    describe_personality,
+    dormancy_fade,
     franchise_buyout_cost,
     reboot_probability,
+    revival_share,
     spinoff_available as _spinoff_available,
     studio_protectiveness,
 )
@@ -75,6 +75,8 @@ class LeverageMixin:
                 # actor off it (recast_cost_millions, a different number, above).
                 "owned_by_studio": f.owned_by_studio,
                 "you_are_current_lead": f.you_are_current_lead,
+                # v41 — what sets this franchise apart, in plain words (empty = unremarkable).
+                "personality": describe_personality(f),
                 "exit_type": f.exit_type,  # "recast", "written_out", or None while still active
                 "exit_year": f.exit_year,
                 # Only meaningful once you've left — a real, live "how's it doing without me" read:
@@ -124,7 +126,7 @@ class LeverageMixin:
                 "you_directed_the_last_one": f.last_director_npc_id == PLAYER_DIRECTOR_ID,
             }
             for f in self.state.franchises.values()
-            if current_year - f.last_installment_year <= SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS
+            if dormancy_fade(current_year - f.last_installment_year, f.staying_power) > 0.0
         ]
 
     # ---- directing: reboots (compartmentalized from directing_franchise_options' ordinary
@@ -157,10 +159,10 @@ class LeverageMixin:
             return False
         current_year = self.age()
         years_dormant = current_year - (f.retired_year if f.retired_year is not None else current_year)
-        if self.rng.random() >= reboot_probability(years_dormant, f.peak_indispensability):
+        if self.rng.random() >= reboot_probability(years_dormant, f.peak_indispensability, f.reboot_appeal):
             return False
         revived = replace(
-            f, indispensability=f.peak_indispensability * REBOOT_REVIVAL_INDISPENSABILITY_SHARE,
+            f, indispensability=f.peak_indispensability * revival_share(self.rng),
             last_installment_year=current_year, retired_year=None, you_are_current_lead=True,
             exit_type=None, exit_year=None, audience_score_at_exit=None,
         )
@@ -180,7 +182,7 @@ class LeverageMixin:
         actor still holds the lead role."""
         return [
             {"franchise_id": fid, "genre": f.genre, "indispensability": round(f.indispensability, 1)}
-            for fid, f in self.state.franchises.items() if f.indispensability >= SPINOFF_INDISPENSABILITY_THRESHOLD
+            for fid, f in self.state.franchises.items() if f.indispensability >= f.spinoff_bar
         ]
 
     def launch_directing_spinoff(self, franchise_id: str) -> str | None:
@@ -190,7 +192,7 @@ class LeverageMixin:
         start_directing_project(franchise_id=...), no separate guaranteed-offer step needed the
         way the actor path requires (a director pitches, they aren't cast)."""
         parent = self.state.franchises.get(franchise_id)
-        if parent is None or parent.indispensability < SPINOFF_INDISPENSABILITY_THRESHOLD:
+        if parent is None or parent.indispensability < parent.spinoff_bar:
             return None
         new_id = f"fr_dspinoff_{self.rng.randrange(10**6):06d}"
         entry = create_spinoff_entry(parent, new_id, current_year=self.age())

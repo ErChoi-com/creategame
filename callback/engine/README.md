@@ -294,16 +294,18 @@ read `simulation/_relationships.py` already applies to a studio you've burned.
 
 **Franchise spin-offs — indispensability becomes a new property, not just a bigger recast cost**
 (`simulation/_franchises.create_spinoff_entry`/`spinoff_available`). Once a character's
-Indispensability crosses `SPINOFF_INDISPENSABILITY_THRESHOLD`, the actor can pitch a spin-off:
+Indispensability crosses that franchise's own `spinoff_bar` (a per-franchise trait, centred on `SPINOFF_INDISPENSABILITY_THRESHOLD`), the actor can pitch a spin-off:
 a brand-new franchise, same studio and genre as the parent, seeded with a real head-start audience
 bonus off the parent's own indispensability rather than starting cold. It guarantees its own
 installment 1 on the next `offer_board()`, reusing the same guaranteed-listing plumbing multi-
 picture deals use.
 
 **Franchise sequels now read spacing, not just prior reception** (`genre/franchise.
-spacing_modifier()`). A sequel rushed out within `FATIGUE_WINDOW_YEARS` of the last installment
-reads as oversaturated (a real audience-score penalty); one given real room to breathe
-(`ANTICIPATION_GAP_YEARS`+) earns a genuine anticipation bonus instead. Composed directly into
+spacing_modifier()`). A sequel rushed out well short of the franchise's own `ideal_gap`
+reads as oversaturated (a real audience-score penalty that deepens the more it is rushed); one given real room to breathe
+earns a growing anticipation bonus instead. v41: franchises carry a per-franchise
+`FranchiseTraits` personality (drawn once from the franchise id via `traits_for()`), and each film's bonus gets a
+one-time wobble from the passed rng; dormancy, reboot and spin-off edges are fades or per-franchise values, not walls. Composed directly into
 `franchise_audience_bonus()` alongside the existing prior-reception scaling — a well-loved
 franchise released too fast can still underperform a modest one that was paced well.
 

@@ -728,3 +728,58 @@ class TestFranchiseBuyoutCost(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# v41 — franchises vary in range, not by fixed numbers. Each test names what it guards.
+class FranchiseVariabilityTests(unittest.TestCase):
+    def test_traits_are_stable_per_id_and_differ_between_ids(self):
+        # Guards: a reloaded game must see the same franchise; two franchises must not be clones.
+        from callback.engine.genre.franchise import traits_for
+        self.assertEqual(traits_for("fr_000001"), traits_for("fr_000001"))
+        self.assertNotEqual(traits_for("fr_000001"), traits_for("fr_000002"))
+
+    def test_spacing_is_smooth_not_a_cliff(self):
+        # Guards: the old -8/+5 step edges. Every half-year step may move the result, never jump it.
+        from callback.engine.genre.franchise import spacing_modifier
+        values = [spacing_modifier(3, y / 2) for y in range(0, 9)]
+        steps = [abs(b - a) for a, b in zip(values, values[1:])]
+        self.assertLess(max(steps), 5.0)
+
+    def test_typical_traits_keep_the_old_whole_year_values(self):
+        # Guards: unchanged behaviour for hand-built/legacy entries.
+        from callback.engine.genre.franchise import spacing_modifier
+        self.assertEqual(spacing_modifier(3, 1), -8.0)
+        self.assertEqual(spacing_modifier(3, 2), 0.0)
+        self.assertEqual(spacing_modifier(3, 3), 5.0)
+
+    def test_film_bonus_varies_with_an_rng_and_not_without(self):
+        # Guards: the per-film wobble must be real, and a preview (no rng) must be repeatable.
+        from callback.engine.genre.franchise import sequel_bonus
+        self.assertEqual(sequel_bonus(2, 65.0), sequel_bonus(2, 65.0))
+        rolled = {round(sequel_bonus(2, 65.0, random.Random(s)), 3) for s in range(20)}
+        self.assertGreater(len(rolled), 10)
+
+    def test_dormancy_fades_instead_of_dropping(self):
+        # Guards: the old 4-year wall.
+        from callback.engine.simulation._franchises import dormancy_fade
+        fades = [dormancy_fade(y) for y in range(0, 9)]
+        self.assertEqual(fades[0], 1.0)
+        self.assertEqual(fades[-1], 0.0)
+        self.assertTrue(any(0.0 < f < 1.0 for f in fades))
+        self.assertEqual(fades, sorted(fades, reverse=True))
+
+    def test_reboot_chance_eases_in_and_scales_with_appeal(self):
+        from callback.engine.simulation._franchises import reboot_probability
+        first = reboot_probability(REBOOT_MIN_DORMANT_YEARS, 20.0)
+        later = reboot_probability(REBOOT_MIN_DORMANT_YEARS + 3, 20.0)
+        self.assertLess(first, later)
+        self.assertGreater(reboot_probability(REBOOT_MIN_DORMANT_YEARS + 3, 20.0, 1.6), later)
+
+    def test_new_franchise_gets_its_own_personality_and_it_is_described(self):
+        from callback.engine.simulation._franchises import describe_personality
+        f = FranchiseEntry(franchise_id="fr_x", genre="action", studio_id="mid_major",
+                           sequel_vigor=1.3, staying_power=0.6)
+        notes = describe_personality(f)
+        self.assertIn("strong pull at the box office", notes)
+        self.assertIn("the studio forgets it quickly", notes)
+        self.assertEqual(describe_personality(FranchiseEntry(franchise_id="fr_y", genre="action", studio_id="indie")), [])
