@@ -1,0 +1,311 @@
+/* web-design/16-visual-language.md — the look, codified.
+ *
+ * "A dark room, one warm work light, and something serious being read."
+ *
+ * The rebuild does not invent a new look; it carries the existing one forward and gives it a spec,
+ * because a voice with no spec is exactly how a voice gets lost in a rewrite. Nothing below this
+ * file hard-codes a colour.
+ */
+
+:root {
+  --bg: #0b0b0d;          /* near-black, faintly warm */
+  --bg-raised: #151417;
+  --card: #1b1a1e;
+  --card-border: #2c2a30;
+
+  --ink: #ece8e2;         /* warm off-white — never pure #fff */
+  --ink-dim: #a39d97;     /* body copy lives here, not at full ink */
+  --ink-faint: #8b8580;   /* 16 flags the old #6b666200 as a typo (trailing 00 = transparent).
+                             Fixed here, and lightened from #6b6662 to clear 4.5:1 on --card at
+                             12px, which 16's accessibility note predicted would be needed. */
+
+  --accent: #c9973f;      /* THE ONE WORK LIGHT — warm gold, sparing. At most one per screen. */
+  --accent-dim: #7a5f2e;
+  --good: #7fae83;        /* desaturated. never a "success green" */
+  --bad: #b8695f;         /* desaturated. never an "error red" */
+
+  --radius: 10px;
+  --serif: "Fraunces", Georgia, serif;
+  --sans: "Inter", -apple-system, "Segoe UI", sans-serif;
+
+  /* 16 — the existing loose 2/4/6/8/10/12/18/28 progression, formalized. */
+  --space-1: 4px;
+  --space-2: 6px;
+  --space-3: 10px;
+  --space-4: 12px;
+  --space-5: 18px;
+  --space-6: 28px;
+
+  color-scheme: dark;
+}
+
+/* 16 "what must not happen": don't go light. The dark ground IS the voice — so this design
+ * commits to a single look rather than offering a theme, and paints its own ground explicitly. */
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- type: SERIF SPEAKS, SANS LABELS -------------------------------------------------------
+ * Anything in the game's voice — a scene, a note, an outcome, an obituary — is serif. Anything
+ * that identifies a control or a field is sans. This is why the game reads as a document rather
+ * than an app, and 16 names it the single most important thing to preserve. */
+
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; margin: 0; text-wrap: balance; }
+h1 { font-size: 28px; line-height: 1.2; }
+h2 { font-size: 21px; line-height: 1.25; }
+h3 { font-size: 16px; font-style: italic; font-weight: 400; color: var(--ink-dim); }
+
+p { margin: 0; color: var(--ink-dim); }   /* body is DIM, not full ink — that's why it reads as paper */
+strong { color: var(--ink); font-weight: 600; }
+
+.eyebrow {
+  font-family: var(--sans);
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0;
+}
+
+/* The game's voice, wherever it speaks. */
+.speaks { font-family: var(--serif); color: var(--ink); font-size: 16px; line-height: 1.5; }
+
+/* ---- layout -------------------------------------------------------------------------------- */
+
+.screen {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) 96px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  animation: fadeIn 0.35s ease both;
+}
+
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.stack { display: flex; flex-direction: column; gap: var(--space-4); }
+.stack-tight { display: flex; flex-direction: column; gap: var(--space-2); }
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+}
+
+.btn-row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+/* ---- cards: real buttons, never divs with handlers (16 accessibility) ----------------------- */
+
+.card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-5);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.card:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--accent-dim); }
+.card:disabled { cursor: not-allowed; }
+
+.card-title { font-family: var(--serif); font-size: 17px; color: var(--ink); }
+.card-sub { font-size: 13px; color: var(--ink-dim); }
+.card-meta { font-size: 12px; color: var(--ink-faint); }
+
+.card.selected { border-color: var(--accent); background: var(--bg-raised); }
+
+/* 16 — a card that isn't clickable. */
+.info-box { cursor: default; }
+.info-box:hover { transform: none; border-color: var(--card-border); }
+
+/* 01's Ability rule / 12's Class C: an option you can't take yet is shown at reduced opacity WITH
+ * ITS UNLOCK CONDITION RENDERED — never merely disabled, and never hidden. An invisible wall is
+ * not a gate; a named one is a goal. */
+.card.locked { opacity: 0.55; }
+.card.locked:hover { transform: none; border-color: var(--card-border); }
+.lock-reason { font-size: 12px; color: var(--ink-faint); margin-top: var(--space-2); font-style: italic; }
+
+/* ---- buttons ------------------------------------------------------------------------------- */
+
+.btn {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 500;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent-dim); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* The one accented element per screen: the thing you are here to do. */
+.btn.primary { border-color: var(--accent); color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background: rgba(201, 151, 63, 0.1); }
+
+/* ---- the attribution card: THE WORKHORSE. Every status readout is one of these. ------------- */
+
+.attribution-card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-5);
+}
+.attr-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--card-border);
+}
+.attr-line:last-child { border-bottom: none; }
+.attr-label { font-size: 13px; color: var(--ink-dim); }
+.attr-value { font-size: 14px; color: var(--ink); text-align: right; }
+.attr-value.good { color: var(--good); }
+.attr-value.bad { color: var(--bad); }
+
+/* Live total panel (05's deal table): the value column tints briefly on change, then settles.
+ * Never color alone — the sign travels with it (16 accessibility). */
+@keyframes tintGood { from { color: var(--good); } to { color: var(--ink); } }
+@keyframes tintBad { from { color: var(--bad); } to { color: var(--ink); } }
+.attr-value.changed-good { animation: tintGood 1.1s ease both; }
+.attr-value.changed-bad { animation: tintBad 1.1s ease both; }
+
+/* ---- the read block (04's audition read, the director's note) ------------------------------- */
+
+.read-block {
+  border-left: 2px solid var(--accent-dim);
+  padding-left: var(--space-5);
+}
+.read-block .line { font-family: var(--serif); font-size: 16px; color: var(--ink); }
+.read-block .source { font-family: var(--sans); font-size: 12px; color: var(--ink-dim); margin-top: var(--space-1); }
+
+/* ---- band chip ----------------------------------------------------------------------------- */
+
+.band-chip {
+  display: inline-block;
+  font-size: 11px;
+  letter-spacing: 0.6px;
+  text-transform: lowercase;
+  font-variant: small-caps;
+  color: var(--ink-dim);
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  padding: 1px var(--space-3);
+}
+/* Two chips in one line (a person's relationship AND their standing; a project's momentum AND its
+   register) rendered edge to edge with no gap at all, reading as one run-on word. Scoped to
+   adjacent chips so a chip sitting next to prose keeps its existing spacing. */
+.band-chip + .band-chip { margin-left: var(--space-2); }
+.band-chip.good { color: var(--good); border-color: var(--good); }
+.band-chip.bad { color: var(--bad); border-color: var(--bad); }
+.band-chip.warm { color: var(--accent); border-color: var(--accent-dim); }
+
+/* ---- the escalation line (15's contrast budget) --------------------------------------------
+ * The one genuinely new visual idea: state rendered as A SENTENCE THAT CHANGES, not a meter that
+ * fills. 16 is explicit — no gauges, no bars, no meters, anywhere. The escalation line exists
+ * precisely so the contrast budget never becomes a progress bar. */
+.escalation {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-style: italic;
+  color: var(--ink-dim);
+  min-height: 1.5em;
+  transition: color 0.2s ease;
+}
+.escalation.over { color: var(--bad); font-style: normal; }
+
+/* ---- chrome -------------------------------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: rgba(11, 11, 13, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--card-border);
+}
+.topbar .who { font-family: var(--serif); font-size: 15px; color: var(--ink); }
+.topbar .meta { font-size: 12px; color: var(--ink-faint); }
+
+.bottomnav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: rgba(11, 11, 13, 0.94);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--card-border);
+  z-index: 10;
+}
+.bottomnav button {
+  flex: 1 1 0;
+  max-width: 120px;
+  background: none;
+  border: none;
+  color: var(--ink-faint);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  padding: var(--space-2);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+.bottomnav button:hover { color: var(--ink-dim); }
+.bottomnav button.active { color: var(--accent); }
+
+/* Quarters — the year's real budget, which was near-invisible in the old client (02 FIX).
+ * Pips, not a bar: four discrete things you spend, which is what they are. */
+.quarters { display: inline-flex; gap: 3px; vertical-align: middle; }
+.quarters i {
+  width: 7px; height: 7px; border-radius: 50%;
+  border: 1px solid var(--accent-dim);
+  display: inline-block;
+}
+.quarters i.spent { background: transparent; opacity: 0.3; }
+.quarters i.left { background: var(--accent); }
+
+/* ---- focus and reduced motion (16 accessibility) -------------------------------------------- */
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .card:hover:not(:disabled) { transform: none; }
+}
+
+/* Wide screens move the nav off the bottom edge — the one real breakpoint 16 allows. */
+@media (min-width: 900px) {
+  .bottomnav { justify-content: center; gap: var(--space-2); }
+  .bottomnav button { max-width: 140px; font-size: 12px; }
+}

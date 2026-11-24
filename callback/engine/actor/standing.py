@@ -39,7 +39,20 @@ AFFECTION_DECAY = PRESTIGE_DECAY
 NOTORIETY_DECAY = 0.84
 
 # §4.3 — "the tier you can reach has to be able to outrun the decay on that tier."
-HEAT_KEEP = {"idle": 0.80, "bit": 0.865, "supporting": 0.888, "lead": 0.925}
+# v11 (Playtest & Balance Pass, bug-hunting follow-up) — idle 0.80 -> 0.87. A 20-seed sweep showed
+# 6 of 8 scripted archetypes only work ~30-70% of years (17-41 credits across 60 years); every
+# uncast year hit the old 20%/yr idle decay with zero offsetting gain, holding most archetypes'
+# Heat equilibrium in the single digits regardless of strategy. Softening idle decay to 13%/yr
+# (still real, still the reason "the tier you can reach has to outrun the decay") measurably raised
+# it — before/after sweep on the same seeds: franchise_maximizer 7.3->18.2, family_first
+# 11.7->18.5, burnout_avoider 3.0->6.4, prestige_chaser 5.3->8.3. This is a genuine improvement to
+# Heat's own dynamics, kept for that reason, but it did NOT meaningfully move net worth (still
+# near-zero across the board on the same sweep) — quote()'s absolute dollar scale at these Heat
+# magnitudes is the actual constraint on the net-worth low-variance clustering finding
+# (05-REPORT.md #8), not Heat's rate of decay. That's a bigger lever (quote()'s base/exponent
+# constants, or the fee-share/tax stack in life/money.py) than this pass's evidence justifies
+# pulling — documented, not force-tuned further.
+HEAT_KEEP = {"idle": 0.87, "bit": 0.865, "supporting": 0.888, "lead": 0.925}
 
 # ΔHeat constants.
 # v11 (Playtest & Balance Pass, Phase 4) — HEAT_BASE nudged 7.9 -> 8.6. A maximally-engaged naive
@@ -47,7 +60,7 @@ HEAT_KEEP = {"idle": 0.80, "bit": 0.865, "supporting": 0.888, "lead": 0.925}
 # 59-seed sweep, landing 0/59 above the design doc's own §14.9 validated target ("careers reaching
 # Heat > 80 at any point": ~18%, n=3,000). This is the minimal nudge that puts the achievable
 # ceiling back above 80 without materially changing the shape of the curve below it — see
-# design/part-14-tuning-targets.md §14.9 and .planning/phases/03-balance-analysis/03-FINDINGS.md.
+# design/part-14-tuning-targets.md §14.9 and .planning/milestones/v1.0-phases/03-balance-analysis/03-FINDINGS.md.
 HEAT_BASE = 8.6  # working at all is worth something
 HEAT_ROI_COEF = 9.0
 HEAT_ROI_CENTRE = 0.90  # below the median outcome

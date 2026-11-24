@@ -51,6 +51,20 @@ def update_relationship(relations: dict, subject_id: str, budget_millions: float
     return {**relations, subject_id: updated}
 
 
+# A negotiation posture is its own small, immediate trust signal — separate from (and much
+# smaller than, see TRUST_MAX_DELTA) whatever the eventual film's own P&L does to trust above.
+# Taking the fee as offered reads as easy to work with; nothing here penalizes counter/push
+# beyond push's own real withdrawal risk (negotiate_fee_outcome) — this only ever adds trust,
+# it doesn't take any away.
+NEGOTIATION_ACCEPT_TRUST_BONUS = 2.0
+
+
+def bump_trust(relations: dict, subject_id: str, delta: float) -> dict:
+    prior = relations.get(subject_id) or Relationship(subject_id=subject_id)
+    updated = replace(prior, trust=clamp(prior.trust + delta, 0.0, 100.0))
+    return {**relations, subject_id: updated}
+
+
 def trust_of(relations: dict, subject_id: str) -> float:
     rel = relations.get(subject_id)
     return rel.trust if rel is not None else TRUST_DEFAULT

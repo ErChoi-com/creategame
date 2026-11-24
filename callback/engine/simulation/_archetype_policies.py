@@ -86,6 +86,7 @@ def prestige_chaser(seed: int, years: int = 60, visited: Counter | None = None) 
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -267,6 +268,7 @@ def franchise_maximizer(seed: int, years: int = 60, visited: Counter | None = No
 
     for year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         continuing = next((o for o in available if o.get("franchise_id") in held_franchise_ids), None)
         if continuing is None:
@@ -407,6 +409,7 @@ def indie_purist(seed: int, years: int = 60, visited: Counter | None = None) -> 
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -494,6 +497,7 @@ def risk_averse(seed: int, years: int = 60, visited: Counter | None = None) -> d
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -581,6 +585,7 @@ def gambler(seed: int, years: int = 60, visited: Counter | None = None) -> dict:
 
     for _year in range(years):
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"] and o["billing"] != "extra"]
         best = max(available, key=lambda o: o["budget_millions"]) if available else None
 
@@ -639,15 +644,17 @@ def gambler(seed: int, years: int = 60, visited: Counter | None = None) -> dict:
 _BUDGET_TIER_CYCLE = ("micro", "low", "mid", "upper", "tentpole")
 _ADAPTATION_SOURCE_CYCLE = (
     "public_domain", "foreign_remake", "stage_play", "true_story", "comic", "video_game", "toy_line",
+    "animated_original", "live_action_original",
 )
 
 
 def director_track(seed: int, years: int = 60, visited: Counter | None = None) -> dict:
     """Director-only archetype (no acting-side calls at all) closing every remaining
     director-mode coverage gap: all 5 budget tiers, self-financed projects, franchise
-    sequel/reboot/spinoff pitching, all 7 non-default adaptation source types, licensing
-    fraction, backend deal pushes, director script notes, director release variety, and the
-    two dev actions (self_finance, drawer) no existing report script ever exercises — closed
+    sequel/reboot/spinoff pitching, all 9 non-default adaptation source types (v32 adds the two
+    cross-medium ones), licensing fraction, backend deal pushes, director script notes, director
+    release variety, is_animation (v32), and the two dev actions (self_finance, drawer) no
+    existing report script ever exercises — closed
     with explicit condition-based firing per project rather than a diluted modulo cycle
     (Pitfall 2), matching CONTEXT.md's coverage rule."""
     if visited is None:
@@ -767,11 +774,17 @@ def director_track(seed: int, years: int = 60, visited: Counter | None = None) -
                 session.choose_adaptation_licensing_fraction(0.8)
                 visited["director.adaptation.licensing_fraction"] += 1
                 adaptation_licensing_done = True
-        if session.start_directing_project(genre, tier, self_financed=self_financed):
+        # v32 — the director track's own version of the actor side's is_animation coverage: cycled
+        # independently of self_financed's own project_count % 5 so both get real, separate hits
+        # across a run rather than only ever firing on the same project.
+        is_animation = project_count % 3 == 0
+        if session.start_directing_project(genre, tier, self_financed=self_financed, is_animation=is_animation):
             project_count += 1
             visited[f"director.project.budget_tier.{tier}"] += 1
             if self_financed:
                 visited["director.project.self_financed"] += 1
+            if is_animation:
+                visited["director.project.is_animation"] += 1
             _set_casting_and_style()
 
     for year in range(years):
@@ -953,6 +966,7 @@ def family_first(seed: int, years: int = 60, visited: Counter | None = None) -> 
             agent_tier_tried = True
 
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -1054,6 +1068,7 @@ def burnout_avoider(seed: int, years: int = 60, visited: Counter | None = None) 
             continue
 
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:

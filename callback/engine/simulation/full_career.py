@@ -25,6 +25,7 @@ from callback.engine.life.money import MoneyState
 from callback.engine.life.obituary import DeclinedRoleRecord, Obituary, generate_obituary
 from callback.engine.life.state import LifeState, advance_year as advance_life_year
 from callback.engine.core.util import clamp
+from callback.engine.rolodex.careers import advance_careers
 from callback.engine.rolodex.casting import resolve_declined_role
 from callback.engine.rolodex.rolodex import Rolodex, new_rolodex, recompute_tracked, register_contact
 from callback.engine.simulation.career import ActorState, BILLING_WEIGHT, ProjectResult, new_actor, simulate_project
@@ -80,6 +81,9 @@ class FullState:
     multi_picture_deal: MultiPictureDeal | None = None  # None until the actor signs one (leverage.multi_picture_deal)
     merchandising_deals: tuple = ()  # leverage.merchandising.MerchandisingDeal — real, ongoing
     # royalty streams the actor has negotiated, resolved once a year in advance_between_years
+    pending_festival_sales: tuple = ()  # design/part-03 §3.4 v35 — simulation._festival_sales.
+    # PendingFestivalSale, one per festival submission sold to an outside buyer but not yet
+    # released; resolved a year later in Session.end_year() via resolve_due_festival_sales().
 
 
 def new_full_state(rng: random.Random, start_age: int = 22) -> FullState:
@@ -131,9 +135,15 @@ def offer_this_year(state: FullState, rng: random.Random) -> Role:
     return role
 
 
-def utility_for(state: FullState, role: Role) -> float:
+def utility_for(state: FullState, role: Role, bypass_standing: bool = False) -> float:
+    """bypass_standing: design/part-06 §6.6's "Screen-test for free" verb, threaded through —
+    zeroes Standing's own contribution, leaving Fit/attributes/relationships untouched, exactly
+    as actor.offers.utility()'s own docstring specifies."""
     quote_value = state.actor.quote_value()
-    return utility(state.actor.attrs, state.actor.persona, state.actor.standing, role, state.actor.age, quote_value)
+    return utility(
+        state.actor.attrs, state.actor.persona, state.actor.standing, role, state.actor.age,
+        quote_value, bypass_standing=bypass_standing,
+    )
 
 
 def director_terms_for(rolodex: Rolodex, npc_id: str) -> tuple[float, float, float]:
@@ -204,7 +214,7 @@ def accept_and_play(
         palette=palette,
         genre_demand_override=demand, release_strategy=release_strategy,
         script_note=script_note, orientation_effect=orientation_effect, director_override=director_override,
-        franchise_audience_bonus=franchise_audience_bonus(role, state.franchises, current_year(state)),
+        franchise_audience_bonus=franchise_audience_bonus(role, state.franchises, current_year(state), rng),
         franchise_protectiveness=studio_protectiveness(existing_franchise) if existing_franchise else 0.0,
         streaming_multiplier_override=streaming_multiplier_override,
         streaming_bid_selector=streaming_bid_selector,
@@ -213,9 +223,20 @@ def accept_and_play(
         **rating_kwargs,
     )
 
+    if result.festival_sale_pending:
+        # §3.4 v35 — sold to an outside festival buyer, but nothing actually resolves until the
+        # buyer's real theatrical release lands, a year from now (simulation._festival_sales). No
+        # state moves yet: not Standing (new_actor_state already equals state.actor unchanged —
+        # simulate_project skipped resolve_standing_update for exactly this reason), not the
+        # franchise ledger, not genre heat, not studio trust, not filmography. Session.choose_
+        # release() is responsible for recording the PendingFestivalSale itself, since it's the
+        # only layer holding this project's negotiated box-office-bonus terms.
+        return state, result
+
     franchises = update_franchise_after_project(
         state.franchises, role, result.spotlight, result.audience_score,
         new_actor_state.standing, current_year(state), requested_director_npc_id,
+        gross=result.gross,
     )
 
     rolodex = state.rolodex
@@ -358,6 +379,9 @@ def accept_and_play_season(
         heat_delta=heat_delta, prestige_delta=prestige_delta, affection_delta=affection_delta,
         npc_affinity_delta=npc_affinity_delta, favour_gain=favour_gain,
         studio_id=role.studio,
+        # A season lands the year it finishes, same as a film — both halves are played in one year.
+        # `state` here is the FullState, not the ActorState career.py's own path holds.
+        year=state.actor.age,
         marketing_push_requested=finale.marketing_push_requested, marketing_push_honored=finale.marketing_push_honored,
         # §5.19 — the finale is the real, played rating decision for the whole season (the same
         # "the finale is the number that matters" reasoning renewal already applies), not a second
@@ -431,11 +455,13 @@ def decline_and_resolve(state: FullState, role: Role, rng: random.Random) -> Ful
     if existing is not None and existing.you_are_current_lead:
         protectiveness = studio_protectiveness(existing)
         if rng.random() < decline_continuation_probability(protectiveness):
-            exited = apply_exit(existing, current_year(state), rng)
+            exited = apply_exit(existing, current_year(state), rng, is_animation=role.is_animation)
             franchises = {**franchises, role.franchise_id: exited}
             merchandising_deals = tuple(d for d in merchandising_deals if d.franchise_id != role.franchise_id)
             standing = standing.copy()
-            standing.add("notoriety", exit_notoriety_delta(exited.exit_type, existing.installments_starred, rng))
+            standing.add("notoriety", exit_notoriety_delta(
+                exited.exit_type, existing.installments_starred, rng, is_animation=role.is_animation,
+            ))
 
     return replace(
         state, rolodex=rolodex, genre_heat=genre_heat, declined=declined,
@@ -476,6 +502,12 @@ def advance_between_years(
     )
 
     gross_income = state.actor.quote_value() if worked_this_year else 0.0
+    # design/part-06 §6.6 — "15% forever" is the price of ever letting the agency package you, and
+    # forever means every year from then on, not a fee on the one film. Applied here, at the single
+    # point every acting year's income passes through, so there is no path that quietly escapes it.
+    # leverage.catalogue.LeverageState.package_commission is 0.0 for a career that never used the
+    # verb, which leaves this line a no-op for everyone else.
+    gross_income *= (1.0 - state.leverage.package_commission)
     life, life_deltas = advance_life_year(
         state.life, rng, gross_income, worked_this_year, age=state.actor.age,
         windfall_income_millions=bonus_income + merch_income,
@@ -506,7 +538,14 @@ def advance_between_years(
 
     guild = advance_guild_year(state.guild, gross_income)
     genre_heat = decay_all(state.genre_heat)
-    rolodex = recompute_tracked(state.rolodex, current_year(state))
+    # §10.0 — the people you know have careers of their own, and they run whether or not you are
+    # in them. Before this, NPC standing was generated once and never moved, and nobody ever
+    # retired: the Ally/Loyal -> Legacy transition the doc specifies could not fire, which is why
+    # the obituary's `kept` was structurally empty.
+    # new_age, not current_year(state): the year being advanced INTO is the one the player will be
+    # in when they read the trades, and a retirement reported a year late reads as a bug.
+    rolodex, _retired_this_year = advance_careers(state.rolodex, rng, new_age)
+    rolodex = recompute_tracked(rolodex, current_year(state))
     strikes = advance_grievance(state.strikes, rng)
     director = decay_director_standing(state.director) if state.director is not None else None
 

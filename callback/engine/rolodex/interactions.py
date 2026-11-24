@@ -19,14 +19,20 @@ VOUCH_STANDING_BOOST = 6.0  # to the NPC's own Prestige/Affection, if they have 
 AGENDA_ACTION_BASE_EFFECT = 5.0
 
 
+def _finalize(updated: NPC) -> NPC:
+    """Every pull action ends the same way: re-derive relationship_state from the new affinity,
+    then clamp everything back into bounds."""
+    return replace(updated, relationship_state=updated.state_after_update()).clamped()
+
+
 def check_in(npc: NPC, year: int) -> NPC:
     updated = replace(npc, affinity=npc.affinity + CHECK_IN_AFFINITY, last_contact_year=year)
-    return replace(updated, relationship_state=updated.state_after_update()).clamped()
+    return _finalize(updated)
 
 
 def show_up_for_them(npc: NPC, year: int) -> NPC:
     updated = replace(npc, affinity=npc.affinity + SHOW_UP_AFFINITY, last_contact_year=year)
-    return replace(updated, relationship_state=updated.state_after_update()).clamped()
+    return _finalize(updated)
 
 
 def read_agenda_and_act(npc: NPC, served_agenda: bool, year: int) -> NPC:
@@ -34,7 +40,7 @@ def read_agenda_and_act(npc: NPC, served_agenda: bool, year: int) -> NPC:
     §10.0's InteractionEffect multiplier (1.6x served, 0.6x ignored) applies to the base gesture."""
     effect = AGENDA_ACTION_BASE_EFFECT * npc.agenda_multiplier(served_agenda)
     updated = replace(npc, affinity=npc.affinity + effect, last_contact_year=year)
-    return replace(updated, relationship_state=updated.state_after_update()).clamped()
+    return _finalize(updated)
 
 
 def vouch_for_them(npc: NPC, year: int) -> NPC:
@@ -47,4 +53,4 @@ def vouch_for_them(npc: NPC, year: int) -> NPC:
         boosted.add("prestige", VOUCH_STANDING_BOOST)
         boosted.add("affection", VOUCH_STANDING_BOOST)
         updated = replace(updated, standing=boosted)
-    return replace(updated, relationship_state=updated.state_after_update()).clamped()
+    return _finalize(updated)

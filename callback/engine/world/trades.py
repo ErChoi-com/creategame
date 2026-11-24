@@ -10,7 +10,12 @@ from callback.engine.world.genre_cycle import booming_genres, busting_genres
 MAX_DIGEST_LINES = 5
 
 
-def generate_digest(heat: dict[str, float], rolodex: Rolodex, all_genres: tuple[str, ...]) -> list[str]:
+def generate_digest(
+    heat: dict[str, float],
+    rolodex: Rolodex,
+    all_genres: tuple[str, ...],
+    current_year: int | None = None,
+) -> list[str]:
     lines: list[str] = []
 
     booming = booming_genres(heat)
@@ -20,6 +25,16 @@ def generate_digest(heat: dict[str, float], rolodex: Rolodex, all_genres: tuple[
     busting = busting_genres(heat, all_genres)
     if busting:
         lines.append(f"{busting[0].title()} scripts are dead on arrival this year.")
+
+    # §10.0 lists "a retirement" among the things the digest exists to report. Careers only began
+    # ending when rolodex/careers.py started running them, so this had nothing to say before.
+    if current_year is not None:
+        for n in rolodex.npcs.values():
+            if n.retired_year == current_year:
+                # No invented career length: the NPC's own type is a fact, "forty years" was not.
+                role = n.npc_type.replace("_", " ")
+                lines.append(f"{n.name} has retired. There aren't many {role}s like that left.")
+                break
 
     for n in rolodex.tracked():
         if n.relationship_state == RIVAL:

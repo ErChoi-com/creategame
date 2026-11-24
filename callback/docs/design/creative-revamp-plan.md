@@ -354,7 +354,7 @@ separate systems).
    BeatSheet + the player's per-slot `performer_approach` picks.
 6. **Director flow** — wire BeatSheet assembly into `development.py`/`casting.py` in place
    of `rewrite`/global shoot style; `edit.py` unchanged, downstream as before.
-7. **UI** — `session.py`/`cli.py`: five-dropdown scene builder + phrasebook-rendered label
+7. **UI** — `session/`/`cli.py`: five-dropdown scene builder + phrasebook-rendered label
    preview, emphasis allocator, `bands.py`-style words-not-numbers everywhere a raw float
    would otherwise leak through.
 8. **Tuning pass** — same methodology as `simulation/verify.py`: confirm the beat-sheet path
@@ -593,7 +593,7 @@ genre is different in real production: picking "country" doesn't write the score
 country composer does, and that's a real casting-shaped decision. This reuses three patterns
 already built elsewhere in this engine rather than inventing a fourth: `director/casting.py`'s
 tiered choice-of-candidate shape, `actor/offers.py`'s `negotiated_fee_share` fee-negotiation
-math, and `simulation/session.py`'s Rolodex-style NPC tracking (`director_npc_id`/
+math, and `simulation/session/`'s Rolodex-style NPC tracking (`director_npc_id`/
 `_director_tag`) for a recurring collaborator you can work with again.
 
 A composer candidate carries exactly three things, deliberately no more:
@@ -754,7 +754,7 @@ unchanged). Phases 4-7 and 10 are reordered/amended:
 7. **Roles** (§14): archetype list migration (nine to ten, with the emergent character-actor read
    replacing the static field) + depth axis + the five production wiring points in §14.3.
 8. **Film-wide identities + composer hire + needle drop** (§13, §13.1).
-9. **Actor/director flow + UI**: session.py/cli.py's beat-sheet builder, narrative-first per
+9. **Actor/director flow + UI**: session/ + cli.py's beat-sheet builder, narrative-first per
    §11.4 — not a five-dropdown enum picker (this corrects original §8 phase 7's own description,
    written before §11.4's correction).
 10. **Tuning pass**, same methodology as original §8 phase 8, extended to cover auto-fill

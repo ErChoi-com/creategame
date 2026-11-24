@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import random
 import unittest
+from dataclasses import replace
+from unittest.mock import patch
 
+from callback.engine.actor.reception import ReceptionResult
 from callback.engine.director import casting, development as director_development, edit, shoot_style
 from callback.engine.director.development import (
     attachment_offer_probability,
@@ -48,6 +51,7 @@ from callback.engine.simulation._director import (
     advance_shoots_and_resolve,
     apply_dev_action_and_advance,
     can_start_new_project,
+    director_fee_leverage,
     director_box_office_bonus_available,
     director_deal_available,
     expansion_available,
@@ -65,6 +69,15 @@ from callback.engine.simulation._director import (
     start_development,
 )
 from callback.engine.simulation.session import Session
+
+# web-design/B-engine-module-audit.md §B.2 — _resolve_directed_film now also returns the edit
+# detail (who held final cut, and why), which these mocks stand in for. Neutral shape: the
+# studio simply had the cut, uncontested, which is what every one of these flop fixtures
+# implicitly assumed before the detail was surfaced at all.
+_NEUTRAL_EDIT_DETAIL = {
+    "had_final_cut": False, "contested": False, "lost_it": True, "reshot": False,
+    "earned_it": False, "overage_stripped_it": False, "took_fee_cut": False,
+}
 
 
 def greenlight_and_finish(state, project_index, action, genre_demand, rng, **kwargs):
@@ -283,6 +296,27 @@ class TestRewriteGamble(unittest.TestCase):
             skills.append(state.projects[0].project.screenwriter_skill)
         self.assertGreater(max(skills) - min(skills), 20.0)
 
+    def test_a_recast_on_an_animated_franchise_pitch_takes_a_smaller_hit(self):
+        """v32 — start_development's own recast_audience_penalty() call now reads is_animation,
+        same softening the actor-track holdout/decline paths already got."""
+        from callback.engine.simulation._director import new_director_state, start_development
+        from callback.engine.simulation._franchises import FranchiseEntry
+        franchise = FranchiseEntry(
+            franchise_id="fr_d1", genre="family", studio_id="mid_major",
+            installments_starred=3, prior_audience_score=70.0, character_id=90.0,
+        )
+        live_action = start_development(
+            new_director_state(), "family", 12.0, random.Random(30),
+            franchise=franchise, cast_decision="recast", is_animation=False,
+        )
+        animated = start_development(
+            new_director_state(), "family", 12.0, random.Random(30),
+            franchise=franchise, cast_decision="recast", is_animation=True,
+        )
+        live_bonus = live_action.projects[0].project.locked_franchise_audience_bonus
+        animated_bonus = animated.projects[0].project.locked_franchise_audience_bonus
+        self.assertGreater(animated_bonus, live_bonus)  # a smaller negative hit from the recast
+
 
 class TestCasting(unittest.TestCase):
     def test_bankable_wrong_fit_carries_a_real_fit_penalty(self):
@@ -313,6 +347,26 @@ class TestCasting(unittest.TestCase):
 
     def test_max_budget_grows_with_bankability(self):
         self.assertLess(casting.max_budget_from_bankability(30), casting.max_budget_from_bankability(85))
+
+    def test_self_cast_choices_carry_no_fit_penalty_and_are_reliable(self):
+        for choice in casting.SELF_CAST_CHOICES:
+            outcome = casting.resolve_casting(choice, 70.0, random.Random(10))
+            self.assertEqual(outcome.fit_penalty, 0.0)
+            self.assertEqual(outcome.chaos_delta, 0.0)
+            self.assertTrue(outcome.reliable)
+
+    def test_self_cast_star_power_scales_with_billing_weight(self):
+        # Same input star_power, four different billing tiers — cast_star_power should scale down
+        # from lead to extra in lockstep with SELF_CAST_BILLING_WEIGHT, never flat across tiers.
+        powers = {
+            choice: casting.resolve_casting(choice, 80.0, random.Random(11)).cast_star_power
+            for choice in casting.SELF_CAST_CHOICES
+        }
+        self.assertGreater(powers[casting.SELF_CAST_LEAD], powers[casting.SELF_CAST_SUPPORTING])
+        self.assertGreater(powers[casting.SELF_CAST_SUPPORTING], powers[casting.SELF_CAST_BIT])
+        self.assertGreater(powers[casting.SELF_CAST_BIT], powers[casting.SELF_CAST_EXTRA])
+        for choice in casting.SELF_CAST_CHOICES:
+            self.assertAlmostEqual(powers[choice], 80.0 * casting.SELF_CAST_BILLING_WEIGHT[choice], places=6)
 
 
 class TestShootStyle(unittest.TestCase):
@@ -963,6 +1017,33 @@ class TestSessionIntegration(unittest.TestCase):
         self.assertIn("director_income_millions", result)
         self.assertNotEqual(session.state.life.money.net_worth, before_net_worth)
 
+    def test_starting_an_animated_project_reports_and_resolves_it(self):
+        """v32 — DevProject.is_animation, the director track's own version of actor.offers.Role.
+        is_animation. Before this, a director had no way to make an animated film behave any
+        differently from a live-action one at all. self_financed=True here for the same reason
+        the sibling self-financed test above uses it — it skips the momentum/Difficulty greenlight
+        roll entirely, so this test isn't sensitive to RNG variance on a single "rewrite" action."""
+        from dataclasses import replace as dc_replace
+        session = Session(seed=24)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.state = dc_replace(session.state, life=dc_replace(session.state.life, money=dc_replace(session.state.life.money, net_worth=1_000_000.0)))
+        started = session.start_directing_project("family", "low", self_financed=True, is_animation=True)
+        self.assertTrue(started)
+        status = session.director_status()
+        self.assertTrue(status["projects"][0]["is_animation"])
+        result = finish_session_directing(session, 0, "rewrite")
+        self.assertTrue(result["greenlit"])
+        self.assertTrue(result["is_animation"])
+
+    def test_starting_a_project_normally_is_not_animated(self):
+        session = Session(seed=25)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "low")
+        status = session.director_status()
+        self.assertFalse(status["projects"][0]["is_animation"])
+
     def test_starting_a_project_normally_is_not_self_financed(self):
         session = Session(seed=23)
         session.start("conservatory", "work")
@@ -1142,6 +1223,754 @@ class TestSessionIntegration(unittest.TestCase):
         self.assertEqual(session.quarters_remaining_this_year(), 3)
         session.end_year()
         self.assertEqual(session.quarters_remaining_this_year(), 4)
+
+
+def _resolve_self_financed(state, genre, rng_seed, current_year, secondary_genre=None, genre_heat=None):
+    """Shared helper for the two feature classes below: start a cheap self-financed project and
+    run it out to a resolved info dict, the same greenlight_and_finish shape every other self-
+    financed test in this file already uses."""
+    state = start_development(
+        state, genre, 12.0, random.Random(rng_seed), self_financed=True, secondary_genre=secondary_genre,
+    )
+    idx = len(state.projects) - 1
+    state, shooting = apply_dev_action_and_advance(
+        state, idx, "rewrite", genre_demand=55.0, rng=random.Random(rng_seed + 1), available_money=1_000_000.0,
+    )
+    assert shooting["greenlit"], "self-financed greenlight should be unconditional once affordable"
+    for _ in range(20):
+        state, resolved = advance_shoots_and_resolve(
+            state, genre_heat or {}, random.Random(rng_seed + 2), current_year=current_year,
+        )
+        if resolved:
+            return state, resolved[0]
+    raise AssertionError("shoot never resolved within 20 years")
+
+
+class TestDirectorSecondaryGenre(unittest.TestCase):
+    """design/part-09 §9.2's hybrid-genre mechanic, mirrored from the actor track onto the
+    director track (previously single-genre only, with resolve_reception's is_hybrid input never
+    wired for a directed film at all)."""
+
+    def test_defaults_to_no_secondary_genre(self):
+        state = new_director_state()
+        state = start_development(state, "drama", 12.0, random.Random(1), self_financed=True)
+        self.assertIsNone(state.projects[0].secondary_genre)
+
+    def test_secondary_genre_is_recorded_on_the_project_slot(self):
+        state = new_director_state()
+        state = start_development(state, "drama", 12.0, random.Random(1), self_financed=True, secondary_genre="horror")
+        self.assertEqual(state.projects[0].secondary_genre, "horror")
+
+    def test_secondary_genre_equal_to_primary_collapses_to_none(self):
+        # Same "not a separate subgenre" guard actor.offers.sample_role's own hybrid roll applies.
+        state = new_director_state()
+        state = start_development(state, "drama", 12.0, random.Random(1), self_financed=True, secondary_genre="drama")
+        self.assertIsNone(state.projects[0].secondary_genre)
+
+    def test_session_start_directing_project_exposes_secondary_genre(self):
+        session = Session(seed=31)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "low", secondary_genre="horror")
+        self.assertEqual(session.director_status()["projects"][0]["secondary_genre"], "horror")
+
+    def test_session_drops_a_secondary_genre_equal_to_the_primary(self):
+        session = Session(seed=32)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "low", secondary_genre="drama")
+        self.assertIsNone(session.director_status()["projects"][0]["secondary_genre"])
+
+    def test_session_drops_an_unrecognized_secondary_genre(self):
+        session = Session(seed=33)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "low", secondary_genre="not_a_real_genre")
+        self.assertIsNone(session.director_status()["projects"][0]["secondary_genre"])
+
+    def test_hybrid_project_resolves_with_is_hybrid_and_the_averaged_demand(self):
+        # drama heat pinned high, horror heat pinned low — genre_demand(base=50, coef=0.4) puts
+        # drama at 90.0, horror at 10.0; hybrid_demand averages the two parents to exactly 50.0
+        # (§9.2's own "average the demand of both parents"), never just the primary genre's own
+        # 90.0 a non-hybrid project would read.
+        genre_heat = {"drama": 100.0, "horror": -100.0}
+        fake_reception = ReceptionResult(
+            project_quality=60.0, film_critic_score=55.0, audience_score=55.0,
+            budget=12.0, marketing=5.0, break_even=17.0, opening=10.0, zeitgeist=50.0, legs=2.0,
+            gross=20.0, roi=1.2,
+        )
+        state = new_director_state()
+        with patch(
+            "callback.engine.simulation._director.resolve_reception", return_value=fake_reception,
+        ) as mock_resolve:
+            state, info = _resolve_self_financed(
+                state, "drama", rng_seed=1, current_year=2000, secondary_genre="horror", genre_heat=genre_heat,
+            )
+        self.assertTrue(mock_resolve.called)
+        kwargs = mock_resolve.call_args.kwargs
+        self.assertTrue(kwargs["is_hybrid"])
+        self.assertAlmostEqual(kwargs["genre_demand"], 50.0, places=6)
+        self.assertEqual(info["secondary_genre"], "horror")
+
+    def test_non_hybrid_project_passes_is_hybrid_false_and_the_plain_primary_demand(self):
+        # Regression: an unset secondary_genre must resolve exactly as it did before this feature
+        # — is_hybrid=False, genre_demand read off the primary genre alone, no averaging.
+        genre_heat = {"drama": 100.0, "horror": -100.0}
+        fake_reception = ReceptionResult(
+            project_quality=60.0, film_critic_score=55.0, audience_score=55.0,
+            budget=12.0, marketing=5.0, break_even=17.0, opening=10.0, zeitgeist=50.0, legs=2.0,
+            gross=20.0, roi=1.2,
+        )
+        state = new_director_state()
+        with patch(
+            "callback.engine.simulation._director.resolve_reception", return_value=fake_reception,
+        ) as mock_resolve:
+            state, info = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000, genre_heat=genre_heat)
+        kwargs = mock_resolve.call_args.kwargs
+        self.assertFalse(kwargs["is_hybrid"])
+        self.assertAlmostEqual(kwargs["genre_demand"], 90.0, places=6)
+        self.assertIsNone(info["secondary_genre"])
+
+
+class TestDirectorReleaseCadencePenalty(unittest.TestCase):
+    """A director-track mirror of actor/persona.py's staleness_penalty — releasing films in an
+    unbroken back-to-back streak now costs a real, graduated, capped critic-score penalty (never
+    an outright "you may not release two years running" gate). Before this, simulation._director's
+    resolve_reception call hardcoded staleness_penalty=0.0 unconditionally — a self-financed
+    director in particular could release every single year forever at zero felt cost."""
+
+    def test_first_ever_release_has_no_cadence_penalty(self):
+        state = new_director_state()
+        state, info = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        self.assertEqual(info["consecutive_release_years"], 1)
+        self.assertEqual(info["release_cadence_penalty"], 0.0)
+        self.assertEqual(state.consecutive_release_years, 1)
+        self.assertEqual(state.last_release_year, 2000)
+
+    def test_two_consecutive_years_still_sits_inside_the_grace_period(self):
+        state = new_director_state()
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        state, info = _resolve_self_financed(state, "drama", rng_seed=4, current_year=2001)
+        self.assertEqual(info["consecutive_release_years"], 2)
+        self.assertEqual(info["release_cadence_penalty"], 0.0)
+
+    def test_third_consecutive_year_incurs_a_real_but_bounded_penalty(self):
+        state = new_director_state()
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=4, current_year=2001)
+        state, info = _resolve_self_financed(state, "drama", rng_seed=7, current_year=2002)
+        self.assertEqual(info["consecutive_release_years"], 3)
+        expected = director_development.director_release_cadence_penalty(3)
+        self.assertGreater(expected, 0.0)
+        self.assertAlmostEqual(info["release_cadence_penalty"], round(expected, 1), places=1)
+        self.assertLessEqual(info["release_cadence_penalty"], director_development.RELEASE_CADENCE_CAP)
+
+    def test_a_gap_year_resets_the_streak_to_zero_penalty(self):
+        state = new_director_state()
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=4, current_year=2001)
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=7, current_year=2002)  # streak=3, real penalty
+        state, info = _resolve_self_financed(state, "drama", rng_seed=10, current_year=2005)  # a real gap
+        self.assertEqual(info["consecutive_release_years"], 1)
+        self.assertEqual(info["release_cadence_penalty"], 0.0)
+
+    def test_penalty_is_real_and_capped_on_a_long_unbroken_streak(self):
+        state = new_director_state()
+        info = None
+        for i, year in enumerate(range(2000, 2015)):
+            state, info = _resolve_self_financed(state, "drama", rng_seed=1 + i * 3, current_year=year)
+        self.assertEqual(info["consecutive_release_years"], 15)
+        self.assertGreater(info["release_cadence_penalty"], 0.0)
+        self.assertLessEqual(info["release_cadence_penalty"], director_development.RELEASE_CADENCE_CAP)
+        # Not a hard block — the streak keeps extending and the film keeps resolving normally,
+        # it just keeps costing the same bounded amount once past the cap, never an outright stop.
+        self.assertTrue(info["resolved"])
+
+    def test_session_exposes_the_upcoming_cadence_penalty(self):
+        session = Session(seed=34)
+        session.start("conservatory", "work")
+        session.become_director()
+        self.assertEqual(session.director_status()["consecutive_release_years"], 0)
+        self.assertEqual(session.director_status()["next_release_cadence_penalty"], 0.0)
+
+
+class TestDirectorReleaseCadenceSecondaryChannels(unittest.TestCase):
+    """The three smaller channels an overexposed release pace also dents (per director/
+    development.py's own note): a real but tiny AudienceScore hit, a small studio-fee-leverage
+    drag on the NEXT pitch's negotiated terms, and a light nudge on schedule-overage risk. Each is
+    deliberately much smaller than the critic-side release_cadence_penalty covered above."""
+
+    def test_first_two_years_incur_none_of_the_three_secondary_penalties(self):
+        state = new_director_state()
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        state, info = _resolve_self_financed(state, "drama", rng_seed=4, current_year=2001)
+        self.assertEqual(info["consecutive_release_years"], 2)
+        self.assertEqual(info["release_cadence_audience_penalty"], 0.0)
+        self.assertEqual(info["release_cadence_overage_bump"], 0.0)
+
+    def test_third_consecutive_year_carries_all_three_secondary_penalties_and_each_stays_tiny(self):
+        state = new_director_state()
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=1, current_year=2000)
+        state, _ = _resolve_self_financed(state, "drama", rng_seed=4, current_year=2001)
+        state, info = _resolve_self_financed(state, "drama", rng_seed=7, current_year=2002)
+        self.assertEqual(info["consecutive_release_years"], 3)
+        expected_audience = director_development.director_release_cadence_audience_penalty(3)
+        expected_overage = director_development.director_release_cadence_overage_bump(3)
+        self.assertGreater(expected_audience, 0.0)
+        self.assertGreater(expected_overage, 0.0)
+        self.assertAlmostEqual(info["release_cadence_audience_penalty"], round(expected_audience, 1), places=1)
+        self.assertAlmostEqual(info["release_cadence_overage_bump"], round(expected_overage, 3), places=3)
+        # All three secondary channels stay clearly smaller than the critic-side hit at the same
+        # streak length — texture, not a second critic-scale penalty stacked on top of the first.
+        self.assertLess(info["release_cadence_audience_penalty"], info["release_cadence_penalty"])
+        self.assertLessEqual(info["release_cadence_audience_penalty"], director_development.RELEASE_CADENCE_AUDIENCE_CAP)
+        self.assertLessEqual(info["release_cadence_overage_bump"], director_development.RELEASE_CADENCE_OVERAGE_CAP)
+
+    def test_secondary_penalties_never_exceed_their_own_small_caps_on_a_long_streak(self):
+        state = new_director_state()
+        info = None
+        for i, year in enumerate(range(2000, 2015)):
+            state, info = _resolve_self_financed(state, "drama", rng_seed=1 + i * 3, current_year=year)
+        self.assertLessEqual(info["release_cadence_audience_penalty"], director_development.RELEASE_CADENCE_AUDIENCE_CAP)
+        self.assertLessEqual(info["release_cadence_overage_bump"], director_development.RELEASE_CADENCE_OVERAGE_CAP)
+        # Both caps stay well under the critic-side cap — secondary texture, not a dominant cost.
+        self.assertLess(director_development.RELEASE_CADENCE_AUDIENCE_CAP, director_development.RELEASE_CADENCE_CAP)
+        self.assertLess(director_development.RELEASE_CADENCE_OVERAGE_CAP, 0.10)
+
+    def test_studio_fee_leverage_reads_a_small_but_real_drag_from_an_oversaturated_streak(self):
+        rested = new_director_state()
+        oversaturated = replace(rested, consecutive_release_years=8)  # past the 6-year saturation point
+        leverage_rested = director_fee_leverage(rested)
+        leverage_oversaturated = director_fee_leverage(oversaturated)
+        self.assertLess(leverage_oversaturated, leverage_rested)
+        expected_drag = director_development.DIRECTOR_FEE_LEVERAGE_CADENCE_WEIGHT  # full weight, fully saturated
+        self.assertAlmostEqual(leverage_rested - leverage_oversaturated, expected_drag, places=6)
+        # Small next to the existing overage-reliability penalty's own weight (0.20).
+        self.assertLess(director_development.DIRECTOR_FEE_LEVERAGE_CADENCE_WEIGHT, 0.20)
+
+    def test_a_fresh_director_pays_no_fee_leverage_cadence_drag(self):
+        state = new_director_state()
+        state = replace(state, consecutive_release_years=1)  # within grace
+        self.assertEqual(director_fee_leverage(state), director_fee_leverage(new_director_state()))
+
+
+class TestPlayingBothSelfCast(unittest.TestCase):
+    """design/part-07-the-director.md §7.11 — "Playing both": the director casts themselves,
+    at one of four billing tiers (director.casting.SELF_CAST_CHOICES). Full weight (lead) is
+    §7.11's own literal, "deliberately dangerous" case; supporting/bit/extra are real but
+    proportionally smaller versions of the same Condition/Performance/vanity trade."""
+
+    def _actor_attrs_and_standing(self):
+        from callback.engine.actor.attributes import Attributes
+        from callback.engine.actor.standing import new_standing_model
+        return Attributes(craft=75.0, instinct=75.0, presence=75.0), new_standing_model(heat=60.0)
+
+    def test_headless_self_cast_never_crashes_and_carries_no_performance_swing(self):
+        # No actor_attrs/actor_standing threaded through (verify.py, most of the test suite, and
+        # any other caller that predates §7.11) — SELF_CAST_LEAD should resolve exactly like any
+        # other casting choice, not raise, and not silently assume a Performance roll it has no
+        # real actor data for.
+        state = new_director_state()
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        state = replace(
+            state, projects=(replace(state.projects[0], pending_casting_choice=casting.SELF_CAST_LEAD),),
+        )
+        new_state, info = greenlight_and_finish(state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0)
+        self.assertTrue(info["resolved"])
+        self.assertTrue(info["self_cast"])
+
+    def test_self_cast_threads_the_players_own_command_and_a_scaled_condition_into_performance(self):
+        actor_attrs, actor_standing = self._actor_attrs_and_standing()
+        state = new_director_state()
+        state = replace(state, attrs=replace(state.attrs, command=80.0))
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        state = replace(
+            state, projects=(replace(state.projects[0], pending_casting_choice=casting.SELF_CAST_LEAD),),
+        )
+        state, shooting_info = apply_dev_action_and_advance(
+            state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+        )
+        self.assertTrue(shooting_info["greenlit"])
+
+        from callback.engine.actor.performance import resolve_performance as real_resolve_performance
+        with patch("callback.engine.simulation._director.resolve_performance", wraps=real_resolve_performance) as spy:
+            advance_shoots_and_resolve(state, {}, random.Random(3), actor_attrs=actor_attrs, actor_standing=actor_standing)
+        spy.assert_called_once()
+        _, kwargs = spy.call_args
+        self.assertEqual(kwargs["director_command"], 80.0)  # "your Performance uses your own Command"
+        from callback.engine.actor.performance import DEFAULT_CONDITION
+        from callback.engine.simulation._director import SELF_CAST_CONDITION_PENALTY
+        self.assertAlmostEqual(kwargs["condition"], DEFAULT_CONDITION - SELF_CAST_CONDITION_PENALTY, places=6)  # lead == full weight
+
+    def test_a_smaller_part_gets_a_proportionally_smaller_condition_penalty(self):
+        from callback.engine.actor.performance import DEFAULT_CONDITION
+        from callback.engine.simulation._director import SELF_CAST_CONDITION_PENALTY
+        actor_attrs, actor_standing = self._actor_attrs_and_standing()
+
+        def conditions_seen_for(choice):
+            state = new_director_state()
+            state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+            state = replace(state, projects=(replace(state.projects[0], pending_casting_choice=choice),))
+            state, shooting_info = apply_dev_action_and_advance(
+                state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+            )
+            self.assertTrue(shooting_info["greenlit"])
+            with patch(
+                "callback.engine.simulation._director.resolve_performance",
+                wraps=__import__("callback.engine.actor.performance", fromlist=["resolve_performance"]).resolve_performance,
+            ) as spy:
+                advance_shoots_and_resolve(state, {}, random.Random(3), actor_attrs=actor_attrs, actor_standing=actor_standing)
+            return spy.call_args.kwargs["condition"]
+
+        lead_condition = conditions_seen_for(casting.SELF_CAST_LEAD)
+        extra_condition = conditions_seen_for(casting.SELF_CAST_EXTRA)
+        self.assertLess(lead_condition, extra_condition)  # a bigger part costs more Condition
+        self.assertEqual(lead_condition, DEFAULT_CONDITION - SELF_CAST_CONDITION_PENALTY)
+        self.assertGreater(extra_condition, DEFAULT_CONDITION - SELF_CAST_CONDITION_PENALTY)
+
+    def test_vanity_penalty_hits_a_high_prestige_lead_self_cast_flop(self):
+        state = new_director_state()
+        state.standing.add("prestige", 70.0)  # above VANITY_PRESTIGE_THRESHOLD (65)
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        state = replace(
+            state, projects=(replace(state.projects[0], pending_casting_choice=casting.SELF_CAST_LEAD),),
+        )
+        state, shooting_info = apply_dev_action_and_advance(
+            state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+        )
+        self.assertTrue(shooting_info["greenlit"])
+
+        flop = ReceptionResult(
+            project_quality=40.0, film_critic_score=70.0, audience_score=45.0,
+            budget=30.0, marketing=15.0, break_even=45.0, opening=8.0, zeitgeist=30.0, legs=1.0,
+            gross=20.0, roi=0.3,  # well under VANITY_ROI_THRESHOLD (0.8)
+        )
+        prestige_before = state.standing["prestige"]
+        notoriety_before = state.standing["notoriety"]
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
+            new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
+        info = resolved[0]
+        self.assertTrue(info["vanity_penalty_applied"])
+        from callback.engine.simulation._director import VANITY_CRITIC_PENALTY, VANITY_NOTORIETY_PENALTY
+        self.assertAlmostEqual(info["film_critic_score"], flop.film_critic_score - VANITY_CRITIC_PENALTY, places=6)
+        self.assertAlmostEqual(new_state.standing["notoriety"] - notoriety_before, VANITY_NOTORIETY_PENALTY, places=6)
+        self.assertLess(new_state.standing["prestige"], prestige_before + 100)  # sanity: still bounded
+
+    def test_vanity_penalty_never_hits_a_supporting_bit_or_extra_self_cast(self):
+        for choice in (casting.SELF_CAST_SUPPORTING, casting.SELF_CAST_BIT, casting.SELF_CAST_EXTRA):
+            state = new_director_state()
+            state.standing.add("prestige", 70.0)
+            state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+            state = replace(state, projects=(replace(state.projects[0], pending_casting_choice=choice),))
+            state, shooting_info = apply_dev_action_and_advance(
+                state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+            )
+            self.assertTrue(shooting_info["greenlit"])
+            flop = ReceptionResult(
+                project_quality=40.0, film_critic_score=70.0, audience_score=45.0,
+                budget=30.0, marketing=15.0, break_even=45.0, opening=8.0, zeitgeist=30.0, legs=1.0,
+                gross=20.0, roi=0.3,
+            )
+            with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
+                _, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
+            self.assertFalse(resolved[0]["vanity_penalty_applied"], f"{choice} should never trigger the lead-only vanity penalty")
+
+    def test_vanity_penalty_never_hits_an_npc_cast_flop(self):
+        state = new_director_state()
+        state.standing.add("prestige", 70.0)
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        state, shooting_info = apply_dev_action_and_advance(
+            state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+        )  # default pending_casting_choice is YOUR_ROSTER — never self-cast
+        self.assertTrue(shooting_info["greenlit"])
+        flop = ReceptionResult(
+            project_quality=40.0, film_critic_score=70.0, audience_score=45.0,
+            budget=30.0, marketing=15.0, break_even=45.0, opening=8.0, zeitgeist=30.0, legs=1.0,
+            gross=20.0, roi=0.3,
+        )
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
+            _, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
+        self.assertFalse(resolved[0]["vanity_penalty_applied"])
+        self.assertEqual(resolved[0]["film_critic_score"], flop.film_critic_score)
+
+    def test_self_cast_is_selectable_through_the_public_casting_choices_tuple(self):
+        for choice in casting.SELF_CAST_CHOICES:
+            self.assertIn(choice, casting.CASTING_CHOICES)
+
+
+class TestPlayingBothSessionIntegration(unittest.TestCase):
+    """Session is the only real caller that has the player's own ActorState in hand — end_year()
+    should thread attrs/standing through to advance_shoots_and_resolve automatically, with no
+    extra plumbing the caller has to remember."""
+
+    def test_session_offers_all_four_self_cast_billing_tiers(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        session.become_director()
+        options = dict(session.director_casting_options())
+        for choice in casting.SELF_CAST_CHOICES:
+            self.assertIn(choice, options)
+
+    def test_choosing_self_cast_lead_through_session_resolves_without_error(self):
+        session = Session(seed=2)
+        session.start("conservatory", "work")
+        session.become_director()
+        session.start_directing_project("drama", "mid")
+        session.choose_director_casting_action(0, casting.SELF_CAST_LEAD)
+        resolved = None
+        for _ in range(200):
+            if session.quarters_remaining_this_year() <= 0:
+                wrapped = session.end_year()
+                if wrapped:
+                    resolved = wrapped[0]
+                    break
+                continue
+            result = session.advance_directing(0, "rewrite")
+            if result["dead"]:
+                break
+        # Real economics (greenlight odds, self-finance affordability) can keep this particular
+        # seed from ever actually resolving within 200 quarters — that's fine, this test's only
+        # real claim is that choosing a SELF_CAST_* casting choice through the public Session API
+        # never raises across a full quarter-by-quarter run. If it DID resolve as a real, wrapped
+        # film (not a limbo/self-finance-acquisition info dict, which carries no self_cast key),
+        # it should read back as self-cast.
+        if resolved is not None and "self_cast" in resolved:
+            self.assertTrue(resolved["self_cast"])
+
+
+class TestFranchiseInFlightGate(unittest.TestCase):
+    """Playtesting finding: FranchiseEntry.installments_starred only advances at resolution, but
+    installment_number is locked in at pitch time — nothing stopped more than one un-resolved pitch
+    of the same franchise from claiming the identical installment number. franchise_pitch_in_flight
+    (simulation._director) plus Session.start_directing_project's own gate close it."""
+
+    def _session_with_franchise(self, seed=1, **franchise_overrides):
+        from callback.engine.simulation._franchises import FranchiseEntry
+        session = Session(seed=seed)
+        session.start("conservatory", "work")
+        session.become_director()
+        franchise = FranchiseEntry(
+            franchise_id="fr_test", genre="drama", studio_id="mid_major",
+            installments_starred=2, last_installment_year=session.age(), **franchise_overrides,
+        )
+        session.state = replace(session.state, franchises={"fr_test": franchise})
+        return session
+
+    def test_a_second_pitch_of_the_same_franchise_is_refused_while_the_first_is_unresolved(self):
+        from callback.engine.simulation._director import franchise_pitch_in_flight
+        session = self._session_with_franchise()
+        self.assertTrue(session.start_directing_project("drama", "low", franchise_id="fr_test"))
+        self.assertTrue(franchise_pitch_in_flight(session.state.director, "fr_test"))
+        self.assertFalse(session.start_directing_project("drama", "low", franchise_id="fr_test"))
+        # Only ONE project slot, never two silently colliding on the same installment number.
+        self.assertEqual(len(session.state.director.projects), 1)
+
+    def test_a_different_franchise_is_never_blocked_by_an_unrelated_in_flight_pitch(self):
+        from callback.engine.simulation._director import franchise_pitch_in_flight
+        session = self._session_with_franchise()
+        self.assertTrue(session.start_directing_project("drama", "low", franchise_id="fr_test"))
+        self.assertFalse(franchise_pitch_in_flight(session.state.director, "fr_other"))
+        self.assertTrue(session.start_directing_project("action", "low", new_franchise=True))
+        self.assertEqual(len(session.state.director.projects), 2)
+
+    def test_the_slot_frees_up_again_once_scrapped(self):
+        session = self._session_with_franchise()
+        self.assertTrue(session.start_directing_project("drama", "low", franchise_id="fr_test"))
+        session.scrap_directing_project(0)
+        self.assertTrue(session.start_directing_project("drama", "low", franchise_id="fr_test"))
+
+
+class TestFranchiseOwnershipBuyout(unittest.TestCase):
+    """Playtesting finding: self_financed was a plain, unchecked bool at every call site — nothing
+    stopped a director from privately self-financing the next installment of a franchise a studio
+    actually built. design/part-09 §9.5's own v33/v34 notes: a real buyout, one-way (pay once, own
+    it going forward), priced off the property's own real trailing earnings (franchise_buyout_cost)
+    rather than leverage.indispensability.recast_cost (that formula's own job — the cost to recast
+    the ACTOR — is unrelated and unchanged; see franchise_buyout_cost's own module docstring)."""
+
+    def _session_with_franchise(self, seed=1, net_worth=1000.0, trailing_gross=100.0, **franchise_overrides):
+        from callback.engine.simulation._franchises import FranchiseEntry
+        session = Session(seed=seed)
+        session.start("conservatory", "work")
+        session.become_director()
+        franchise = FranchiseEntry(
+            franchise_id="fr_buy", genre="drama", studio_id="mid_major",
+            installments_starred=5, indispensability=60.0, trailing_gross=trailing_gross,
+            last_installment_year=session.age(), **franchise_overrides,
+        )
+        session.state = replace(
+            session.state, franchises={"fr_buy": franchise},
+            life=replace(session.state.life, money=replace(session.state.life.money, net_worth=net_worth)),
+        )
+        return session
+
+    def test_self_financing_a_studio_owned_franchise_charges_the_real_valuation_buyout(self):
+        from callback.engine.simulation._franchises import franchise_buyout_cost, studio_protectiveness
+        session = self._session_with_franchise(net_worth=1000.0, trailing_gross=100.0)
+        before = session.state.life.money.net_worth
+        franchise = session.state.franchises["fr_buy"]
+        expected_cost = franchise_buyout_cost(franchise.trailing_gross, studio_protectiveness(franchise))
+        self.assertGreater(expected_cost, 0.0)
+        # The refusal probability itself is mocked to 0 -- never patch rng.random() to a constant,
+        # it breaks random.Random.lognormvariate's own rejection-sampling loop (used by budget
+        # sampling) into a genuine infinite loop. This test is about the buyout PRICE, not the
+        # separate protectiveness-scaled refusal roll (see TestFranchiseBuyoutRefusalGate for that).
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
+            self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        self.assertAlmostEqual(session.state.life.money.net_worth, before - expected_cost, places=6)
+        self.assertFalse(session.state.franchises["fr_buy"].owned_by_studio)
+
+    def test_a_franchise_with_no_real_track_record_costs_nothing_to_buy(self):
+        # trailing_gross=0.0 (no resolved installment yet, or one that grossed nothing) prices the
+        # buyout at 0.0 -- there's no real earning power to be buying, regardless of Indispensability.
+        session = self._session_with_franchise(net_worth=1000.0, trailing_gross=0.0)
+        before = session.state.life.money.net_worth
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
+            self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        self.assertEqual(session.state.life.money.net_worth, before)
+
+    def test_cannot_afford_the_buyout_refuses_the_pitch_and_touches_nothing(self):
+        session = self._session_with_franchise(net_worth=0.01, trailing_gross=100.0)
+        before_nw = session.state.life.money.net_worth
+        self.assertFalse(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        self.assertEqual(session.state.life.money.net_worth, before_nw)
+        self.assertTrue(session.state.franchises["fr_buy"].owned_by_studio)
+        self.assertEqual(len(session.state.director.projects), 0)
+
+    def test_a_second_self_financed_pitch_of_an_already_bought_franchise_is_free(self):
+        session = self._session_with_franchise(net_worth=1000.0, trailing_gross=100.0)
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
+            self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        after_first_buyout = session.state.life.money.net_worth
+        session.scrap_directing_project(0)  # free the slot so the SAME franchise can be re-pitched
+        self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        # No second buyout deduction — only the tier's own budget-tied costs (paid later, at
+        # resolution, not at pitch time) touch net worth from here.
+        self.assertEqual(session.state.life.money.net_worth, after_first_buyout)
+
+    def test_studio_backed_pitches_never_pay_the_buyout_regardless_of_ownership(self):
+        session = self._session_with_franchise(net_worth=1000.0)
+        before = session.state.life.money.net_worth
+        self.assertTrue(session.start_directing_project("drama", "low", self_financed=False, franchise_id="fr_buy"))
+        self.assertEqual(session.state.life.money.net_worth, before)
+        self.assertTrue(session.state.franchises["fr_buy"].owned_by_studio)
+
+    def test_a_franchise_never_studio_owned_needs_no_buyout_to_self_finance(self):
+        session = self._session_with_franchise(net_worth=1000.0, owned_by_studio=False)
+        before = session.state.life.money.net_worth
+        self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_buy"))
+        self.assertEqual(session.state.life.money.net_worth, before)
+
+
+class TestFranchiseBuyoutRefusalProbability(unittest.TestCase):
+    """design/part-09 §9.5's own v33 note: money alone was never the whole story — a studio that's
+    built a real hit has a real, protectiveness-scaled chance of just saying no, capped well short
+    of certain (franchise_buyout_refusal_probability's own BUYOUT_REFUSAL_CEILING)."""
+
+    def test_zero_protectiveness_is_never_refused(self):
+        from callback.engine.simulation._franchises import franchise_buyout_refusal_probability
+        self.assertEqual(franchise_buyout_refusal_probability(0.0), 0.0)
+
+    def test_higher_protectiveness_is_refused_more_often(self):
+        from callback.engine.simulation._franchises import franchise_buyout_refusal_probability
+        self.assertGreater(franchise_buyout_refusal_probability(80.0), franchise_buyout_refusal_probability(20.0))
+
+    def test_never_reaches_certainty_even_at_max_protectiveness(self):
+        from callback.engine.simulation._franchises import BUYOUT_REFUSAL_CEILING, franchise_buyout_refusal_probability
+        self.assertEqual(franchise_buyout_refusal_probability(100.0), BUYOUT_REFUSAL_CEILING)
+        self.assertLess(BUYOUT_REFUSAL_CEILING, 1.0)
+
+
+class TestFranchiseBuyoutRefusalGate(unittest.TestCase):
+    """The Session-level wiring: an affordable buyout can still be refused, and a refusal costs
+    nothing but the attempt — no deduction, no ownership change."""
+
+    def _session_with_hit_franchise(self, seed=1, net_worth=1000.0):
+        from callback.engine.simulation._franchises import FranchiseEntry
+        session = Session(seed=seed)
+        session.start("conservatory", "work")
+        session.become_director()
+        franchise = FranchiseEntry(
+            franchise_id="fr_hit", genre="drama", studio_id="mid_major",
+            installments_starred=8, indispensability=60.0, prior_audience_score=90.0,
+            trailing_gross=150.0,  # a real, nonzero price -- otherwise "no deduction on refusal" is trivially true
+            last_installment_year=session.age(),
+        )
+        session.state = replace(
+            session.state, franchises={"fr_hit": franchise},
+            life=replace(session.state.life, money=replace(session.state.life.money, net_worth=net_worth)),
+        )
+        return session
+
+    def test_a_refused_buyout_deducts_nothing_and_leaves_ownership_unchanged(self):
+        # Mocking the probability itself, not rng.random() -- patching random.Random.random() to a
+        # constant breaks lognormvariate's own rejection-sampling loop (budget sampling) into a real
+        # infinite loop; comparing a REAL random() draw against a mocked probability of 1.0/0.0
+        # forces "always"/"never" refused without touching the RNG at all.
+        session = self._session_with_hit_franchise()
+        before_nw = session.state.life.money.net_worth
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=1.0):
+            self.assertFalse(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
+        self.assertEqual(session.state.life.money.net_worth, before_nw)
+        self.assertTrue(session.state.franchises["fr_hit"].owned_by_studio)
+        self.assertEqual(len(session.state.director.projects), 0)
+
+    def test_a_refusal_never_blocks_a_later_retry(self):
+        session = self._session_with_hit_franchise()
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=1.0):
+            self.assertFalse(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
+        with patch("callback.engine.simulation.session._directing.franchise_buyout_refusal_probability", return_value=0.0):
+            self.assertTrue(session.start_directing_project("drama", "low", self_financed=True, franchise_id="fr_hit"))
+        self.assertFalse(session.state.franchises["fr_hit"].owned_by_studio)
+
+
+class TestDirectorSignatureIntegration(unittest.TestCase):
+    """design/part-07 §7.8 wired end-to-end: start_development's own pending_* defaults, a
+    register-break's real craft/greenlight cost, the reinvention payoff, and the Legibility critic
+    bonus actually reaching resolve_reception."""
+
+    def test_start_development_defaults_the_pending_register_to_the_directors_own_top_affinity(self):
+        state = new_director_state()
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        slot = state.projects[0]
+        sig = state.signature
+        self.assertEqual(slot.pending_visual_style, sig.top_visual())
+        self.assertEqual(slot.pending_tonal_register, sig.top_tonal())
+        self.assertEqual(slot.pending_thematic_focus, sig.top_thematic())
+
+    def test_leaving_the_default_register_untouched_never_reads_as_a_break(self):
+        from callback.engine.simulation._director import is_register_break
+        state = new_director_state()
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        slot = state.projects[0]
+        self.assertFalse(is_register_break(state.signature, slot.pending_visual_style, slot.pending_tonal_register, slot.pending_thematic_focus))
+
+    def test_a_deliberate_register_break_costs_real_craft_contribution(self):
+        # Two otherwise-identical self-financed projects, same seed, one left at the default
+        # register and one deliberately broken — the broken one should read as a worse film.
+        base = new_director_state()
+        default_state = start_development(base, "drama", 30.0, random.Random(1), self_financed=True)
+        broken_state = start_development(base, "drama", 30.0, random.Random(1), self_financed=True)
+        broken_slot = broken_state.projects[0]
+        broken_state = replace(
+            broken_state,
+            projects=(replace(
+                broken_slot,
+                pending_visual_style="static" if broken_slot.pending_visual_style != "static" else "kinetic",
+                pending_tonal_register="operatic" if broken_slot.pending_tonal_register != "operatic" else "bleak",
+                pending_thematic_focus="violence" if broken_slot.pending_thematic_focus != "violence" else "faith",
+            ),),
+        )
+        _, default_info = greenlight_and_finish(default_state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0)
+        _, broken_info = greenlight_and_finish(broken_state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0)
+        self.assertLessEqual(broken_info["film_critic_score"], default_info["film_critic_score"])
+
+    def test_reinvention_pays_a_real_prestige_bonus_and_resets_legibility(self):
+        from callback.engine.simulation._director import REGISTER_BREAK_PRESTIGE_BONUS
+        state = new_director_state()
+        # Build a real, established lane first so there's something genuine to break FROM.
+        for _ in range(12):
+            state = replace(state, signature=state.signature.update("naturalist", "bleak", "family", audience_score=70.0))
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        state = replace(
+            state,
+            projects=(replace(
+                state.projects[0], pending_visual_style="maximalist", pending_tonal_register="comic", pending_thematic_focus="the_city",
+            ),),
+        )
+        state, shooting_info = apply_dev_action_and_advance(
+            state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0,
+        )
+        self.assertTrue(shooting_info["greenlit"])
+        prestige_before = state.standing["prestige"]
+        flop_or_hit = ReceptionResult(
+            project_quality=80.0, film_critic_score=80.0, audience_score=70.0,
+            budget=30.0, marketing=15.0, break_even=45.0, opening=20.0, zeitgeist=50.0, legs=2.0,
+            gross=90.0, roi=2.0,
+        )
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(flop_or_hit, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
+            new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
+        info = resolved[0]
+        self.assertTrue(info["reinvention"])
+        expected_prestige_delta_floor = REGISTER_BREAK_PRESTIGE_BONUS  # at minimum the flat bonus itself
+        self.assertGreaterEqual(new_state.standing["prestige"] - prestige_before, expected_prestige_delta_floor - 0.01)
+        # A real loosening toward the middle, not a no-op.
+        self.assertLess(new_state.signature.legibility(), state.signature.legibility())
+
+    def test_legibility_critic_bonus_reaches_resolve_reception(self):
+        state = new_director_state()
+        for _ in range(15):
+            state = replace(state, signature=state.signature.update("naturalist", "bleak", "family", audience_score=70.0))
+        legibility = state.signature.legibility()
+        self.assertGreater(legibility, 0.0)
+        state = start_development(state, "drama", 30.0, random.Random(1), self_financed=True)
+        with patch("callback.engine.simulation._director.resolve_reception") as spy:
+            spy.return_value = ReceptionResult(
+                project_quality=60.0, film_critic_score=60.0, audience_score=60.0,
+                budget=30.0, marketing=15.0, break_even=45.0, opening=20.0, zeitgeist=50.0, legs=2.0,
+                gross=60.0, roi=1.5,
+            )
+            greenlight_and_finish(state, 0, "rewrite", genre_demand=55.0, rng=random.Random(2), available_money=1_000_000.0)
+        self.assertTrue(spy.called)
+        _, kwargs = spy.call_args
+        from callback.engine.director.signature import director_legibility_critic_bonus
+        self.assertAlmostEqual(kwargs["legibility_critic_bonus"], director_legibility_critic_bonus(legibility), places=6)
+
+
+class TestDirectorSignatureSessionAPI(unittest.TestCase):
+    """The public Session surface: option lists, setters, and director_status()'s own real read
+    on Signature/Legibility — cli.py (or any future UI) only ever sees these, never a
+    DirectorSignature dataclass directly."""
+
+    def _session(self, seed=1):
+        session = Session(seed=seed)
+        session.start("conservatory", "work")
+        session.become_director()
+        return session
+
+    def test_option_lists_cover_every_named_choice(self):
+        from callback.engine.director.signature import TONAL_REGISTERS, THEMATIC_FOCI, VISUAL_STYLES
+        session = self._session()
+        self.assertEqual({k for k, _ in session.director_visual_style_options()}, set(VISUAL_STYLES))
+        self.assertEqual({k for k, _ in session.director_tonal_register_options()}, set(TONAL_REGISTERS))
+        self.assertEqual({k for k, _ in session.director_thematic_focus_options()}, set(THEMATIC_FOCI))
+
+    def test_director_status_exposes_signature_and_starts_at_zero(self):
+        session = self._session()
+        status = session.director_status()
+        self.assertEqual(status["signature_legibility"], 0.0)
+        self.assertEqual(status["signature_legibility_band"], "low")
+        self.assertFalse(status["late_style"])
+
+    def test_a_new_projects_register_defaults_to_the_directors_own_top_affinity(self):
+        session = self._session()
+        session.start_directing_project("drama", "mid")
+        status = session.director_status()
+        proj = status["projects"][0]
+        self.assertEqual(proj["visual_style"], status["signature_top_visual_style"])
+        self.assertEqual(proj["tonal_register"], status["signature_top_tonal_register"])
+        self.assertEqual(proj["thematic_focus"], status["signature_top_thematic_focus"])
+        self.assertFalse(proj["is_register_break"])
+
+    def test_choosing_a_different_register_is_visible_as_a_break_before_it_ever_resolves(self):
+        session = self._session()
+        session.start_directing_project("drama", "mid")
+        proj = session.director_status()["projects"][0]
+        off_visual = next(v for v in session.director_visual_style_options() if v[0] != proj["visual_style"])[0]
+        session.choose_director_visual_style_action(0, off_visual)
+        session.choose_director_tonal_register_action(0, "operatic")
+        session.choose_director_thematic_focus_action(0, "obsession")
+        updated = session.director_status()["projects"][0]
+        self.assertEqual(updated["visual_style"], off_visual)
+        self.assertTrue(updated["is_register_break"])  # all three vectors moved off the (flat) default
+
+    def test_an_invalid_choice_is_a_safe_no_op(self):
+        session = self._session()
+        session.start_directing_project("drama", "mid")
+        before = session.director_status()["projects"][0]["visual_style"]
+        session.choose_director_visual_style_action(0, "not_a_real_style")
+        after = session.director_status()["projects"][0]["visual_style"]
+        self.assertEqual(before, after)
 
 
 if __name__ == "__main__":

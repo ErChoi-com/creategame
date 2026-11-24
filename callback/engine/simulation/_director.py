@@ -27,6 +27,8 @@ import math
 import random
 from dataclasses import dataclass, field, replace
 
+from callback.engine.actor.attributes import Attributes
+from callback.engine.actor.performance import DEFAULT_CONDITION, resolve_performance
 from callback.engine.actor.rating import near_boundary, rating_band as compute_rating_band, rating_score
 from callback.engine.actor.reception import BREAK_EVEN_MARKETING_SHARE, RIGHTS_SHARE, ReceptionResult, resolve_reception
 from callback.engine.actor.release import (
@@ -71,6 +73,20 @@ from callback.engine.leverage.approvals import (
 from callback.engine.director.attributes import DirectorAttributes, perceived_script_quality
 from callback.engine.director import casting as director_casting
 from callback.engine.director import shoot_style as director_shoot_style
+from callback.engine.director.signature import (
+    DirectorSignature,
+    LATE_STYLE_CRITIC_NOISE_MULTIPLIER,
+    LATE_STYLE_LEGIBILITY_FLOOR,
+    THEMATIC_FOCI,
+    TONAL_REGISTERS,
+    VISUAL_STYLES,
+    director_legibility_critic_bonus,
+    festival_access_multiplier,
+    is_register_break,
+    late_style_unlocked,
+    register_break_penalty,
+    studio_legibility_multiplier,
+)
 from callback.engine.director.development import (
     ATTACHMENT_BANKABLE,
     ATTACHMENT_GENRE_FIT,
@@ -91,7 +107,12 @@ from callback.engine.director.development import (
     bankability_multiplier,
     director_momentum_command_multiplier,
     director_quarters_efficiency_multiplier,
+    director_release_cadence_audience_penalty,
+    director_release_cadence_fee_component,
+    director_release_cadence_overage_bump,
+    director_release_cadence_penalty,
     director_spectacle_bonus,
+    DIRECTOR_FEE_LEVERAGE_CADENCE_WEIGHT,
     format_adjusted_roi,
     initial_momentum,
     MAX_CONCURRENT_SHOOTS,
@@ -118,9 +139,11 @@ EVENT_PROBABILITY_HI = 0.18
 # mirrored here rather than imported (session.py's own QUARTERS_PER_YEAR — this module doesn't
 # depend upward on simulation.session).
 SHOOT_QUARTERS_PER_YEAR = 4
+from callback.engine.director.composer import Composer, resolve_score_effect
 from callback.engine.director.edit import has_final_cut, resolve_edit
 from callback.engine.director.skill import director_skill, ENGAGEMENT_PASSION_PROJECT
 from callback.engine.genre.franchise import sequel_bonus, spacing_modifier
+from callback.engine.genre.hybrids import hybrid_demand
 from callback.engine.simulation._franchises import FranchiseEntry, recast_audience_penalty, studio_protectiveness, writeout_audience_delta
 from callback.engine.simulation._relationships import STUDIO_TRUST_UTILITY_COEF, TRUST_DEFAULT, financing_studio_weight, trust_of
 from callback.engine.world.genre_cycle import genre_demand as world_genre_demand
@@ -134,6 +157,60 @@ DIRECTOR_STUDIO_TRUST = 50.0  # neutral baseline — no persistent director-stud
 PROFITABLE_ROI_THRESHOLD = next(lower for lower, label in ROI_BANDS if label == "profitable")
 HIRE_FILM_HEAT_MULTIPLIER = 1.25  # §7.13 v10 — real visibility, the studio's own reach behind it
 HIRE_FILM_PRESTIGE_MULTIPLIER = 0.70  # commercial work, not your own vision
+
+# §7.11 v33 — "playing both," an actor directing and starring in their own film. Two genuinely
+# independent variance sources instead of the usual one (director PostLuck AND the player's own
+# Performance roll), a real Condition cost for split attention, and a real hubris tax for selling
+# a flop on your own hype. Only bites when a director_casting.SELF_CAST_* choice is the chosen
+# casting path AND the caller (Session.end_year(), which alone has the player's own ActorState)
+# actually threads through actor_attrs/actor_standing — a headless caller (verify.py, most of the
+# test suite) that doesn't pass them gets exactly the flat, NPC-shaped craft_contribution every
+# other casting choice already produces, never a crash.
+#
+# None of this is one flat trade — director_casting.SELF_CAST_BILLING_WEIGHT scales every number
+# below by billing tier, same as it already scales cast_star_power in director/casting.py. A lead
+# self-cast (weight 1.0) is §7.11's own literal, full-strength case; a bit part or an extra carries
+# a real but proportionally smaller version of the same Condition cost and Performance swing —
+# you're barely in your own film, so directing yourself in it barely splits your attention either.
+SELF_CAST_CONDITION_PENALTY = 18.0  # §7.11's own number — split attention, at full (lead) weight.
+# Subtracted straight off actor.performance.DEFAULT_CONDITION (the same healthy-baseline stand-in
+# every OTHER caller of resolve_performance uses; no Life-layer HealthState is threaded into the
+# director track, matching performance.py's own module-level "Condition modeling is out of scope"
+# line), scaled down for a smaller part.
+SELF_CAST_FIT = 70.0  # a self-written vehicle is presumably well-suited to its own star — a flat,
+# honest stand-in for the real palette-fit read the director track never builds (this file's own
+# "no full six-dial Palette" simplification for a directed film's content rating, extended here).
+# Not billing-scaled — however big or small the part, you wrote it for yourself either way.
+SELF_CAST_PREP = 60.0
+SELF_CAST_CHEMISTRY = 55.0  # slightly above neutral — you cast your own supporting players
+SELF_CAST_PERFORMANCE_COEF = 0.35  # how much of craft_contribution swings on the star's own
+# Performance roll, on top of the flat command/style/fit terms every directed film already carries
+# — sized so a strong Performance (80+) meaningfully lifts a film and a weak one (20-) meaningfully
+# drags it, without alone being able to swamp the base term the way BANKABLE_WRONG_FIT's
+# fit_penalty=18 already can't either. At full (lead) weight; a smaller part's own Performance
+# naturally matters less to the finished film's craft, same scaling as the Condition penalty above.
+SELF_CAST_PERFORMANCE_CENTRE = 55.0  # resolve_performance()'s own rough neutral mean for an
+# average-attributed actor at a lead-weight Condition penalty — SELF_CAST_PERFORMANCE_COEF reads
+# deviation from THIS, not the raw 0-100 score, the same "centred" shape BASE_DIRECTOR_COMMAND
+# (actor.performance) already uses for director_command. A smaller part's slightly higher real
+# Condition (less penalty) nudges its own true centre up a little; left unscaled as a documented
+# approximation — the swing term it feeds is already scaled down far more by billing weight than
+# this small a shift could meaningfully change.
+VANITY_PRESTIGE_THRESHOLD = 65.0  # §7.11's own number
+VANITY_ROI_THRESHOLD = 0.8  # §7.11's own number
+VANITY_CRITIC_PENALTY = 6.0  # §7.11's own number
+VANITY_NOTORIETY_PENALTY = 8.0  # §7.11's own number — "an act of hubris." Lead-only (see
+# _finish_directed_film) — a flopped cameo isn't the same act of ego a flopped star vehicle is.
+
+# §7.8 v34 — the director's own "breaking type," same two-sided shape simulation.career's own
+# TRANSFORMATION_CRITIC_THRESHOLD/TRANSFORMATION_PRESTIGE_BONUS already use for an actor: a real,
+# deliberate register-break only pays off once it actually lands critically (reusing the exact same
+# "critically warm" bar, not a second number) — a register fight that only lands as mediocre is a
+# miscast, not a reinvention.
+REGISTER_BREAK_CRITIC_THRESHOLD = 65.0
+REGISTER_BREAK_PRESTIGE_BONUS = 10.0  # matches simulation.career.TRANSFORMATION_PRESTIGE_BONUS —
+# "large" relative to an ordinary project's own single-digit Prestige delta, sized to clearly
+# outweigh register_break_penalty's own cost of entry so the gamble is a real bet, not a trap.
 
 # director.development.bankability_multiplier's own input — recency-weighted, not a lifetime
 # average, so a real recovery actually counts: a director who's turned it around isn't still
@@ -331,12 +408,34 @@ class ProjectSlot:
     # whenever true_script_quality actually changes (project creation, "rewrite"), then carried
     # forward unchanged otherwise -- never recomputed live at read time, matching director_status()'s
     # own RNG-free, pure-read convention.
+    secondary_genre: str | None = None  # design/part-09-genres-franchises-and-tie-ins.md §9.2 —
+    # the director-track mirror of actor.offers.Role.secondary_genre; None (every project before
+    # this) leaves a project single-genre exactly as before. Lives on ProjectSlot, not DevProject,
+    # for the same reason `genre` itself does — it's the pitch's own identity, not a development-
+    # state field.
     pending_script_note: ScriptNoteEffect = field(default_factory=ScriptNoteEffect)
     pending_release_request: str | None = None
     pending_marketing_push: bool = False
     pending_casting_choice: str = director_casting.YOUR_ROSTER
     pending_shoot_style: str = director_shoot_style.LEAN_AND_FAST
     took_fee_cut_for_cut: bool = False
+    # web-design/B-engine-module-audit.md §B.1 / §A.7 (R2) — director/composer.py is fully built
+    # (score genre, composer scene/style, Fit, scene-tier salary, needle-drop tokens) and had no
+    # caller anywhere: the score was dead to every player. These two fields are where a hire
+    # lands, so _resolve_directed_film can fold its real (audience, critic) delta into the same
+    # stack every other bonus already uses. Both None keeps a project scoreless, exactly as before.
+    pending_score_genre: str | None = None
+    pending_composer: Composer | None = None
+    needle_drops_used: int = 0
+    # §7.8 v34 — the director's own three-vector Signature, chosen per project the same way
+    # pending_casting_choice/pending_shoot_style already are. Defaults are set at start_development
+    # time to the director's own CURRENT top affinity in each vector (see start_development's own
+    # note) — a player who never touches these keeps making the same kind of film without being
+    # forced to engage with three new dials; picking something else is the deliberate register-
+    # break gamble §7.8 describes as "the same way through as the actor's."
+    pending_visual_style: str | None = None
+    pending_tonal_register: str | None = None
+    pending_thematic_focus: str | None = None
 
 
 @dataclass(frozen=True)
@@ -356,10 +455,37 @@ class DirectorState:
     # studio actually burned (schedule_trust_penalty/financing_studio_weight). This is the missing
     # career-wide half — a chronically late/over-budget director should find EVERY studio warier on
     # the next big ask, not just the one they already burned. 0.0 (on schedule) is neutral.
+    consecutive_release_years: int = 0  # director.development.director_release_cadence_penalty's
+    # own input — how many years in a row (including the film about to resolve) the director has
+    # released something, reset to 1 by any year-long gap. 0 (a director with no resolved films
+    # yet) reads as "no streak in progress," same neutral-start convention trailing_roi=1.0 uses.
+    last_release_year: int | None = None  # the calendar year (Session.age()) a film last actually
+    # wrapped — None until the first one does. Read alongside consecutive_release_years to decide
+    # whether the NEXT resolution extends the streak (last_release_year == current_year - 1) or
+    # starts a fresh one.
+    signature: DirectorSignature = field(default_factory=DirectorSignature)  # §7.8 v34 — "same
+    # engine as the actor's Persona (§4.2), different vectors." Updated once per resolved film
+    # (_finish_directed_film), read at pitch time (start_development's own pending_* defaults),
+    # greenlight time (studio_legibility_multiplier), and resolution time (the critic bonus/late-
+    # style noise/register-break payoff all in _resolve_directed_film).
+    signature_established_year: int | None = None  # the calendar year Signature.legibility() FIRST
+    # crossed LATE_STYLE_LEGIBILITY_FLOOR (70) — None until it does. A duration clock, not a per-
+    # project counter, same reason last_release_year lives here rather than inside DevProject/
+    # ProjectSlot: it's calendar state about the DIRECTOR, not about any one project.
+    late_style: bool = False  # §7.8's own flag — set once late_style_unlocked() first returns True
+    # (in _finish_directed_film's yearly-adjacent upkeep), then read every later resolution as a
+    # real, permanent doubling of FilmCriticScore's own noise term. One-way, same shape owned_by_
+    # studio/self-finance buyouts elsewhere in this module already use — a director who cools back
+    # below Legibility 70 doesn't lose an EARNED late style, only late_style_unlocked()'s own live
+    # eligibility check (used to set the flag in the first place) reads "currently still above 70."
 
 
-def new_director_state() -> DirectorState:
-    return DirectorState(standing=new_standing_model())
+def new_director_state(attrs: DirectorAttributes | None = None) -> DirectorState:
+    """`attrs` is Session.become_director()'s optional playtesting/balance-tooling hook — not a
+    design-doc-spec feature — letting a caller reproduce a hand-built starting DirectorAttributes.
+    Every existing call site (including every direct call in the test suite) passes nothing and
+    gets exactly today's bare-defaults behavior."""
+    return DirectorState(standing=new_standing_model(), attrs=attrs if attrs is not None else DirectorAttributes())
 
 
 def projects_in_play(state: DirectorState) -> int:
@@ -368,6 +494,21 @@ def projects_in_play(state: DirectorState) -> int:
 
 def can_start_new_project(state: DirectorState) -> bool:
     return len(state.projects) < MAX_PROJECTS
+
+
+def franchise_pitch_in_flight(state: DirectorState, franchise_id: str) -> bool:
+    """A real playtesting finding: FranchiseEntry.installments_starred only advances at resolution
+    (update_franchise_after_project, called once a film actually wraps), but start_development()
+    computes a new pitch's own installment_number off that SAME, still-stale count the moment it's
+    PITCHED. §7.4 v16's own slate (MAX_PROJECTS=4 projects in development at once) meant nothing
+    stopped a director from pitching the same franchise's "next" installment more than once before
+    any of them wrapped — every one of those pitches locked in the identical installment_number,
+    and every one of them could go on to actually resolve as that same number. simulation.session.
+    Session.start_directing_project is the one real gate that calls this, before ever calling
+    start_development with a real franchise_id — a franchise already has at most one un-resolved
+    pitch in the slate at a time, the same "one real thing in motion" discipline MAX_CONCURRENT_
+    SHOOTS=1 already enforces for the shoot itself, just one step earlier in the pipeline."""
+    return any(s.project.franchise_id == franchise_id for s in state.projects)
 
 
 # v20 — a director's fee used to negotiate off Standing alone, the same single lever the box-
@@ -394,11 +535,18 @@ def director_fee_leverage(state: DirectorState) -> float:
     roi_component = clamp(0.5 + (state.trailing_roi - 1.0) * 0.5, 0.0, 1.0)
     streak_component = clamp(state.consecutive_profitable_films / DIRECTOR_FEE_LEVERAGE_STREAK_SATURATION, 0.0, 1.0)
     overage_penalty = clamp(state.trailing_overage, 0.0, 1.0)
+    # director.development.director_release_cadence_fee_component — the studio's own read on
+    # however oversaturated the release schedule already was walking into THIS pitch (state.
+    # consecutive_release_years, the streak as of the last resolved film, before this new project
+    # adds to it): "always available" prices as leverage-poor, not as a quality signal, the same
+    # real-but-modest drag trailing_overage already applies for schedule reliability.
+    cadence_penalty = director_release_cadence_fee_component(state.consecutive_release_years)
     raw = (
         DIRECTOR_FEE_LEVERAGE_STANDING_WEIGHT * standing_component
         + DIRECTOR_FEE_LEVERAGE_ROI_WEIGHT * roi_component
         + DIRECTOR_FEE_LEVERAGE_STREAK_WEIGHT * streak_component
         - DIRECTOR_FEE_LEVERAGE_OVERAGE_PENALTY_WEIGHT * overage_penalty
+        - DIRECTOR_FEE_LEVERAGE_CADENCE_WEIGHT * cadence_penalty
     )
     return clamp(raw, 0.0, 1.0)
 
@@ -426,7 +574,7 @@ def start_development(
     state: DirectorState, genre: str, budget_ask: float, rng: random.Random,
     self_financed: bool = False, studio_relations: dict | None = None,
     franchise: FranchiseEntry | None = None, current_year: int = 0, new_franchise: bool = False,
-    cast_decision: str | None = None,
+    cast_decision: str | None = None, is_animation: bool = False, secondary_genre: str | None = None,
 ) -> DirectorState:
     """Appends a new project to the slate. A no-op if can_start_new_project() is already False —
     callers (Session) should check first to give the player a real reason, but this stays safe
@@ -458,7 +606,22 @@ def start_development(
     franchises' own recast_audience_penalty/writeout_audience_delta — the SAME two real outcomes
     a lost actor holdout already resolves through, just director-initiated this time instead of
     triggered by an actor's own leverage failure. None (or any other value) means "keep the
-    returning cast" — no penalty, no roll, the default."""
+    returning cast" — no penalty, no roll, the default.
+
+    is_animation: v32 — director/development.py's own DevProject.is_animation, set once here and
+    never re-rolled — the director track's equivalent of actor.offers.Role.is_animation. A
+    "recast" on an animated franchise also gets the same softened recast_audience_penalty the
+    actor-track holdout/decline paths do (simulation._franchises.py's own note on why: audiences
+    are more tolerant of a new voice than a new face).
+
+    secondary_genre: design/part-09 §9.2 — the director-track mirror of actor.offers.Role.
+    secondary_genre; a real second genre tag (e.g. genre="scifi", secondary_genre="horror" reads
+    as "sci-fi horror"), resolved as a hybrid at _resolve_directed_film time exactly the way an
+    actor's hybrid role already is (averaged GenreDemand, HYBRID_MARKETING_PENALTY, quality-gated
+    hybrid_critic_bonus). None (the default) leaves a project single-genre exactly as before.
+    Equal to `genre` (or the franchise's own genre, once that override above applies) is treated
+    as "no real second genre" and dropped — same "not a separate subgenre" guard offers.sample_
+    role's own hybrid roll applies."""
     if not can_start_new_project(state):
         return state
     screenwriter_skill = clamp(rng.gauss(SCREENWRITER_SKILL_MEAN, SCREENWRITER_SKILL_SD), 0.0, 100.0)
@@ -474,9 +637,14 @@ def start_development(
         installment_number = franchise.installments_starred + 1
         years_since_last = current_year - franchise.last_installment_year
         continuity = ENGAGEMENT_PASSION_PROJECT if franchise.last_director_npc_id == PLAYER_DIRECTOR_ID else 0.0
-        locked_franchise_bonus = sequel_bonus(installment_number, franchise.prior_audience_score) + spacing_modifier(installment_number, years_since_last) + continuity
+        # v41 — the franchise's own traits plus a one-time per-film wobble from rng; this is the
+        # single draw (locked here, never re-rolled at resolution).
+        locked_franchise_bonus = (
+            sequel_bonus(installment_number, franchise.prior_audience_score, rng, franchise.traits)
+            + spacing_modifier(installment_number, years_since_last, rng, franchise.traits) + continuity
+        )
         if cast_decision == "recast":
-            locked_franchise_bonus -= recast_audience_penalty(studio_protectiveness(franchise), rng)
+            locked_franchise_bonus -= recast_audience_penalty(studio_protectiveness(franchise), rng, is_animation)
         elif cast_decision == "write_out":
             locked_franchise_bonus += writeout_audience_delta(rng)
     elif new_franchise:
@@ -505,11 +673,21 @@ def start_development(
         self_financed=self_financed, box_office_bonus_type=bonus_type, box_office_bonus_share=bonus_share,
         negotiated_fee_share=negotiated_fee_share, financing_studio_id=financing_studio_id,
         franchise_id=franchise_id, installment_number=installment_number,
-        locked_franchise_audience_bonus=locked_franchise_bonus,
+        locked_franchise_audience_bonus=locked_franchise_bonus, is_animation=is_animation,
     )
     quality = clamp(rng.gauss(NEW_PROJECT_SCRIPT_QUALITY_MEAN, NEW_PROJECT_SCRIPT_QUALITY_SD), 0.0, 100.0)
     perceived_quality = perceived_script_quality(quality, state.attrs.taste, rng)
-    slot = ProjectSlot(project=project, genre=genre, true_script_quality=quality, perceived_script_quality=perceived_quality)
+    resolved_secondary_genre = secondary_genre if secondary_genre != genre else None
+    slot = ProjectSlot(
+        project=project, genre=genre, true_script_quality=quality, perceived_script_quality=perceived_quality,
+        secondary_genre=resolved_secondary_genre,
+        # §7.8 v34 — default to the director's own CURRENT top affinity in each vector, so a
+        # player who never touches these keeps making the same kind of film rather than being
+        # forced to engage with three new dials on every single pitch.
+        pending_visual_style=state.signature.top_visual(),
+        pending_tonal_register=state.signature.top_tonal(),
+        pending_thematic_focus=state.signature.top_thematic(),
+    )
     return replace(state, projects=state.projects + (slot,))
 
 
@@ -535,6 +713,33 @@ def choose_director_shoot_style(state: DirectorState, project_index: int, style:
         return state
     projects = list(state.projects)
     projects[project_index] = replace(projects[project_index], pending_shoot_style=style)
+    return replace(state, projects=tuple(projects))
+
+
+def choose_director_visual_style(state: DirectorState, project_index: int, style: str) -> DirectorState:
+    """§7.8 v34 — set once per project, same pattern as pending_casting_choice/pending_shoot_style.
+    Picking anything other than the default (already the director's own top affinity) is the
+    deliberate register-break gamble — see register_break_penalty/is_register_break."""
+    if style not in VISUAL_STYLES or project_index < 0 or project_index >= len(state.projects):
+        return state
+    projects = list(state.projects)
+    projects[project_index] = replace(projects[project_index], pending_visual_style=style)
+    return replace(state, projects=tuple(projects))
+
+
+def choose_director_tonal_register(state: DirectorState, project_index: int, register: str) -> DirectorState:
+    if register not in TONAL_REGISTERS or project_index < 0 or project_index >= len(state.projects):
+        return state
+    projects = list(state.projects)
+    projects[project_index] = replace(projects[project_index], pending_tonal_register=register)
+    return replace(state, projects=tuple(projects))
+
+
+def choose_director_thematic_focus(state: DirectorState, project_index: int, focus: str) -> DirectorState:
+    if focus not in THEMATIC_FOCI or project_index < 0 or project_index >= len(state.projects):
+        return state
+    projects = list(state.projects)
+    projects[project_index] = replace(projects[project_index], pending_thematic_focus=focus)
     return replace(state, projects=tuple(projects))
 
 
@@ -629,9 +834,43 @@ def request_director_marketing_push(state: DirectorState, project_index: int) ->
 
 def _resolve_directed_film(
     state: DirectorState, slot: ProjectSlot, project: DevProject, genre: str, genre_demand: float, rng: random.Random,
+    staleness_penalty: float = 0.0, is_hybrid: bool = False,
+    audience_cadence_penalty: float = 0.0, overage_cadence_bump: float = 0.0,
+    actor_attrs: Attributes | None = None, actor_standing: StandingModel | None = None,
 ) -> tuple[ReceptionResult, str, bool, float, float, str | None]:
     """Returns (reception, actual_release_strategy, marketing_push_honored, effective_budget,
     schedule_overage, financing_studio_id).
+
+    actor_attrs/actor_standing: §7.11 — the player's own ActorState.attrs/standing, needed only
+    when slot.pending_casting_choice is director_casting.SELF_CAST ("playing both"). Both None
+    (every non-self-cast call, and any headless caller that never threads them through) leaves
+    this exactly as before: cast_star_power keys off project.attached_star_bankability like any
+    other casting choice, and craft_contribution carries no Performance-roll term at all.
+
+    staleness_penalty: director.development.director_release_cadence_penalty's own output (the
+    director-track mirror of actor.persona.staleness_penalty) — the caller (_finish_directed_film)
+    computes it off DirectorState.consecutive_release_years before this resolves, since this
+    function stays a pure "given a genre_demand, resolve the film" read with no calendar state of
+    its own. 0.0 (every call site before this) leaves resolve_reception's own staleness_penalty
+    input exactly as it always was.
+
+    audience_cadence_penalty/overage_cadence_bump: director.development's own release-cadence
+    audience penalty and schedule-overage bump — the same oversaturated-streak input as
+    staleness_penalty, at two more real strengths (see director/development.py's own note on why
+    all four channels share one saturation point but differ in weight). audience_cadence_penalty
+    subtracts straight out of palette_audience_effect, same slot script-note/franchise bonuses
+    already share; overage_cadence_bump adds directly onto this quarter's own resolved schedule-
+    overage read, on top of whatever Ambition/Chaos/Efficiency already rolled. Both 0.0 (every
+    call site before this) leaves this function's behavior exactly as it was.
+
+    is_hybrid: design/part-09 §9.2 — True when slot.secondary_genre is set. genre_demand is
+    expected to ALREADY be the hybrid-averaged figure by the time it reaches here (the caller,
+    advance_shoots_and_resolve, has the real GenreHeat needed to read both parents' own demand and
+    average them via genre.hybrids.hybrid_demand — unlike actor/simulation.career's headless
+    context, which has no per-secondary-genre GenreHeat plumbing and falls back to a blind sample;
+    this module always has real world.genre_cycle state in hand, so it uses it for both genres
+    rather than reinventing that blind-sample fallback). This flag only gates resolve_reception's
+    own HYBRID_MARKETING_PENALTY/hybrid_critic_bonus — it never re-averages demand itself.
 
     effective_budget/schedule_overage — director.shoot_style.overage_percent already computed a
     real, Efficiency-driven "went over schedule" fraction (ambition/chaos push it up, Efficiency
@@ -659,9 +898,12 @@ def _resolve_directed_film(
     (set once per project, §7.4 v16's own per-ProjectSlot fields) and project.attached_star_bankability
     — the star attached in development, if any, IS the Casting lead per design/part-07 §7.4's own
     reconciliation note, not a second, disconnected pick."""
-    cast_result = director_casting.resolve_casting(
-        slot.pending_casting_choice, project.attached_star_bankability, rng,
+    self_cast = slot.pending_casting_choice in director_casting.SELF_CAST_CHOICES and actor_standing is not None
+    self_cast_billing_weight = (
+        director_casting.SELF_CAST_BILLING_WEIGHT[slot.pending_casting_choice] if self_cast else 0.0
     )
+    casting_bankability_input = star_power(actor_standing) if self_cast else project.attached_star_bankability
+    cast_result = director_casting.resolve_casting(slot.pending_casting_choice, casting_bankability_input, rng)
     passion_project = project.attached_star_bankability < PASSION_PROJECT_STAR_THRESHOLD
     skill = director_skill(state.attrs, passion_project, rng)
 
@@ -675,6 +917,8 @@ def _resolve_directed_film(
     overage = director_shoot_style.overage_percent(
         ambition=state.attrs.vision, chaos=base_chaos, efficiency=state.attrs.efficiency, rng=rng,
     )
+    if overage_cadence_bump:
+        overage = clamp(overage + overage_cadence_bump, director_shoot_style.OVERAGE_LO, director_shoot_style.OVERAGE_HI)
     # Hoisted up from where `has_cut` used to compute this inline (see overage_quality_penalty's
     # own docstring) — real Prestige/streak/fee-cut can earn final cut outright, but a bad-enough
     # overage strips it back off regardless of how earned it was. Needed here, before craft_
@@ -689,8 +933,32 @@ def _resolve_directed_film(
         if project.self_financed and project.locked_momentum_at_greenlight is not None
         else 0.0
     )
+    # §7.11 — "playing both": a genuinely independent second roll on top of the director's own
+    # PostLuck (steered_luck below), not folded into craft_contribution's existing terms. Condition
+    # takes the split-attention penalty (scaled down for a smaller part — see module-level note);
+    # director_command is your OWN Command ("you can't give yourself notes" — no external director
+    # boosting your reading of the part), and prep/fit/chemistry fall back to SELF_CAST's flat
+    # honest stand-ins, unscaled (you wrote your own part the same way whether it's big or small).
+    self_cast_performance_swing = 0.0
+    if self_cast and actor_attrs is not None:
+        self_cast_condition = DEFAULT_CONDITION - SELF_CAST_CONDITION_PENALTY * self_cast_billing_weight
+        self_cast_performance = resolve_performance(
+            actor_attrs, fit=SELF_CAST_FIT, prep=SELF_CAST_PREP, chemistry=SELF_CAST_CHEMISTRY,
+            director_command=state.attrs.command, director_skill=skill, rng=rng, condition=self_cast_condition,
+        )
+        self_cast_performance_swing = (
+            SELF_CAST_PERFORMANCE_COEF * self_cast_billing_weight
+            * (self_cast_performance.performance - SELF_CAST_PERFORMANCE_CENTRE)
+        )
+    # §7.8 v34 — "the way through is the same as the actor's: a deliberate register change, at a
+    # cost" (Signature's own module docstring). A real Fit-shaped penalty when this project's
+    # chosen visual/tonal/thematic register genuinely fights the director's own established
+    # Signature — start_development's own default (the director's CURRENT top affinity in each
+    # vector) makes this 0.0 unless the player deliberately picked something else.
+    register_penalty = register_break_penalty(state.signature, slot.pending_visual_style, slot.pending_tonal_register, slot.pending_thematic_focus)
     craft_contribution = clamp(
         55.0 + 0.10 * state.attrs.command + style_result.craft_contribution_delta - cast_result.fit_penalty
+        + self_cast_performance_swing - register_penalty
         - overage_quality_penalty(overage, project.self_financed, overage_stripped_cut, state.attrs.efficiency)
         - rush_penalty,
         0.0, 100.0,
@@ -737,8 +1005,16 @@ def _resolve_directed_film(
         # see the quality_adjusted_bids call past resolve_reception(). None here is just "not
         # computed yet," never actually read by apply_release_strategy unless something's wrong.
         streaming_multiplier = None
+        requested_strategy = slot.pending_release_request or WIDE
+        # §7.8 v34 — "festival access at high Legibility: opens dramatically." Only the festival
+        # ask itself gets the boost (director_importance otherwise unchanged) — a legible auteur
+        # doesn't get an easier WIDE ask honored, only an easier festival one.
+        release_importance = (
+            clamp(director_importance * festival_access_multiplier(state.signature.legibility()), 0.0, 100.0)
+            if requested_strategy == FESTIVAL else director_importance
+        )
         actual_strategy = decide_release_strategy(
-            studio, slot.pending_release_request or WIDE, DIRECTOR_STUDIO_TRUST, director_importance, rng,
+            studio, requested_strategy, DIRECTOR_STUDIO_TRUST, release_importance, rng,
             influence_fn=director_influence_on_studio_decision,
         )
         push_honored = marketing.push_honored
@@ -755,6 +1031,14 @@ def _resolve_directed_film(
     # early — OVERRUN_BUDGET_COEF only ever applies to the positive side of overage.
     effective_budget = project.budget_ask * (1.0 + OVERRUN_BUDGET_COEF * max(0.0, overage))
 
+    # §B.1 — the hired composer's whole mechanical contribution, folded in exactly like every
+    # other bonus on this stack. No hire (or a hire with no score genre chosen) is a clean zero.
+    if slot.pending_composer is not None and slot.pending_score_genre is not None:
+        score_audience_delta, score_critic_delta = resolve_score_effect(
+            slot.pending_composer, slot.pending_score_genre)
+    else:
+        score_audience_delta, score_critic_delta = 0.0, 0.0
+
     reception = resolve_reception(
         script_quality=slot.true_script_quality,
         director_skill=skill,
@@ -763,17 +1047,24 @@ def _resolve_directed_film(
         role_budget_millions=project.budget_ask,
         cost_budget_millions=effective_budget,
         director_prestige=state.standing["prestige"],
-        staleness_penalty=0.0,
+        staleness_penalty=staleness_penalty,
         cast_star_power=cast_star_power,
         genre_demand=genre_demand,
         rng=rng,
-        palette_audience_effect=slot.pending_script_note.audience_delta + project.locked_franchise_audience_bonus,
-        palette_critic_effect=slot.pending_script_note.critic_delta,
+        is_hybrid=is_hybrid,
+        palette_audience_effect=(
+            slot.pending_script_note.audience_delta + project.locked_franchise_audience_bonus
+            - audience_cadence_penalty + score_audience_delta
+        ),
+        palette_critic_effect=slot.pending_script_note.critic_delta + score_critic_delta,
         marketing_share=marketing_share,
         rights_share=rights_share,
         opening_marketing_coef=OPENING_MARKETING_COEF,
         post_luck_override=steered_luck,
         director_spectacle_bonus=director_spectacle_bonus(state.attrs.vision),
+        is_animation=project.is_animation,
+        legibility_critic_bonus=director_legibility_critic_bonus(state.signature.legibility()),
+        critic_noise_multiplier=LATE_STYLE_CRITIC_NOISE_MULTIPLIER if state.late_style else 1.0,
     )
     if streaming_multiplier is None:
         # §7.10 v26 — matches the acting track's own resolve_release_schedule exactly: the sale
@@ -799,7 +1090,20 @@ def _resolve_directed_film(
         marketing_share=marketing_share, rights_share=rights_share,
         streaming_multiplier=streaming_multiplier,
     )
-    return resolved, actual_strategy, push_honored, effective_budget, overage, financing_studio_id
+    # §B.2 — has_cut/contested/reshot/overage_stripped_cut were all computed here and then thrown
+    # away, so "who held the scissors on your film" was a real, resolved fact no player ever saw.
+    # Carried out as plain data (never the EditOutcome dataclass — Session's boundary rule) so
+    # Session.edit_outcome_detail() can report it, attributed.
+    edit_detail = {
+        "had_final_cut": has_cut,
+        "contested": contested,
+        "lost_it": not has_cut and not contested,
+        "reshot": edit_outcome.reshot,
+        "earned_it": would_have_earned_cut,
+        "overage_stripped_it": overage_stripped_cut,
+        "took_fee_cut": slot.took_fee_cut_for_cut,
+    }
+    return resolved, actual_strategy, push_honored, effective_budget, overage, financing_studio_id, edit_detail
 
 
 def apply_dev_action_and_advance(
@@ -818,6 +1122,8 @@ def apply_dev_action_and_advance(
     studio_trust: float = TRUST_DEFAULT,
     current_year: int = 0,
     franchise_last_release_year: dict | None = None,
+    rewrite_intensity: str = "polish",
+    self_finance_stance: str = "negotiate",
 ) -> tuple[DirectorState, dict]:
     """One quarter's directing work: apply the chosen development action to state.projects[project_
     index], attempt a greenlight, and resolve the film immediately if it lands. Every *other*
@@ -894,7 +1200,7 @@ def apply_dev_action_and_advance(
         # Acquiring the project is its own beat, distinct from actually making the film — a studio
         # that hasn't let go yet isn't going to also greenlight it the same quarter you buy them out.
         years_dormant = _years_since_last_release(project)
-        outcome = attempt_self_finance(project, rng, remaining_money, years_dormant)
+        outcome = attempt_self_finance(project, rng, remaining_money, years_dormant, self_finance_stance)
         remaining_money -= outcome.cost_paid
         project = outcome.project
         self_finance_info = {
@@ -970,7 +1276,7 @@ def apply_dev_action_and_advance(
                 # own talent (Craft/Vision — real power stats, never Taste, per §7.2's own rule)
                 # blended with whoever's actually attached to write it this project.
                 director_talent = 0.5 * state.attrs.craft + 0.5 * state.attrs.vision
-                gain = rewrite_quality_gain(director_talent, project.screenwriter_skill, rng)
+                gain = rewrite_quality_gain(director_talent, project.screenwriter_skill, rng, rewrite_intensity)
                 true_quality = clamp(true_quality + gain, 0.0, 100.0)
                 perceived_quality = perceived_script_quality(true_quality, state.attrs.taste, rng)
             project = apply_action(project, action)
@@ -1116,7 +1422,15 @@ def apply_dev_action_and_advance(
         # already applies, rather than a second, director-specific number.
         pkg_strength += STUDIO_TRUST_UTILITY_COEF * (studio_trust - TRUST_DEFAULT)
         bankability = bankability_multiplier(state.trailing_roi, project.budget_ask, state.trailing_overage)
-        new_project, greenlit = advance_quarter(project, pkg_strength, rng, bankability)
+        # §7.8 v34 — "studio board at high Legibility narrows much harder": this project's own
+        # financing studio (picked at start_development time) reads the director's current
+        # Signature the same non-monotonic way a hire offer's own studio pick already does.
+        financing_studio = STUDIOS.get(project.financing_studio_id)
+        signature_fit = studio_legibility_multiplier(
+            financing_studio.festival_tier_bonus if financing_studio is not None else 0.0,
+            state.signature.legibility(),
+        )
+        new_project, greenlit = advance_quarter(project, pkg_strength, rng, bankability, signature_fit)
 
     if not greenlit:
         if new_project.dead:
@@ -1169,9 +1483,11 @@ def apply_dev_action_and_advance(
     # runs on its own real calendar, not the director's own quarterly attention.
     base_chaos = director_shoot_style.ensemble_chaos_total(new_project.attachments)
     schedule_overage = director_shoot_style.overage_percent(
-        ambition=state.attrs.vision, chaos=base_chaos * 100.0, efficiency=state.attrs.efficiency, rng=rng,
+        ambition=state.attrs.vision, chaos=base_chaos, efficiency=state.attrs.efficiency, rng=rng,
     )
-    quarters_needed = quarters_for_directed_film(project.budget_ask, state.attrs.efficiency, state.attrs.vision)
+    quarters_needed = quarters_for_directed_film(
+        project.budget_ask, state.attrs.efficiency, state.attrs.vision, project.is_animation,
+    )
     expected_quarters = (
         None if project.self_financed else studio_expected_quarters(project.budget_ask, state.trailing_overage)
     )
@@ -1197,18 +1513,72 @@ def apply_dev_action_and_advance(
 
 
 def _finish_directed_film(
-    state: DirectorState, slot: ProjectSlot, genre_demand: float, rng: random.Random,
+    state: DirectorState, slot: ProjectSlot, genre_demand: float, rng: random.Random, current_year: int = 0,
+    actor_attrs: Attributes | None = None, actor_standing: StandingModel | None = None,
 ) -> tuple[DirectorState, dict]:
     """Called once a shooting project's quarters_remaining_in_shoot reaches 0 (simulation._
     director.advance_shoots_and_resolve). Everything here used to run inline, instantly, the
     moment a project was greenlit — now it runs once the shoot has actually run its real course.
     schedule_overage/financing_studio_id are read from what was already locked in at greenlight
     (slot.project.locked_schedule_overage/financing_studio_id) rather than re-rolled, so the
-    schedule that determined how long the wait was is the same one the final budget reads."""
+    schedule that determined how long the wait was is the same one the final budget reads.
+
+    current_year: Session's to know (self.age(), the same "this module stays money/world-agnostic
+    otherwise" convention start_development()'s own current_year already follows) — read here,
+    against state.last_release_year, to decide whether THIS resolution extends the director's
+    current release streak or starts a fresh one, feeding director_release_cadence_penalty (a
+    real, graduated, capped fatigue cost for releasing films in an unbroken back-to-back run —
+    never an outright "you may not release two years running" gate, see that function's own
+    docstring). 0 (a headless caller with no real calendar) reads as "always extends the streak"
+    — the same honest-fallback shape franchise_last_release_year=None already uses elsewhere in
+    this module."""
     project = slot.project
     genre = slot.genre
-    reception, actual_strategy, push_honored, effective_budget, schedule_overage, financing_studio_id = (
-        _resolve_directed_film(state, slot, project, genre, genre_demand, rng)
+    is_consecutive = state.last_release_year is not None and current_year - state.last_release_year <= 1
+    incoming_streak = state.consecutive_release_years + 1 if is_consecutive else 1
+    cadence_penalty = director_release_cadence_penalty(incoming_streak)
+    audience_cadence_penalty = director_release_cadence_audience_penalty(incoming_streak)
+    overage_cadence_bump = director_release_cadence_overage_bump(incoming_streak)
+    is_hybrid = slot.secondary_genre is not None
+    reception, actual_strategy, push_honored, effective_budget, schedule_overage, financing_studio_id, edit_detail = (
+        _resolve_directed_film(
+            state, slot, project, genre, genre_demand, rng,
+            staleness_penalty=cadence_penalty, is_hybrid=is_hybrid,
+            audience_cadence_penalty=audience_cadence_penalty, overage_cadence_bump=overage_cadence_bump,
+            actor_attrs=actor_attrs, actor_standing=actor_standing,
+        )
+    )
+
+    # director.development.format_adjusted_roi — a Limited/acquired-Festival release's own ROI
+    # formula caps out far below a wide release's by construction, so both the profitability streak
+    # and the trailing-ROI track record read the film's ROI relative to what THAT release strategy
+    # could realistically clear, not a flat wide-release bar every format was never chasing. An
+    # unsold festival submission still reads against the full bar — see that function's own note.
+    # Computed here, before heat/prestige, so §7.11's vanity penalty (below) can actually feed the
+    # SAME film_critic_score those deltas read, not a stale pre-penalty number.
+    effective_roi = format_adjusted_roi(reception.roi, actual_strategy, reception.gross)
+
+    # §7.11 — vanity: a director with real Prestige who sells a genuine flop (ROI still under the
+    # threshold once judged against what THIS release strategy could realistically clear) on their
+    # own hype reads as an act of hubris, not just an ordinary miss. Lead self-cast only — an NPC-
+    # cast flop is an ordinary bad outcome, nothing personal about it, and neither is a flopped
+    # cameo you gave yourself in supporting/bit/extra; the "own hype" framing is specifically about
+    # putting yourself front and centre, not about self-casting at any size.
+    self_cast = slot.pending_casting_choice in director_casting.SELF_CAST_CHOICES
+    vanity_penalty_applied = (
+        slot.pending_casting_choice == director_casting.SELF_CAST_LEAD
+        and state.standing["prestige"] > VANITY_PRESTIGE_THRESHOLD and effective_roi < VANITY_ROI_THRESHOLD
+    )
+    if vanity_penalty_applied:
+        reception = replace(reception, film_critic_score=clamp(reception.film_critic_score - VANITY_CRITIC_PENALTY, 0.0, 100.0))
+
+    # §7.8 v34 — "the way through is the same as the actor's: a deliberate register change, at a
+    # cost, but on success a real payoff." Read against the Signature the director walked in WITH
+    # (state.signature, before this project's own update below) — same "was this actually a
+    # stretch" framing simulation.career's own transformation check uses.
+    reinvention = (
+        is_register_break(state.signature, slot.pending_visual_style, slot.pending_tonal_register, slot.pending_thematic_focus)
+        and reception.film_critic_score >= REGISTER_BREAK_CRITIC_THRESHOLD
     )
 
     billing_weight = 1.0  # you're always the whole show on your own film
@@ -1219,6 +1589,8 @@ def _finish_directed_film(
     # analog (how much the audience actually embraced the film), not a second read of the same
     # critic number.
     prestige_delta = delta_prestige(billing_weight, state.credits, reception.film_critic_score, reception.audience_score)
+    if reinvention:
+        prestige_delta += billing_weight * REGISTER_BREAK_PRESTIGE_BONUS
     if project.guaranteed_greenlight:
         # §7.13 v10 — a hire's own trade: real visibility, less of it reads as yours creatively.
         heat_delta *= HIRE_FILM_HEAT_MULTIPLIER
@@ -1227,13 +1599,8 @@ def _finish_directed_film(
     standing.add("heat", heat_delta)
     standing.add("prestige", prestige_delta)
     standing.add("affection", delta_affection(billing_weight, state.credits, project.budget_ask, reception.audience_score))
-
-    # director.development.format_adjusted_roi — a Limited/acquired-Festival release's own ROI
-    # formula caps out far below a wide release's by construction, so both the profitability streak
-    # and the trailing-ROI track record read the film's ROI relative to what THAT release strategy
-    # could realistically clear, not a flat wide-release bar every format was never chasing. An
-    # unsold festival submission still reads against the full bar — see that function's own note.
-    effective_roi = format_adjusted_roi(reception.roi, actual_strategy, reception.gross)
+    if vanity_penalty_applied:
+        standing.add("notoriety", VANITY_NOTORIETY_PENALTY)
 
     # §7.7 v10 — final cut is earned partly by "two consecutive profitable films"; that streak has
     # to actually be tracked somewhere, or the bar is unreachable by construction.
@@ -1261,9 +1628,27 @@ def _finish_directed_film(
                 reception.gross, reception.break_even, project.box_office_bonus_share, project.box_office_bonus_type,
             )
 
+    # §7.8 v34 — the real per-project Signature update (director.signature.DirectorSignature.
+    # update, "same engine as the actor's Persona"), reset toward the middle on a successful
+    # reinvention (mirrors simulation.career's own transformation reset), and the late-style clock:
+    # signature_established_year stamps the FIRST year Legibility crosses the floor and never
+    # changes again once set; late_style itself is a one-way flag, same shape owned_by_studio uses.
+    new_signature = state.signature.update(
+        slot.pending_visual_style, slot.pending_tonal_register, slot.pending_thematic_focus, reception.audience_score,
+    )
+    if reinvention:
+        new_signature = new_signature.reset_toward_middle()
+    new_legibility = new_signature.legibility()
+    new_signature_established_year = state.signature_established_year
+    if new_signature_established_year is None and new_legibility > LATE_STYLE_LEGIBILITY_FLOOR:
+        new_signature_established_year = current_year
+    new_late_style = state.late_style or late_style_unlocked(new_signature_established_year, new_legibility, current_year)
+
     resolved_state = replace(
         state, standing=standing, credits=state.credits + 1, consecutive_profitable_films=new_streak,
         trailing_roi=new_trailing_roi, trailing_overage=new_trailing_overage,
+        consecutive_release_years=incoming_streak, last_release_year=current_year,
+        signature=new_signature, signature_established_year=new_signature_established_year, late_style=new_late_style,
     )
 
     # §5.19 v10 — a directed film gets a real content rating too, not just an actor's. A director's
@@ -1271,7 +1656,7 @@ def _finish_directed_film(
     # "originality and ambition") stands in for Intensity's real driver, with real noise — a named,
     # honest simplification, not a second rating system.
     synthetic_intensity = clamp(rng.gauss(state.attrs.vision - 50.0, 15.0), -50.0, 50.0)
-    film_rating_score = rating_score(synthetic_intensity, genre)
+    film_rating_score = rating_score(synthetic_intensity, genre, project.is_animation)
     film_rating_band = compute_rating_band(film_rating_score)
 
     quarters_taken = project.locked_quarters_needed if project.locked_quarters_needed is not None else 0
@@ -1279,8 +1664,13 @@ def _finish_directed_film(
     info = {
         "greenlit": True, "resolved": True, "dead": False, "frozen": False,
         "momentum": 1.0, "momentum_band": momentum_band(1.0),
-        "genre": genre, "budget": round(effective_budget, 2), "budget_ask": round(project.budget_ask, 2),
+        "genre": genre, "secondary_genre": slot.secondary_genre,
+        "budget": round(effective_budget, 2), "budget_ask": round(project.budget_ask, 2),
         "franchise_id": project.franchise_id, "installment_number": project.installment_number,
+        "is_animation": project.is_animation,
+        "consecutive_release_years": incoming_streak, "release_cadence_penalty": round(cadence_penalty, 1),
+        "release_cadence_audience_penalty": round(audience_cadence_penalty, 1),
+        "release_cadence_overage_bump": round(overage_cadence_bump, 3),
         "schedule_overage_pct": round(schedule_overage * 100.0, 1),
         "quarters_taken": quarters_taken,
         "studio_expected_quarters": (
@@ -1301,8 +1691,24 @@ def _finish_directed_film(
         "release_overruled": slot.pending_release_request is not None and slot.pending_release_request != actual_strategy,
         "marketing_push_requested": slot.pending_marketing_push,
         "marketing_push_honored": push_honored,
+        "self_cast": self_cast,  # §7.11 — "playing both"
+        "vanity_penalty_applied": vanity_penalty_applied,
         "casting_choice": slot.pending_casting_choice,
         "shoot_style": slot.pending_shoot_style,
+        # §B.2 / §B.1 — who held the scissors, and what the film sounded like. Both were resolved
+        # facts about a finished film that no player was ever shown.
+        "edit": edit_detail,
+        "score_genre": slot.pending_score_genre,
+        "composer_name": slot.pending_composer.name if slot.pending_composer is not None else None,
+        "needle_drops_used": slot.needle_drops_used,
+        # §7.8 v34 — Signature/Legibility.
+        "visual_style": slot.pending_visual_style,
+        "tonal_register": slot.pending_tonal_register,
+        "thematic_focus": slot.pending_thematic_focus,
+        "reinvention": reinvention,
+        "signature_legibility": round(new_legibility, 1),
+        "signature_legibility_band": new_signature.legibility_band(),
+        "late_style": new_late_style,
         "rating_band": film_rating_band,
         "opening_millions": reception.opening,
         "legs": reception.legs,
@@ -1311,7 +1717,10 @@ def _finish_directed_film(
     return resolved_state, info
 
 
-def advance_shoots_and_resolve(state: DirectorState, genre_heat: dict, rng: random.Random) -> tuple[DirectorState, list[dict]]:
+def advance_shoots_and_resolve(
+    state: DirectorState, genre_heat: dict, rng: random.Random, current_year: int = 0,
+    actor_attrs: Attributes | None = None, actor_standing: StandingModel | None = None,
+) -> tuple[DirectorState, list[dict]]:
     """Called once a year, from simulation.session.Session.end_year() — a live shoot runs on its
     own real calendar, not the director's own quarterly attention, so every project currently
     shooting (quarters_remaining_in_shoot is not None) advances by a full QUARTERS_PER_YEAR here
@@ -1320,7 +1729,16 @@ def advance_shoots_and_resolve(state: DirectorState, genre_heat: dict, rng: rand
     by the caller (Session has studio_relations, this module doesn't), off each resolved film's own
     quarters_taken/studio_expected_quarters. Returns (new_state, resolved_films) — resolved_films
     is almost always 0 or 1 entries (MAX_CONCURRENT_SHOOTS=1 means at most one thing is ever
-    shooting), kept as a list for safety rather than assuming that invariant holds forever."""
+    shooting), kept as a list for safety rather than assuming that invariant holds forever.
+
+    current_year: Session's to know (self.age()) — threaded straight through to
+    _finish_directed_film, which is the one that actually reads it (against state.last_release_
+    year) to price this year's release-cadence fatigue. 0 (a headless caller) matches that
+    function's own "always extends the streak" fallback.
+
+    actor_attrs/actor_standing: §7.11 — Session.end_year() is the only caller with the player's own
+    ActorState in hand, so it's the one that passes these through. Both None (every other/headless
+    caller) is safe — see _resolve_directed_film's own docstring for exactly what that disables."""
     projects = list(state.projects)
     resolved_films = []
     for i, slot in enumerate(projects):
@@ -1332,7 +1750,15 @@ def advance_shoots_and_resolve(state: DirectorState, genre_heat: dict, rng: rand
             projects[i] = replace(slot, project=replace(p, quarters_remaining_in_shoot=remaining))
             continue
         genre_demand = world_genre_demand(genre_heat, slot.genre)
-        state, info = _finish_directed_film(state, slot, genre_demand, rng)
+        if slot.secondary_genre is not None:
+            # design/part-09 §9.2 — "hybrids average the demand of both parents." Unlike actor/
+            # simulation.career's headless fallback (no per-secondary-genre GenreHeat plumbing
+            # there), this module already has the real GenreHeat dict in hand for any genre string.
+            genre_demand = hybrid_demand(genre_demand, world_genre_demand(genre_heat, slot.secondary_genre))
+        state, info = _finish_directed_film(
+            state, slot, genre_demand, rng, current_year=current_year,
+            actor_attrs=actor_attrs, actor_standing=actor_standing,
+        )
         info["genre"] = slot.genre
         resolved_films.append(info)
         projects[i] = None
@@ -1417,20 +1843,19 @@ def resolve_expansion(
 
 
 # §7.13 v10 — director-for-hire: the studio comes to you. Mechanizes §7.10's own "sellout
-# decision," previously only narrated. genre_fit_term is a flat, honest placeholder (1.0) until
-# Signature/Legibility (§7.8) is actually built — that section's own non-monotonic shape (narrows
-# general studio access, sharpens fit for one genre) is a real constraint on this term once it
-# exists; a naive "more fame, more offers" version was explicitly rejected during design (see
-# design/part-07 §7.13's own verification note), so a neutral placeholder is the honest stand-in,
-# not a silent guess at what that term will eventually read.
+# decision," previously only narrated. genre_fit_term used to be a flat, honest placeholder (1.0)
+# until Signature/Legibility (§7.8) was actually built (v34) — a naive "more fame, more offers"
+# version was explicitly rejected during design (see design/part-07 §7.13's own verification note),
+# so this now reads director.signature.studio_legibility_multiplier the same non-monotonic way the
+# studio-backed greenlight gate does: a legible auteur is MORE sought after by a prestige-leaning
+# studio, LESS by a blockbuster machine that fears them — never a flat, direction-blind boost.
 HIRE_OFFER_BASE_PROBABILITY = 0.10
 
 
-def hire_offer_probability(director_standing_score: float, genre_heat_signal: float) -> float:
+def hire_offer_probability(director_standing_score: float, genre_heat_signal: float, signature_fit_multiplier: float = 1.0) -> float:
     standing_term = clamp(director_standing_score / 100.0, 0.0, 1.0)
-    genre_fit_term = 1.0  # placeholder — see module-level note above
     heat_term = clamp(genre_heat_signal / 100.0, 0.0, 1.0)
-    return clamp(HIRE_OFFER_BASE_PROBABILITY * standing_term * genre_fit_term * heat_term, 0.0, 1.0)
+    return clamp(HIRE_OFFER_BASE_PROBABILITY * standing_term * signature_fit_multiplier * heat_term, 0.0, 1.0)
 
 
 @dataclass(frozen=True)
@@ -1442,14 +1867,24 @@ class HireOffer:
 
 def roll_hire_offer(
     director_standing_score: float, genre: str, genre_heat_signal: float, budget_tiers: dict, rng: random.Random,
+    signature_legibility: float = 0.0,
 ) -> HireOffer | None:
     """genre is picked by the caller (Session has the real genre list and GenreHeat dict already;
     this module stays consistent with its own existing pattern of consuming plain, pre-computed
-    reads rather than importing world/ state itself)."""
-    if rng.random() >= hire_offer_probability(director_standing_score, genre_heat_signal):
-        return None
+    reads rather than importing world/ state itself).
+
+    signature_legibility: director.signature.DirectorSignature.legibility() — budget/studio are
+    sampled FIRST (unconditionally; a real, particular studio's own interest is what the fit read
+    below is actually about, so there's nothing to score before one exists), then hire_offer_
+    probability's own signature_fit_multiplier reads that specific studio's festival_tier_bonus
+    against this Legibility. 0.0 (every headless/legacy caller) is a flat auteur-neutral read —
+    studio_legibility_multiplier(lean, 0.0) always returns 1.0 regardless of lean, so this changes
+    nothing for a caller that hasn't wired Signature through yet."""
     budget = rng.choice(list(budget_tiers.values()))
     studio = pick_studio(budget, rng)
+    fit = studio_legibility_multiplier(studio.festival_tier_bonus, signature_legibility)
+    if rng.random() >= hire_offer_probability(director_standing_score, genre_heat_signal, fit):
+        return None
     return HireOffer(genre=genre, budget_millions=budget, studio_id=studio.id)
 
 
@@ -1474,7 +1909,12 @@ def accept_hire_offer(state: DirectorState, offer: HireOffer, rng: random.Random
     )
     quality = clamp(rng.gauss(NEW_PROJECT_SCRIPT_QUALITY_MEAN, NEW_PROJECT_SCRIPT_QUALITY_SD), 0.0, 100.0)
     perceived_quality = perceived_script_quality(quality, state.attrs.taste, rng)
-    slot = ProjectSlot(project=project, genre=offer.genre, true_script_quality=quality, perceived_script_quality=perceived_quality)
+    slot = ProjectSlot(
+        project=project, genre=offer.genre, true_script_quality=quality, perceived_script_quality=perceived_quality,
+        pending_visual_style=state.signature.top_visual(),
+        pending_tonal_register=state.signature.top_tonal(),
+        pending_thematic_focus=state.signature.top_thematic(),
+    )
     return replace(state, projects=state.projects + (slot,))
 
 

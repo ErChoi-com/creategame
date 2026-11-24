@@ -76,14 +76,21 @@ def can_negotiate_box_office_bonus(standing_score: float, bonus_type: str = "net
     return standing_score >= BOX_OFFICE_BONUS_STANDING_THRESHOLD
 
 
+def _negotiated_band_position(lo: float, hi: float, leverage: float, noise_sd: float, rng: random.Random) -> float:
+    """The shared band-position shape behind every negotiated share/fee in this module: leverage
+    (0-1) pulls the outcome toward the top of [lo, hi]; noise on top means even a maximally
+    leveraged negotiation doesn't land on the same number twice."""
+    position = max(0.0, min(1.0, leverage + rng.gauss(0.0, noise_sd)))
+    return lo + (hi - lo) * position
+
+
 def negotiated_bonus_share(bonus_type: str, actor_leverage: float, rng: random.Random) -> float:
     """Where in this bonus type's own range (FIRST_DOLLAR_GROSS_SHARE_RANGE / NET_POINTS_SHARE_
     RANGE) the actual negotiated percentage lands — mirrors offers.negotiated_fee_share()'s own
     shape exactly. actor_leverage (0-1) pulls toward the top of the band; real noise on top means
     even a maximally leveraged negotiation doesn't land on the same number twice."""
     lo, hi = FIRST_DOLLAR_GROSS_SHARE_RANGE if bonus_type == "first_dollar_gross" else NET_POINTS_SHARE_RANGE
-    position = max(0.0, min(1.0, actor_leverage + rng.gauss(0.0, BONUS_SHARE_NEGOTIATION_NOISE_SD)))
-    return lo + (hi - lo) * position
+    return _negotiated_band_position(lo, hi, actor_leverage, BONUS_SHARE_NEGOTIATION_NOISE_SD, rng)
 
 
 # v19 — directing's own base fee (simulation._director.DIRECTOR_FEE_SHARE_STUDIO/HIRE) was a flat
@@ -102,8 +109,7 @@ def negotiated_director_fee_share(fee_range: tuple[float, float], director_lever
     director_leverage (0-1, typically standing_score/100) pulls toward the top of the band, real
     noise on top means even a maximally-leveraged negotiation doesn't land on the same cut twice."""
     lo, hi = fee_range
-    position = max(0.0, min(1.0, director_leverage + rng.gauss(0.0, DIRECTOR_FEE_NEGOTIATION_NOISE_SD)))
-    return lo + (hi - lo) * position
+    return _negotiated_band_position(lo, hi, director_leverage, DIRECTOR_FEE_NEGOTIATION_NOISE_SD, rng)
 
 
 def box_office_bonus_earned(gross_millions: float, break_even_millions: float, share: float, bonus_type: str = "net_points") -> float:

@@ -16,11 +16,25 @@ from callback.engine.actor.standing import star_power
 from callback.engine.core.meters import StandingModel
 from callback.engine.core.util import clamp, sigmoid
 from callback.engine.director.skill import ENGAGEMENT_PASSION_PROJECT
-from callback.engine.genre.franchise import SEQUEL_BONUS_AUDIENCE_CENTRE, sequel_bonus, spacing_modifier
+from callback.engine.genre.franchise import (
+    SEQUEL_BONUS_AUDIENCE_CENTRE, FranchiseTraits, sequel_bonus, spacing_modifier, traits_for,
+)
 from callback.engine.leverage.indispensability import character_identification, decay_dormant, indispensability
 
 NEW_FRANCHISE_CHANCE = 0.05  # a fresh franchise starting from an original role, per offer rolled
-SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS = 4  # a franchise dormant longer than this isn't greenlighting a sequel
+SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS = 4  # the TYPICAL window a franchise can sit idle before the studio
+# loses interest — each franchise scales it by its own staying_power, and the edge is a fade
+# (dormancy_fade below), not a wall.
+DORMANCY_FADE_WIDTH_YEARS = 2.5  # how long the fade from "still on the studio's mind" to "forgotten" runs
+
+
+def dormancy_fade(years_dormant: float, staying_power: float = 1.0) -> float:
+    """1.0 while a franchise is still on the studio's mind, sliding to 0.0 as it sits idle. The
+    slide starts at the franchise's own window (SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS scaled by its
+    staying_power) and runs DORMANCY_FADE_WIDTH_YEARS — so a typical franchise is at full strength
+    through four idle years, about half strength at five, and gone by seven."""
+    window = SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS * max(staying_power, 0.1)
+    return clamp((window + 1.5 - years_dormant) / DORMANCY_FADE_WIDTH_YEARS, 0.0, 1.0)
 
 # A studio doesn't roll one flat number for "is this a sequel year" regardless of how the last
 # installment actually did — sequel_probability() reads the same prior_audience_score the sequel-
@@ -86,15 +100,95 @@ class FranchiseEntry:
     audience_score_at_exit: float | None = None  # a frozen snapshot of prior_audience_score the
     # moment you left — franchise_status() diffs this against the live prior_audience_score so the
     # player can see, in real numbers, whether it did better or worse without them.
+    owned_by_studio: bool = True  # a real playtesting finding: nothing previously stopped a
+    # director from privately self-financing the next installment of a franchise a studio actually
+    # financed and built — self_financed was a plain, unchecked bool at every call site, so a
+    # director could just walk off with a hit property once they could afford to. True (the
+    # overwhelming common case — every actor-side franchise and every director-side one that's ever
+    # had a real studio attached) preserves every existing test/call site's behavior unchanged.
+    # simulation.session.Session.start_directing_project is the one real gate that reads this: self-
+    # financing a sequel to a studio-owned franchise now costs a real buyout (franchise_buyout_cost,
+    # below — priced off the property's own real earning power, not a flat personnel-recast number)
+    # and flips this to False permanently once paid, same "you bought your way out" one-way shape a
+    # self-financed mid-development buyout (director.development.attempt_self_finance) already uses
+    # for an individual project. False only when a founding installment was ITSELF self-financed
+    # from day one (see update_franchise_after_project's own self_financed read below) — nothing to
+    # buy out of if a studio never held it.
+    trailing_gross: float = 0.0  # v34 — a second playtesting finding on top of the first: pricing
+    # the buyout off leverage.indispensability.recast_cost (0.55 × Indispensability, capped ~$55M
+    # since Indispensability itself never exceeds 100) meant an 18-installment, real box-office hit
+    # priced the SAME as a brand-new franchise with an equally beloved lead — that formula measures
+    # "how hard is this ACTOR to replace," a personnel cost, not "what is this PROPERTY worth," and
+    # has no way to see the franchise's own real earnings at all. This is the fix: a recency-
+    # weighted read of the franchise's own real per-installment gross — same decay shape (and same
+    # "this installment counts for 30% of the new read, not a lifetime average that never reflects a
+    # cooling-off IP") as simulation._director.DirectorState.trailing_roi/trailing_overage already
+    # use. 0.0 (every pre-v34 FranchiseEntry, and any franchise with no resolved installment yet)
+    # is the honest "no real track record" floor, not a neutral non-zero stand-in — matching
+    # trailing_overage's own zero-default, not trailing_roi's 1.0 one (ROI has a meaningful neutral
+    # point at breakeven; gross does not).
+    # v41 — this franchise's own personality (genre.franchise.FranchiseTraits), flat so every one is
+    # a plain number. Defaults are the typical franchise, so an older entry or a hand-built test
+    # one behaves exactly as before; a franchise born in play gets its own via traits_for().
+    sequel_vigor: float = 1.0
+    curve_decay: float = 1.0
+    ideal_gap: float = 2.0
+    gap_tolerance: float = 1.0
+    fatigue_bite: float = 1.0
+    staying_power: float = 1.0
+    reboot_appeal: float = 1.0
+    spinoff_bar: float = 55.0
+
+    @property
+    def traits(self) -> FranchiseTraits:
+        return FranchiseTraits(
+            self.sequel_vigor, self.curve_decay, self.ideal_gap, self.gap_tolerance,
+            self.fatigue_bite, self.staying_power, self.reboot_appeal, self.spinoff_bar,
+        )
+
+
+def describe_personality(f: "FranchiseEntry") -> list[str]:
+    """Plain-words read of a franchise's traits for the player — the unremarkable middle of every
+    range says nothing, only what stands out. A trait the player can't see is just hidden balance."""
+    notes: list[str] = []
+    for value, low_cut, high_cut, low_text, high_text in (
+        (f.sequel_vigor, 0.90, 1.12, "modest pull at the box office", "strong pull at the box office"),
+        (f.curve_decay, 0.92, 1.12, "holds its glow across sequels", "glow fades fast after the early films"),
+        (f.ideal_gap, 1.8, 2.8, "can be turned out quickly", "wants long gaps between films"),
+        (f.fatigue_bite, 0.8, 1.2, "audiences forgive a rushed release", "audiences tire of a rushed release"),
+        (f.staying_power, 0.85, 1.15, "the studio forgets it quickly", "stays on the studio's mind for years"),
+        (f.reboot_appeal, 0.8, 1.3, "hard to bring back once retired", "easy to bring back once retired"),
+        (f.spinoff_bar, 49.0, 62.0, "its characters spin off easily", "its characters rarely spin off"),
+    ):
+        if value < low_cut:
+            notes.append(low_text)
+        elif value > high_cut:
+            notes.append(high_text)
+    return notes
+
+
+def _trait_fields(franchise_id: str) -> dict:
+    t = traits_for(franchise_id)
+    return dict(
+        sequel_vigor=t.sequel_vigor, curve_decay=t.curve_decay, ideal_gap=t.ideal_gap,
+        gap_tolerance=t.gap_tolerance, fatigue_bite=t.fatigue_bite, staying_power=t.staying_power,
+        reboot_appeal=t.reboot_appeal, spinoff_bar=t.spinoff_bar,
+    )
 
 
 def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng: random.Random) -> Role:
     """Called on a freshly-sampled Role before it's ever shown on the board: with some chance,
     turns it into either the next installment of an existing open franchise (same genre/studio,
     continuity intact) or the first installment of a brand-new one."""
+    # A franchise's pull on the studio fades as it sits idle (dormancy_fade) rather than dropping off
+    # a cliff, and how fast depends on the franchise itself (staying_power).
+    fades = {
+        f.franchise_id: dormancy_fade(current_year - f.last_installment_year, f.staying_power)
+        for f in franchises.values()
+    }
     eligible = [
         f for f in franchises.values()
-        if current_year - f.last_installment_year <= SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS
+        if fades[f.franchise_id] > 0.0
         and f.you_are_current_lead  # recast franchises keep going (advance_franchises_without_you
         # below), just never as a role offered back to the person who was replaced.
     ]
@@ -103,7 +197,7 @@ def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng:
     # nobody liked are no longer competing for the same flat chance, each stands on its own
     # reception. First one to clear its own bar wins the slot.
     for f in rng.sample(eligible, len(eligible)):
-        if rng.random() < sequel_probability(f.prior_audience_score, f.indispensability):
+        if rng.random() < sequel_probability(f.prior_audience_score, f.indispensability) * fades[f.franchise_id]:
             return replace(role, genre=f.genre, studio=f.studio_id, franchise_id=f.franchise_id,
                             installment_number=f.installments_starred + 1)
     if rng.random() < NEW_FRANCHISE_CHANCE:
@@ -112,17 +206,23 @@ def maybe_attach_franchise(role: Role, franchises: dict, current_year: int, rng:
     return role
 
 
-def franchise_audience_bonus(role: Role, franchises: dict, current_year: int) -> float:
+def franchise_audience_bonus(role: Role, franchises: dict, current_year: int, rng: random.Random | None = None) -> float:
     """§9.5's sequel-value curve — a real box-office bonus, applied straight onto AudienceScore,
     scaled by how well the last installment actually landed (not just "it's a sequel") — plus a
     spacing modifier (genre.franchise.spacing_modifier): a rushed sequel reads as oversaturated,
-    a well-spaced one benefits from real anticipation."""
+    a well-spaced one benefits from real anticipation. The franchise's own traits shape both, and
+    with an rng the film also gets its own wobble — call this ONCE per film and keep the number;
+    without an rng it returns the franchise's centre value (what a preview should show)."""
     if not role.franchise_id:
         return 0.0
     f = franchises.get(role.franchise_id)
     prior_audience = f.prior_audience_score if f else SEQUEL_BONUS_AUDIENCE_CENTRE
     years_since_last = current_year - f.last_installment_year if f else 999
-    return sequel_bonus(role.installment_number, prior_audience) + spacing_modifier(role.installment_number, years_since_last)
+    traits = f.traits if f else FranchiseTraits()
+    return (
+        sequel_bonus(role.installment_number, prior_audience, rng, traits)
+        + spacing_modifier(role.installment_number, years_since_last, rng, traits)
+    )
 
 
 def director_continuity_bonus(role: Role, franchises: dict, requested_director_npc_id: str | None) -> float:
@@ -137,6 +237,13 @@ def director_continuity_bonus(role: Role, franchises: dict, requested_director_n
     return 0.0
 
 
+# v34 — same recency-weighted shape simulation._director.DirectorState.trailing_roi/
+# trailing_overage already use: this installment's own real gross counts for 30% of the new
+# trailing_gross read, not a lifetime average that would keep pricing a franchise off its best-ever
+# year long after it's cooled off.
+FRANCHISE_TRAILING_GROSS_DECAY = 0.7
+
+
 def update_franchise_after_project(
     franchises: dict,
     role: Role,
@@ -145,11 +252,24 @@ def update_franchise_after_project(
     standing_model: StandingModel,
     current_year: int,
     requested_director_npc_id: str | None,
+    gross: float = 0.0,
 ) -> dict:
+    """gross: this installment's own real box-office gross (millions) — the actor-side caller
+    (simulation.full_career) has this on its own ProjectResult.gross; the director-side caller
+    (simulation.session._apply_resolved_directed_film) has it on its own resolved info["gross_
+    millions"]. Feeds trailing_gross (FranchiseEntry's own real earning-power read, priced by
+    franchise_buyout_cost below) — 0.0 (every pre-v34 call site) leaves a franchise's trailing_
+    gross at its own honest zero-track-record default rather than inventing a number."""
     if not role.franchise_id:
         return franchises
     prior = franchises.get(role.franchise_id) or FranchiseEntry(
         franchise_id=role.franchise_id, genre=role.genre, studio_id=role.studio,
+        # getattr, not role.self_financed: the actor-side Role never carries this field (an actor
+        # accepting a role never self-finances anything) — only simulation._director's own role_like
+        # stand-in does. A founding installment that was self-financed from day one never had a
+        # studio's money in it at all, so there's nothing to buy out later.
+        owned_by_studio=not getattr(role, "self_financed", False),
+        **_trait_fields(role.franchise_id),
     )
     new_character_id = character_identification(prior.character_id, spotlight, memorability=audience_score)
     new_installments = prior.installments_starred + 1
@@ -157,11 +277,13 @@ def update_franchise_after_project(
         new_character_id, new_installments, star_power(standing_model),
         DEFAULT_CAST_AVERAGE_STAR_POWER, DEFAULT_CONTRACTUAL_HOLD,
     )
+    new_trailing_gross = FRANCHISE_TRAILING_GROSS_DECAY * prior.trailing_gross + (1.0 - FRANCHISE_TRAILING_GROSS_DECAY) * gross
     updated = replace(
         prior, installments_starred=new_installments, character_id=new_character_id,
         indispensability=new_indispensability, prior_audience_score=audience_score,
         last_installment_year=current_year, last_director_npc_id=requested_director_npc_id,
         peak_indispensability=max(prior.peak_indispensability, new_indispensability),
+        trailing_gross=new_trailing_gross,
     )
     return {**franchises, role.franchise_id: updated}
 
@@ -197,13 +319,31 @@ REBOOT_PEAK_COEF = 0.0025
 REBOOT_CHANCE_CEILING = 0.20
 # A reboot doesn't hand back full peak value — a real, partial second life, the same "seeded off
 # the parent's own real number, not starting cold" logic create_spinoff_entry already uses.
-REBOOT_REVIVAL_INDISPENSABILITY_SHARE = 0.55
+REBOOT_REVIVAL_INDISPENSABILITY_SHARE = 0.55  # the centre of the range below (and what a
+# plain preview shows)
+REBOOT_REVIVAL_SHARE_RANGE = (0.35, 0.80)  # a revival can be a faint echo or nearly the old glow
 
 
-def reboot_probability(years_dormant: int, peak_indispensability: float) -> float:
+def revival_share(rng: random.Random) -> float:
+    return rng.uniform(*REBOOT_REVIVAL_SHARE_RANGE)
+
+
+REBOOT_RAMP_START_SHARE = 0.5  # share of the full chance on the first eligible year...
+REBOOT_RAMP_YEARS = 2.0  # ...climbing to the full chance over this many more years
+
+
+def reboot_probability(years_dormant: int, peak_indispensability: float, reboot_appeal: float = 1.0) -> float:
+    """Nobody reboots something that only just ended (REBOOT_MIN_DORMANT_YEARS), but the chance
+    eases in over the next couple of years instead of switching on at full strength, and each
+    property's own reboot_appeal (a nostalgic cult hit vs. a forgotten footnote) scales it."""
     if years_dormant < REBOOT_MIN_DORMANT_YEARS:
         return 0.0
-    return clamp(REBOOT_CHANCE_BASE + REBOOT_PEAK_COEF * peak_indispensability, 0.0, REBOOT_CHANCE_CEILING)
+    ramp = clamp(
+        REBOOT_RAMP_START_SHARE + (1.0 - REBOOT_RAMP_START_SHARE) * (years_dormant - REBOOT_MIN_DORMANT_YEARS) / REBOOT_RAMP_YEARS,
+        REBOOT_RAMP_START_SHARE, 1.0,
+    )
+    chance = (REBOOT_CHANCE_BASE + REBOOT_PEAK_COEF * peak_indispensability) * ramp * max(reboot_appeal, 0.0)
+    return clamp(chance, 0.0, REBOOT_CHANCE_CEILING)
 
 
 def resolve_reboots(retired: dict, current_year: int, rng: random.Random) -> tuple[dict, dict]:
@@ -223,10 +363,10 @@ def resolve_reboots(retired: dict, current_year: int, rng: random.Random) -> tup
     revived = {}
     for franchise_id, f in retired.items():
         years_dormant = current_year - (f.retired_year if f.retired_year is not None else current_year)
-        if rng.random() < reboot_probability(years_dormant, f.peak_indispensability):
+        if rng.random() < reboot_probability(years_dormant, f.peak_indispensability, f.reboot_appeal):
             revived[franchise_id] = replace(
                 f,
-                indispensability=f.peak_indispensability * REBOOT_REVIVAL_INDISPENSABILITY_SHARE,
+                indispensability=f.peak_indispensability * revival_share(rng),
                 last_installment_year=current_year,
                 retired_year=None,
                 you_are_current_lead=True,
@@ -280,6 +420,14 @@ RECAST_AUDIENCE_PENALTY_FLOOR = 1.0  # even the most brand-proof franchise feels
 RECAST_AUDIENCE_PENALTY_CEILING = 14.0
 RECAST_AUDIENCE_PENALTY_NOISE_SD = 2.5
 
+# v31 — audiences are famously more tolerant of a new voice than a new face: a recast animated
+# franchise draws real backlash nowhere near what a live-action recast does (a new Elsa's voice
+# barely registers next to a new James Bond's face). Same shape as ANIMATION_AGE_MISMATCH_MULT in
+# actor/offers.py — a flat multiplier on the finished number, not a second curve.
+ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT = 0.4
+ANIMATED_EXIT_NOTORIETY_DISCOUNT = 0.35  # same softening on "how big a public story is this" —
+# a new voice actor is a trivia footnote next to a new lead's face on every poster
+
 # Written out: no jarring replacement to react to, so the range sits near zero rather than being
 # pulled one direction by a shield term — some send-offs land as a bold, well-received swerve, most
 # land flat, a few land badly. Wider than the recast range, not narrower: there's no protectiveness-
@@ -288,27 +436,33 @@ WRITEOUT_AUDIENCE_DELTA_LOW = -4.0
 WRITEOUT_AUDIENCE_DELTA_HIGH = 3.0
 
 
-def recast_audience_penalty(protectiveness: float, rng: random.Random) -> float:
-    return clamp(
+def recast_audience_penalty(protectiveness: float, rng: random.Random, is_animation: bool = False) -> float:
+    penalty = clamp(
         RECAST_AUDIENCE_PENALTY_BASE + rng.gauss(0.0, RECAST_AUDIENCE_PENALTY_NOISE_SD)
         - RECAST_PROTECTIVENESS_SHIELD_COEF * protectiveness,
         RECAST_AUDIENCE_PENALTY_FLOOR, RECAST_AUDIENCE_PENALTY_CEILING,
     )
+    return penalty * ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT if is_animation else penalty
 
 
 def writeout_audience_delta(rng: random.Random) -> float:
     return rng.uniform(WRITEOUT_AUDIENCE_DELTA_LOW, WRITEOUT_AUDIENCE_DELTA_HIGH)
 
 
-def apply_exit(franchise: "FranchiseEntry", current_year: int, rng: random.Random) -> FranchiseEntry:
+def apply_exit(franchise: "FranchiseEntry", current_year: int, rng: random.Random, is_animation: bool = False) -> FranchiseEntry:
     """The single place a franchise actually loses its player-lead — called from both trigger
     points (a lost Indispensability holdout, and the studio proceeding on a declined sequel without
     you). Rolls which of the two real outcomes happens (resolve_exit_type) and snapshots the
     audience score at the moment of the split, so franchise_status() has a real before/after to
-    show either way."""
+    show either way.
+
+    is_animation: v31 — softens the recast penalty (ANIMATED_RECAST_AUDIENCE_PENALTY_DISCOUNT), not
+    the written-out delta — a written-out exit already has no protectiveness-style shield term to
+    soften (its own docstring: "no jarring replacement to react to"), so there's no backlash there
+    to discount in the first place."""
     exit_type = resolve_exit_type(franchise, rng)
     if exit_type == "recast":
-        delta = -recast_audience_penalty(studio_protectiveness(franchise), rng)
+        delta = -recast_audience_penalty(studio_protectiveness(franchise), rng, is_animation)
     else:
         delta = writeout_audience_delta(rng)
     return replace(
@@ -345,10 +499,11 @@ def advance_franchises_without_you(franchises: dict, current_year: int, rng: ran
     for franchise_id, f in franchises.items():
         if f.you_are_current_lead:
             continue
-        if current_year - f.last_installment_year > SEQUEL_ELIGIBLE_MAX_DORMANT_YEARS:
+        fade = dormancy_fade(current_year - f.last_installment_year, f.staying_power)
+        if fade <= 0.0:
             continue  # too stale for a quiet off-screen sequel — decay_dormant_franchises and a
             # real reboot roll are what bring a franchise back from here, not this function
-        if rng.random() >= sequel_probability(f.prior_audience_score, f.indispensability):
+        if rng.random() >= sequel_probability(f.prior_audience_score, f.indispensability) * fade:
             continue
         drift_sd = (
             WITHOUT_YOU_AUDIENCE_DRIFT_SD_WRITTEN_OUT if f.exit_type == "written_out"
@@ -390,9 +545,10 @@ def decline_continuation_probability(protectiveness: float) -> float:
     )
 
 
-def exit_notoriety_delta(exit_type: str, installments_starred: int, rng: random.Random) -> float:
+def exit_notoriety_delta(exit_type: str, installments_starred: int, rng: random.Random, is_animation: bool = False) -> float:
     lo, hi = EXIT_NOTORIETY_COEF_RANGE_RECAST if exit_type == "recast" else EXIT_NOTORIETY_COEF_RANGE_WRITTEN_OUT
-    return rng.uniform(lo, hi) * min(installments_starred, 8)
+    delta = rng.uniform(lo, hi) * min(installments_starred, 8)
+    return delta * ANIMATED_EXIT_NOTORIETY_DISCOUNT if is_animation else delta
 
 
 # The same written-out discount applied to a lost holdout's own notoriety hit (leverage.
@@ -425,10 +581,63 @@ def studio_protectiveness(franchise: "FranchiseEntry") -> float:
     return clamp(installment_term + audience_term, 0.0, 100.0)
 
 
+# v33 — "the studio protects the property" (studio_protectiveness's own docstring, above) can't
+# just mean a bigger price tag: money alone buying out ANY property, no matter how big a hit,
+# reads as the studio having no real attachment to it at all. A third real lever off the same
+# number, not a second formula: how willing they are to sell at any price. Capped well short of
+# 1.0, matching this design's own repeated shape for "hard, never impossible" (sequel_probability's
+# own SEQUEL_CHANCE_CEILING=0.75, limbo_probabilities' combined 0.9 cap) — even a beloved,
+# decade-long hit can eventually be pried loose, just not reliably and not on the first ask.
+BUYOUT_REFUSAL_COEF = 0.007
+BUYOUT_REFUSAL_CEILING = 0.70
+
+
+def franchise_buyout_refusal_probability(protectiveness: float) -> float:
+    """simulation.session.Session.start_directing_project's own self-financed buyout gate rolls
+    this once per attempt, AFTER confirming the asking director can actually afford franchise_
+    buyout_cost (below) — being turned down costs nothing but the attempt itself (no deduction, no
+    ownership change), so a determined-enough director can keep coming back; nothing here tracks a
+    repeat-ask penalty the way leverage.indispensability.resolve_holdout's own HOLDOUT_REPEAT_
+    PENALTY does for a holdout, since protectiveness itself already falls if the franchise goes
+    quiet in the meantime."""
+    return clamp(BUYOUT_REFUSAL_COEF * clamp(protectiveness, 0.0, 100.0), 0.0, BUYOUT_REFUSAL_CEILING)
+
+
+# v34 — a real playtesting finding on top of v33's own gate: pricing the buyout off leverage.
+# indispensability.recast_cost (0.55 × Indispensability, capped at 100 → a hard $55M ceiling no
+# matter what) priced an 18-installment real box-office hit the same as a brand-new franchise with
+# an equally beloved lead — that formula answers "how hard is this ACTOR to replace" (a personnel
+# cost), not "what is this PROPERTY worth" (a real valuation), and has no way to see the franchise's
+# own actual earnings at all. FRANCHISE_VALUE_GROSS_MULTIPLE prices it the way entertainment M&A
+# actually reasons about a franchise: a real multiple of its own recent per-installment earning
+# power (FranchiseEntry.trailing_gross — "you're buying roughly N more films' worth of what this
+# property is worth right now"), not a flat, capped personnel number. A separate protectiveness
+# premium (studio_protectiveness — the SAME number the refusal roll above already reads, an
+# independent "how attached are they" signal, not a second read of trailing_gross) prices in that a
+# beloved, decade-long hit costs more to pry loose than raw box-office math alone would say — real
+# leverage, on top of real earnings, answering two genuinely different questions the way this design
+# repeatedly keeps its two-factor formulas honest (e.g. delta_prestige's own film_critic_score vs.
+# your_spotlight split).
+FRANCHISE_VALUE_GROSS_MULTIPLE = 2.5
+FRANCHISE_VALUE_PROTECTIVENESS_COEF = 0.5  # up to +50% on top of the raw multiple at full (100) protectiveness
+
+
+def franchise_buyout_cost(trailing_gross: float, protectiveness: float) -> float:
+    """The real buyout price simulation.session.Session.start_directing_project's own self-
+    financed gate charges — see the module-level v34 note just above for why this replaced
+    leverage.indispensability.recast_cost (still used, unchanged, for its own original job: the
+    cost of recasting one actor off a franchise — franchise_status() surfaces both numbers,
+    answering two different questions). trailing_gross=0.0 (no resolved installment yet) prices at
+    0.0 — nothing to buy from a franchise with no real track record."""
+    base = FRANCHISE_VALUE_GROSS_MULTIPLE * max(0.0, trailing_gross)
+    protectiveness_premium = 1.0 + FRANCHISE_VALUE_PROTECTIVENESS_COEF * (clamp(protectiveness, 0.0, 100.0) / 100.0)
+    return base * protectiveness_premium
+
+
 def spinoff_available(franchise: "FranchiseEntry") -> bool:
     # A character you've been recast out of isn't yours to pitch a new property off of anymore —
     # that standing belongs to whoever's playing the part now (nobody, mechanically), not you.
-    return franchise.you_are_current_lead and franchise.indispensability >= SPINOFF_INDISPENSABILITY_THRESHOLD
+    return franchise.you_are_current_lead and franchise.indispensability >= franchise.spinoff_bar
 
 
 def create_spinoff_entry(parent: "FranchiseEntry", new_franchise_id: str, current_year: int) -> FranchiseEntry:
@@ -443,4 +652,5 @@ def create_spinoff_entry(parent: "FranchiseEntry", new_franchise_id: str, curren
     return FranchiseEntry(
         franchise_id=new_franchise_id, genre=parent.genre, studio_id=parent.studio_id,
         prior_audience_score=seeded_audience, last_installment_year=current_year,
+        **_trait_fields(new_franchise_id),
     )

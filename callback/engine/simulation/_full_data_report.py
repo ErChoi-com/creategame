@@ -3,7 +3,9 @@ dumps every field available on each film's result — including the obscure ones
 weekly gross curve, box office bonus, rating stance/forced cut, streaming buyer, marketing push
 honored, requested-vs-actual release, franchise installment) — to a JSON file for full-detail
 inspection. Four tendencies: "gambler" (big swings — high budget, bankable attachments,
-self-finance, wide releases, momentum over quality), "prestige" (buzz-driven picks, rewrite-heavy
+self-finance, wide releases, momentum over quality — and, per design/part-07 §7.11, always casts
+themselves as the lead of their own directed projects: a real star-vehicle policy, not just a
+budget-chasing one), "prestige" (buzz-driven picks, rewrite-heavy
 directing, limited/festival releases — the policy already built in _quality_report.py, reused
 here), and "workhorse" (neither — takes whatever reasonably fits rather than chasing buzz or
 budget, never passes on the whole board the way prestige's own buzz threshold can, table-work
@@ -38,20 +40,26 @@ GENRES = ["drama", "thriller", "horror", "comedy", "scifi", "action", "period", 
 OPPORTUNIST_SCAN_BATCHES = 25
 
 
-def run(seed: int, tendency: str, years: int = 60, max_stats: bool = False) -> dict:
+def run(seed: int, tendency: str, years: int = 60, max_stats: bool = False, stat_level: float | None = None) -> dict:
+    """stat_level: playtesting/balance-tooling hook (same shape as become_director()'s own
+    director_attrs override) — sets every real power stat on both tracks to a single flat value
+    instead of the background-driven default, without maxing them out the way max_stats does. None
+    (the default) leaves stats exactly as the background table + max_stats already decide;
+    max_stats=True is unchanged sugar for stat_level=100."""
     session = Session(seed=seed)
     session.start("conservatory", "work")
     session.become_director()
-    if max_stats:
-        # Every real power stat maxed on both tracks — Attributes (craft/instinct/presence/voice/
-        # physicality/look/resilience) and DirectorAttributes (vision/command/craft/taste/
-        # efficiency). Nothing about the policy itself changes — same scene-position logic, same
-        # offer/dev-action choices — only the character's own ceiling moves.
+    level = 100.0 if max_stats else stat_level
+    if level is not None:
+        # Every real power stat on both tracks set to one flat value — Attributes (craft/instinct/
+        # presence/physicality/look/resilience) and DirectorAttributes (vision/command/craft/
+        # taste/efficiency). Nothing about the policy itself changes — same scene-position logic,
+        # same offer/dev-action choices — only the character's own ceiling moves.
         session.state = dc_replace(session.state, actor=dc_replace(session.state.actor, attrs=Attributes(
-            craft=100.0, instinct=100.0, presence=100.0, voice=100.0, physicality=100.0, look=100.0, resilience=100.0,
+            craft=level, instinct=level, presence=level, physicality=level, look=level, resilience=level,
         )))
         session.state = dc_replace(session.state, director=dc_replace(session.state.director, attrs=DirectorAttributes(
-            vision=100.0, command=100.0, craft=100.0, taste=100.0, efficiency=100.0,
+            vision=level, command=level, craft=level, taste=level, efficiency=level,
         )))
 
     films_acted = []
@@ -70,6 +78,7 @@ def run(seed: int, tendency: str, years: int = 60, max_stats: bool = False) -> d
             # to settle for the first handful of listings the way every other tendency does.
             for _ in range(OPPORTUNIST_SCAN_BATCHES):
                 board = board + session.generate_more_listings()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         best = None
         if available:
@@ -202,7 +211,12 @@ def run(seed: int, tendency: str, years: int = 60, max_stats: bool = False) -> d
                 if session.start_directing_project(genre, tier):
                     new = session.director_status()["projects"][-1]
                     if tendency == "gambler":
-                        session.choose_director_casting_action(new["index"], casting.BANKABLE_WRONG_FIT)
+                        # §7.11 — "playing both": the gambler always takes the chance to make their
+                        # own star vehicle rather than casting an NPC lead. Deliberately dangerous
+                        # by design (real Condition cost, a second compounding variance source, a
+                        # real vanity penalty on a Prestige flop) — the same "go big" temperament
+                        # that already chases the highest budget tier and self-finances.
+                        session.choose_director_casting_action(new["index"], casting.SELF_CAST_LEAD)
                         session.choose_director_shoot_style_action(new["index"], shoot_style.LONG_TAKES)
                     elif tendency == "prestige":
                         session.choose_director_casting_action(new["index"], casting.YOUR_ROSTER)
@@ -272,6 +286,8 @@ if __name__ == "__main__":
     import sys
     seed = int(sys.argv[1]) if len(sys.argv) > 1 else 77
     tendency = sys.argv[2] if len(sys.argv) > 2 else "gambler"
-    max_stats = (sys.argv[3] == "max") if len(sys.argv) > 3 else False
-    data = run(seed, tendency, max_stats=max_stats)
+    stat_arg = sys.argv[3] if len(sys.argv) > 3 else None
+    max_stats = stat_arg == "max"
+    stat_level = float(stat_arg) if stat_arg not in (None, "max") else None
+    data = run(seed, tendency, max_stats=max_stats, stat_level=stat_level)
     print(json.dumps(data, indent=2, default=str))

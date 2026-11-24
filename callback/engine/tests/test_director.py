@@ -297,5 +297,27 @@ class TestQuartersVisionCoupling(unittest.TestCase):
         self.assertLessEqual(worst, DIRECTOR_QUARTERS_ABSOLUTE_CEILING)
 
 
+class TestQuartersAnimationCoupling(unittest.TestCase):
+    """v32 — deliberately the OPPOSITE direction from actor.offers.ROLE_QUARTERS_ANIMATION: this
+    is a real production-schedule read (the director IS the production), not the director's own
+    personal calendar slice, so an animated film should take genuinely LONGER than an equivalent
+    live-action one at the same budget/efficiency, not shorter."""
+
+    def test_animated_takes_longer_than_live_action_at_the_same_budget(self):
+        live_action = quarters_for_directed_film(80.0, 70.0, vision=50.0, is_animation=False)
+        animated = quarters_for_directed_film(80.0, 70.0, vision=50.0, is_animation=True)
+        self.assertGreaterEqual(animated, live_action)
+
+    def test_default_is_live_action_unchanged(self):
+        default = quarters_for_directed_film(80.0, 70.0)
+        explicit_live_action = quarters_for_directed_film(80.0, 70.0, is_animation=False)
+        self.assertEqual(default, explicit_live_action)
+
+    def test_animation_still_respects_the_absolute_ceiling(self):
+        from callback.engine.director.development import DIRECTOR_QUARTERS_ABSOLUTE_CEILING
+        worst = quarters_for_directed_film(1_000_000.0, 0.0, vision=100.0, is_animation=True)
+        self.assertLessEqual(worst, DIRECTOR_QUARTERS_ABSOLUTE_CEILING)
+
+
 if __name__ == "__main__":
     unittest.main()

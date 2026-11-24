@@ -51,6 +51,8 @@ class Composer:
     scene: str  # one of COMPOSER_SCENES — informational next to Fit; drives salary only
     style: str  # one of SCORE_GENRES — the only input to Fit
     skill: float  # 0-100, same shape as DirectorAttributes.craft
+    name: str = ""  # who they are. Purely presentational — no formula reads it. Defaulted so
+    # every construction predating the score's wiring (web-design/B §B.1) is unchanged.
 
 
 def style_fit(composer_style: str, score_genre: str) -> bool:

@@ -120,6 +120,14 @@ base = { 1st sequel: +32,  2nd: +30,  3rd: +20,
 
 So the first sequel is usually the most profitable film in a franchise, the well runs dry around six, and quality-of-the-last-one gates everything.
 
+*(v41 — the table above is the **centre line** for a typical franchise, not a lookup. No two properties follow it exactly.)*
+
+**Each franchise has a personality**, drawn once when it is born and fixed for life: how strong its sequel pull is, how fast its glow fades across installments, what gap between films suits it, how hard audiences punish a rushed release, how long it stays on the studio's mind while idle, how readily it comes back from retirement, and how easily its characters spin off. These are ranges, so one franchise is a fast-fading hit that reboots easily and another a slow burn nobody remembers. The player sees what stands out in plain words (`franchise_status()["personality"]`).
+
+**Each film then wobbles around its own franchise's line.** The wobble is drawn once, when the installment is locked in, and never re-rolled.
+
+**The edges are fades, not walls.** A rushed sequel is punished more the more it is rushed, and a long gap earns anticipation gradually (the spacing curve is smooth around the franchise's own ideal gap). A franchise idle for years loses the studio's interest gradually instead of at a fixed year. A reboot's chance eases in over the years after the minimum wait, and a revival returns a varying share of the old glow. A character's spin-off bar differs per franchise.
+
 | Type | How it works |
 |---|---|
 | **Straight sequel** | The curve above |
@@ -142,6 +150,10 @@ P(spin-off) = sigmoid(0.09·(YourNotices − 70) + 0.06·(AudienceScore − 60)
 ```
 
 It also traps you. The character becomes most of your Persona, and Legibility spikes.
+
+*(v33 — a director-side gap found in playtesting, not an original v1 mechanic: a franchise a studio actually financed stays theirs, the same "protects the property, not the individual" principle §10.0's `studio_protectiveness` already names for who gets recast. A director who's crossed into directing their own installments (§7.11) can't simply switch to self-financing the next one for free — that's the studio's franchise, not a blank slate. Buying it outright is a one-way trade, the same shape a mid-development self-finance buyout (§7.4) already uses: pay once, own it going forward. A franchise that was privately self-financed from its very first installment was never a studio's to begin with, so nothing is owed. Meeting the price isn't automatically a yes, either: the studio's own `studio_protectiveness` scales a real, capped chance they simply refuse the sale regardless — a beloved, decade-long hit is genuinely harder to pry loose than a franchise nobody much noticed, but never impossible, matching this design's own repeated shape for "hard, never certain" (§9.5's own `SequelChance` ceiling, §7.4's limbo odds). A refusal costs the asking director nothing but the attempt — they can simply try again later. This has no bearing on the ordinary CastingResolution recast flow above — that's still about who plays the part, not who's paying for the picture.)*
+
+*(v34 — a second playtesting finding, on the price itself: the v33 draft above priced this buyout with `RecastCost(Indispensability)`, §6.4's own actor-recast formula. Reused for speed, it turned out to be the wrong number — `RecastCost` answers "what does it cost to replace THIS ACTOR," a personnel expense capped at a flat ~$55M no matter what (Indispensability itself never exceeds 100), completely blind to whether the property behind them is a two-picture footnote or an eighteen-installment billion-dollar machine. The real price now tracks the franchise's own recent earning power directly: a fresh `FranchiseEntry.trailing_gross` — the same recency-weighted read §7.4's own `trailing_roi`/`trailing_overage` already use for a director's track record, so a franchise that's cooled off isn't still priced at its best-ever year — multiplied by a real acquisition premium (`FRANCHISE_VALUE_GROSS_MULTIPLE`, roughly "a few more installments' worth of what it's making right now," the way entertainment M&A actually reasons about a property) and then marked up further by `studio_protectiveness` — the SAME number the refusal roll above reads, a second, independent use of one real signal rather than a second formula. Indispensability keeps its own, narrower job: §6.4's original recast economics, still shown alongside the new buyout price in `franchise_status()` as two different numbers answering two different questions.)*
 
 ## 9.6 Shared universes
 

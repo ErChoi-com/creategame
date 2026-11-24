@@ -23,6 +23,7 @@ from callback.engine.actor.offers import (
     quarters_for_role,
     resolve_casting_path,
     role_difficulty,
+    ROLE_QUARTERS_ANIMATED_SERIES_MAX,
     ROLE_QUARTERS_ANIMATION,
     ROLE_QUARTERS_MAX,
     type_break_difficulty_tax,
@@ -82,8 +83,8 @@ class TestFitScore(unittest.TestCase):
         self.assertGreater(younger, older)
 
     def test_fit_score_never_negative(self):
-        attrs = Attributes(voice=0, physicality=0, look=0)
-        role = self._role(char_age=90, requirements={"voice": 80, "physicality": 80})
+        attrs = Attributes(physicality=0, look=0)
+        role = self._role(char_age=90, requirements={"physicality": 80, "look": 80})
         self.assertGreaterEqual(fit_score(attrs, Persona(), role, your_age=20), 0.0)
 
     def test_animation_heavily_reduces_age_mismatch_penalty(self):
@@ -209,8 +210,26 @@ class TestQuartersForRole(unittest.TestCase):
         self.assertEqual(quarters_for_role(short_season), 1)
         self.assertEqual(quarters_for_role(long_season), ROLE_QUARTERS_MAX)
 
-    def test_animation_overrides_series_episode_scaling_too(self):
-        role = self._role(project_type="series", n_episodes=13, is_animation=True)
+    def test_an_animated_series_still_scales_with_episode_count_unlike_a_plain_animated_film(self):
+        """v31 — this used to assert the opposite (is_animation flattened an animated series to
+        the same single ROLE_QUARTERS_ANIMATION a one-off voice gig costs, silently pricing a
+        13-episode season the same as one recording session). Role.is_animation is documented as
+        orthogonal to project_type for exactly this reason: an animated series is still a series,
+        just a genuinely faster one to produce than its live-action equivalent — a real, lower
+        ceiling (ROLE_QUARTERS_ANIMATED_SERIES_MAX), not the live-action series' own full-year one."""
+        short_season = self._role(project_type="series", n_episodes=4, is_animation=True)
+        long_season = self._role(project_type="series", n_episodes=13, is_animation=True)
+        self.assertLess(quarters_for_role(short_season), quarters_for_role(long_season))
+        self.assertEqual(quarters_for_role(long_season), ROLE_QUARTERS_ANIMATED_SERIES_MAX)
+
+    def test_an_animated_series_costs_less_than_the_live_action_equivalent(self):
+        animated = self._role(project_type="series", n_episodes=13, is_animation=True)
+        live_action = self._role(project_type="series", n_episodes=13, is_animation=False)
+        self.assertLess(quarters_for_role(animated), quarters_for_role(live_action))
+        self.assertEqual(quarters_for_role(live_action), ROLE_QUARTERS_MAX)
+
+    def test_a_plain_animated_film_not_a_series_still_costs_the_flat_animation_rate(self):
+        role = self._role(is_animation=True, film_budget_millions=250.0)
         self.assertEqual(quarters_for_role(role), ROLE_QUARTERS_ANIMATION)
 
 

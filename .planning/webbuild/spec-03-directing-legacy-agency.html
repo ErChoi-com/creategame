@@ -1,0 +1,949 @@
+<h1>IMPLEMENTATION SPEC — Callback Web Rebuild</h1>
+<h2>TypeScript/Preact Build Contract</h2>
+<p>This is the master build spec for directing screens, session methods, pitch flow, slate triage, dev actions, legacy, and agency requirements.</p>
+<h3>KEY DELIVERABLES</h3>
+<ol>
+<li><p><strong>24 Directing Screens</strong> (from 17-screens-and-state.md slice 6)</p>
+<ul>
+<li>directing/become, slate, pitch-what, pitch-kind, pitch-budget, pitch-financing, pitch-cast, pitch-blocked</li>
+<li>directing/project, action, action-modifier, action-result, greenlight, signature, deal, casting, shoot-style</li>
+<li>directing/final-cut†, score†, needle-drops†, edit†, wrap, hire-offer, expansion, awards</li>
+</ul>
+</li>
+<li><p><strong>7 NEW Session Methods (†)</strong></p>
+<ul>
+<li>final_cut_status(i) → three routes (prestige/streak/fee_cut), progress bars</li>
+<li>take_fee_cut_for_final_cut(i) → wire request_final_cut_fee_cut()</li>
+<li>score_genre_options() → six genres (orchestral, pop, electronic, country, rock, hip_hop)</li>
+<li>composer_options(i) → candidates with tier, salary, style, fit</li>
+<li>hire_composer(i, composer_id, genre) → resolve_score_effect()</li>
+<li>needle_drop_status(i) → available slots (0-2), gated on genre and marketing</li>
+<li>edit_outcome_detail() → three outcomes (had it / contested / lost it) with attribution</li>
+</ul>
+</li>
+<li><p><strong>The 5-Step Pitch Flow</strong></p>
+<ul>
+<li>What (original/new/sequel) → Kind (genre, hybrid, animation) → Budget (show range) → Who Pays (THE CLIFF: entire budget leaves now, next action resolves film)</li>
+<li>Returning cast (sequels only)</li>
+<li>Gates: Slate full, franchise in flight (show as locks pre-pitch)</li>
+</ul>
+</li>
+<li><p><strong>The Slate = Triage Game</strong></p>
+<ul>
+<li>Momentum band (dead/fading/building/real heat/can&#39;t-miss) as Read-grade signal</li>
+<li>Script quality as Read-grade (&quot;you think&quot;)</li>
+<li>Bankability (ROI) or &quot;not applicable&quot; for self-financed</li>
+<li>Attachments with age—talent walks if waiting too long</li>
+<li>Quarters in dev, quarters remaining in shoot (separate calendar)</li>
+<li>Group by state (Dev/Shooting/Resolved); sort by momentum</li>
+<li>Emphasize fading + aged attachments visually</li>
+</ul>
+</li>
+<li><p><strong>10 Dev Actions + 6 Modifier Sets</strong></p>
+<ul>
+<li><ol>
+<li>Rewrite (polish/overhaul) 2. Attach (who × type) 3. Adaptation (source × %) 4. Self-finance (how)</li>
+</ol>
+</li>
+<li><ol start="5">
+<li>Favour (small/real/all) 6. Reassure (no modifier, no gain) 7. Cut budget 8. New financier</li>
+</ol>
+</li>
+<li><ol start="9">
+<li>Market (greenlight roll, 5-factor attribution) 10. Drawer (freeze)</li>
+</ol>
+</li>
+<li>Screen flow: action → modifier (if any) → result with attribution</li>
+</ul>
+</li>
+<li><p><strong>Agency Checklist (01, all 12 rules)</strong></p>
+<ol>
+<li>One responsibility (one sentence goal)</li>
+<li>Agency four (Foreseeability/Ability/Desirability/Connection)</li>
+<li>Read present (basis for decision on screen)</li>
+<li>Grades marked (Known/Read/Unknown distinct)</li>
+<li>Attribution (outcomes name causes)</li>
+<li>Locked ≠ hidden (gates shown with conditions)</li>
+<li>Failure carries something (failure state has value)</li>
+<li>Seven words (labels state trade quickly)</li>
+<li>No coinflip (every roll reads 3+ real factors)</li>
+<li>Authority (asks are phrased as asks, outcome reported separate)</li>
+<li>Pure (view model in, DOM out; no fetching)</li>
+<li>Deletable (one feature folder home)</li>
+</ol>
+</li>
+<li><p><strong>Coverage Guarantees (12)</strong></p>
+<ul>
+<li>Every mechanic classified by reach (A/Always, B/Choice, C/Threshold, D/Offered, E/Compound)</li>
+<li>Class C gates shown locked with bar named (old failure: invisible walls)</li>
+<li>Direct composition module audit: director/composer.py and director/edit.py now wired</li>
+</ul>
+</li>
+<li><p><strong>Legacy Screens</strong></p>
+<ul>
+<li>filmography (at any point, not just end)</li>
+<li>obituary (prose, not stat dump; doesn&#39;t editorialize)</li>
+</ul>
+</li>
+<li><p><strong>Exact Copy</strong></p>
+<ul>
+<li>Pitch cliff: &quot;The studio, or you — the entire budget leaves your net worth the moment the film is made, affordable or not, and the very next action resolves the film outright. No runway to attach anyone or rewrite.&quot;</li>
+<li>Franchise buyout: &quot;A refusal costs nothing — it&#39;s a repeatable long shot.&quot;</li>
+<li>Pitch blocks: &quot;You have four projects in development. Finish or scrap one before pitching.&quot; / &quot;[Franchise] is already in development. Let it resolve before pitching again.&quot;</li>
+<li>Final cut: &quot;Final cut. Your Prestige doesn&#39;t carry it. Two more profitable films might. · Take a fee cut for it — you give up real money; the film is yours. · Shoot without it — keep the fee; the studio holds the scissors. Either way, running long takes it back.&quot;</li>
+<li>Needle drops: &quot;Orchestral scores don&#39;t use licensed music.&quot; / &quot;Marketing budget too low for a second slot.&quot;</li>
+</ul>
+</li>
+<li><p><strong>State &amp; Build Constraints (17)</strong></p>
+<ul>
+<li>View model: pure function from Session data, Zod at boundary</li>
+<li>Three state kinds: engine (never cached), cached reads (till mutation), flow (till flow ends)</li>
+<li>Film ≠ series (separate schemas, never optional fields)</li>
+<li>No URLs, no deep-linking</li>
+<li>Boot: /api/state → Origin or Hub</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2>SECTION 1: DIRECTING SCREEN INVENTORY (24 screens)</h2>
+<p>From 17-screens-and-state.md §2, slice 6.</p>
+<table>
+<thead>
+<tr>
+<th>Screen ID</th>
+<th>Reads</th>
+<th>Actions</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>directing/become</code></td>
+<td>—</td>
+<td><code>become_director()</code></td>
+<td>One-time entry; always available</td>
+</tr>
+<tr>
+<td><code>directing/slate</code></td>
+<td><code>director_status</code></td>
+<td>Open project · pitch · check hire offer</td>
+<td><strong>Triage screen — see §3</strong></td>
+</tr>
+<tr>
+<td><code>directing/pitch-what</code></td>
+<td><code>directing_franchise_options</code></td>
+<td>Original / new property / sequel</td>
+<td>Step 1 of 5</td>
+</tr>
+<tr>
+<td><code>directing/pitch-kind</code></td>
+<td><code>director_genre_options</code></td>
+<td>Genre + hybrid + animation toggle</td>
+<td>Step 2 of 5</td>
+</tr>
+<tr>
+<td><code>directing/pitch-budget</code></td>
+<td><code>director_budget_tier_options</code></td>
+<td>Pick tier; <strong>show range</strong></td>
+<td>Step 3 of 5</td>
+</tr>
+<tr>
+<td><code>directing/pitch-financing</code></td>
+<td>—</td>
+<td>Studio or self-finance</td>
+<td>Step 4 of 5; <strong>THE CLIFF</strong></td>
+</tr>
+<tr>
+<td><code>directing/pitch-cast</code></td>
+<td>—</td>
+<td>Keep / recast / write out</td>
+<td>Step 5 (sequels only)</td>
+</tr>
+<tr>
+<td><code>directing/pitch-blocked</code></td>
+<td>—</td>
+<td>Show gate reason</td>
+<td>Slate full OR franchise in flight</td>
+</tr>
+<tr>
+<td><code>directing/project</code></td>
+<td><code>director_status.projects[i]</code></td>
+<td>Take action · scrap · signature · deal</td>
+<td>Open project from slate</td>
+</tr>
+<tr>
+<td><code>directing/action</code></td>
+<td><code>director_dev_action_options</code></td>
+<td>Pick one of 10 actions</td>
+<td>Pre-modifier choice</td>
+</tr>
+<tr>
+<td><code>directing/action-modifier</code></td>
+<td>6 modifier sets</td>
+<td>Set modifiers for actions 1–5</td>
+<td>Merged with action choice</td>
+</tr>
+<tr>
+<td><code>directing/action-result</code></td>
+<td><code>advance_directing</code> result</td>
+<td>Continue</td>
+<td>Outcome with attribution</td>
+</tr>
+<tr>
+<td><code>directing/greenlight</code></td>
+<td>roll outcome</td>
+<td>Accept or continue</td>
+<td>Can be conditional</td>
+</tr>
+<tr>
+<td><code>directing/signature</code></td>
+<td><code>is_register_break</code> live</td>
+<td>Set visual · tonal · thematic</td>
+<td>Legibility band shown</td>
+</tr>
+<tr>
+<td><code>directing/deal</code></td>
+<td><code>director_deal_available</code></td>
+<td>Negotiate fee · backend push</td>
+<td>Unified with actor (05)</td>
+</tr>
+<tr>
+<td><code>directing/casting</code></td>
+<td><code>director_casting_options</code></td>
+<td>Choose incl. 4 self-cast tiers</td>
+<td>Live reads</td>
+</tr>
+<tr>
+<td><code>directing/shoot-style</code></td>
+<td><code>director_shoot_style_options</code></td>
+<td>Choose (5 styles, Craft-gated)</td>
+<td>From actor side</td>
+</tr>
+<tr>
+<td><code>directing/final-cut</code> <strong>†</strong></td>
+<td><code>final_cut_status(i)</code></td>
+<td>Take fee cut or shoot without</td>
+<td><strong>NEW method</strong></td>
+</tr>
+<tr>
+<td><code>directing/score</code> <strong>†</strong></td>
+<td><code>score_genre_options</code>, <code>composer_options(i)</code></td>
+<td>Pick genre and composer</td>
+<td><strong>NEW methods</strong></td>
+</tr>
+<tr>
+<td><code>directing/needle-drops</code> <strong>†</strong></td>
+<td><code>needle_drop_status(i)</code></td>
+<td>Spend licensed-music slot</td>
+<td><strong>NEW method</strong></td>
+</tr>
+<tr>
+<td><code>directing/edit</code> <strong>†</strong></td>
+<td><code>edit_outcome_detail()</code></td>
+<td>had it / contested / lost it</td>
+<td><strong>NEW method</strong></td>
+</tr>
+<tr>
+<td><code>directing/wrap</code></td>
+<td><code>end_year()</code> item</td>
+<td>Continue</td>
+<td>Annual wrap</td>
+</tr>
+<tr>
+<td><code>directing/hire-offer</code></td>
+<td><code>check_for_hire_offer</code></td>
+<td>Accept or decline</td>
+<td>Rare pushed event</td>
+</tr>
+<tr>
+<td><code>directing/expansion</code></td>
+<td><code>platform_expansion_available</code></td>
+<td>Request platform expansion</td>
+<td>Limited/Festival → wider</td>
+</tr>
+<tr>
+<td><code>directing/awards</code></td>
+<td><code>director_awards_campaign_available</code></td>
+<td>Run awards campaign</td>
+<td>Six categories</td>
+</tr>
+</tbody></table>
+<hr>
+<h2>SECTION 2: THE PITCH FLOW (5 Steps)</h2>
+<p><code>start_directing_project()</code> takes 8 parameters across 5 UI steps.</p>
+<h3>Step 1: What is it? → <code>franchise_id</code>, <code>new_franchise</code></h3>
+<ul>
+<li><strong>Options:</strong><ul>
+<li><strong>Original</strong> (standalone, no franchise)</li>
+<li><strong>New property</strong> (build toward franchise; not a franchise until installment 2)</li>
+<li><strong>Existing franchise</strong> (next installment; dropdown from <code>directing_franchise_options()</code>)</li>
+</ul>
+</li>
+<li><strong>Gates:</strong> None</li>
+<li><strong>Reads:</strong> <code>directing_franchise_options()</code></li>
+</ul>
+<h3>Step 2: What kind? → <code>genre</code>, <code>secondary_genre</code>, <code>is_animation</code></h3>
+<ul>
+<li><strong>Genre</strong> (required): from <code>director_genre_options()</code> (six genres matching acting side)</li>
+<li><strong>Secondary genre</strong> (optional): same list; client validates no duplicates</li>
+<li><strong>Animation toggle</strong> (binary): live-action or animated</li>
+<li><strong>Gates:</strong> None</li>
+</ul>
+<h3>Step 3: How big? → <code>budget_tier</code></h3>
+<ul>
+<li><strong>Choice:</strong> Pick from <code>director_budget_tier_options()</code></li>
+<li><strong>Critical:</strong> <strong>Show the range</strong>, not a fixed value<ul>
+<li>E.g., &quot;Tier C: $15M–$25M&quot;</li>
+<li>Each tier has a sampled range; display both bounds</li>
+</ul>
+</li>
+<li><strong>Gates:</strong> None</li>
+</ul>
+<h3>Step 4: Who pays? → <code>self_financed</code></h3>
+<ul>
+<li><p><strong>THE CLIFF.</strong> Two consequences if True:</p>
+<ol>
+<li><strong>Entire budget deducted from net worth immediately</strong> when film is made, regardless of affordability</li>
+<li><strong>Next action resolves film outright</strong> — no runway to attach talent or rewrite</li>
+</ol>
+</li>
+<li><p><strong>Quote verbatim before choice:</strong></p>
+<blockquote>
+<p>&quot;The studio, or you — the entire budget leaves your net worth the moment the film is made, affordable or not, and the very next action resolves the film outright. No runway to attach anyone or rewrite.&quot;</p>
+</blockquote>
+</li>
+<li><p><strong>Franchise buyout</strong> (if self-financing a studio-owned franchise):</p>
+<ul>
+<li>Real cost: priced off trailing earnings</li>
+<li>Protectiveness-scaled refusal chance</li>
+<li>Quote: &quot;A refusal costs nothing — it&#39;s a repeatable long shot.&quot;</li>
+</ul>
+</li>
+<li><p><strong>Hidden gates (pre-empt with visible locks):</strong></p>
+<ul>
+<li>Slate full (<code>MAX_PROJECTS = 4</code>)</li>
+<li>Franchise already in flight (no parallel pitches per franchise)</li>
+</ul>
+</li>
+</ul>
+<h3>Step 5: Returning cast? → <code>cast_decision</code></h3>
+<ul>
+<li><strong>Shows only if:</strong> Existing franchise type chosen in Step 1</li>
+<li><strong>Options:</strong> Keep them · recast · write them out</li>
+<li><strong>Gates:</strong> None (derived choice)</li>
+</ul>
+<h3>The Blocking Screen: <code>directing/pitch-blocked</code></h3>
+<p>Shows when Step 1 would fail due to gates.</p>
+<ul>
+<li><strong>Slate full (quote):</strong> &quot;You have four projects in development. Finish or scrap one before pitching.&quot;</li>
+<li><strong>Franchise in flight (quote):</strong> &quot;[Franchise name] is already in development. Let it resolve before pitching again.&quot;</li>
+</ul>
+<hr>
+<h2>SECTION 3: THE SLATE — TRIAGE LEGIBILITY</h2>
+<p>From 09 §4: <strong>&quot;This is the directing game.&quot;</strong> Momentum decays on everything you don&#39;t touch.</p>
+<h3>What Every Project Card Must Show</h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Renders As</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>momentum_band</code></td>
+<td><strong>Read-grade signal</strong>: dead · fading · building · real heat · can&#39;t-miss</td>
+<td>Makes the invisible clock felt</td>
+</tr>
+<tr>
+<td><code>script_quality_read</code></td>
+<td><strong>Read-grade</strong>: &quot;you think it&#39;s good&quot;</td>
+<td>Perception, not a number; honestly fallible</td>
+</tr>
+<tr>
+<td><code>bankability</code></td>
+<td>Your recent ROI against this ask; <strong>show &quot;not applicable&quot; for self-financed/hire</strong></td>
+<td>Can you afford yes?</td>
+</tr>
+<tr>
+<td><code>attachments</code></td>
+<td>Who&#39;s on, <strong>and how long they&#39;ve been waiting</strong></td>
+<td>Talent walks; is someone aging off?</td>
+</tr>
+<tr>
+<td><code>quarters_in_dev</code></td>
+<td>Number of quarters sitting (raw)</td>
+<td>Is this ancient?</td>
+</tr>
+<tr>
+<td><code>quarters_remaining_in_shoot</code></td>
+<td>Separate calendar; independent of dev work</td>
+<td>Which are actually shooting?</td>
+</tr>
+<tr>
+<td><code>frozen</code> / <code>dead</code></td>
+<td>State: drawered or momentum ≤ 0.22</td>
+<td>Is this alive?</td>
+</tr>
+</tbody></table>
+<h3>The Escalation the Player Needs</h3>
+<p><strong>A project at <code>fading</code> with aged attachments</strong> — that is what the screen should make you <em>feel</em>. Momentum decay is invisible; the card makes it legible.</p>
+<h3>Grouping and Sorting</h3>
+<ul>
+<li><strong>Group by state:</strong> In Development | Shooting | Resolved (visual separation)</li>
+<li><strong>Within each, sort by momentum band descending:</strong> can&#39;t-miss → real heat → building → fading → dead</li>
+<li><strong>Visual emphasis on dying + waiting talent:</strong> color, opacity, icon cue</li>
+</ul>
+<h3>Persistent Chrome</h3>
+<ul>
+<li><strong>Always show:</strong> Actor quarters left (if acting), Director quarters left (if directing)</li>
+<li>Two budgets visible simultaneously when both careers live</li>
+<li>One may be zero</li>
+</ul>
+<hr>
+<h2>SECTION 4: THE DEV-ACTION LOOP</h2>
+<p>10 actions, 6 with modifiers. Presented as <strong>modifier-then-action in one screen</strong>.</p>
+<h3>The Ten Actions</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Action</th>
+<th>Modifier Set</th>
+<th>The Trade</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>Rewrite</strong></td>
+<td>polish · overhaul</td>
+<td>Safe narrow gain vs. wide gamble both ways</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Attach a star</strong></td>
+<td>who (Rolodex, real Heat) × type (bankable · fit · studio)</td>
+<td>Fame vs. fit vs. reliability</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Option adaptation</strong></td>
+<td>source type (×10) × pay rate (25%/50%/75%/full)</td>
+<td>Rights cost vs. built-in audience; <strong>sets <code>is_adaptation</code></strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>Self-finance</strong></td>
+<td>negotiate · pay upfront · push hard</td>
+<td>How you ask; what refusal costs</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>Call in favour</strong></td>
+<td>small · real · everything</td>
+<td>Momentum vs. relationship spend</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>Reassure talent</strong></td>
+<td>— (no modifier)</td>
+<td><strong>No momentum gain.</strong> Buys down walkout chance (show attachment age)</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>Cut budget</strong></td>
+<td>— (no modifier)</td>
+<td>Easier greenlight, less film</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>New financier</strong></td>
+<td>— (no modifier)</td>
+<td>Reset studio relationship on project</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>Take to market</strong></td>
+<td>— (no modifier)</td>
+<td><strong>Greenlight roll</strong> (5-factor attribution)</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>Drawer</strong></td>
+<td>— (no modifier)</td>
+<td>Freeze; no decay, no cost</td>
+</tr>
+</tbody></table>
+<h3>Flow: Action → Modifier → Result</h3>
+<ol>
+<li><p><strong><code>directing/action</code></strong> Screen</p>
+<ul>
+<li>Ten actions as list; each clickable</li>
+<li>Actions 1–5: clicking opens modifier screen</li>
+</ul>
+</li>
+<li><p><strong><code>directing/action-modifier</code></strong> Screen</p>
+<ul>
+<li>Shows modifier set for chosen action</li>
+<li>Multiple axes (Attach, Adaptation): show both dropdowns</li>
+<li>Client validation: all required modifiers selected before &quot;Take action&quot;</li>
+</ul>
+</li>
+<li><p><strong><code>directing/action-result</code></strong> Screen</p>
+<ul>
+<li>Outcome from <code>advance_directing(project_index, action, modifier_choices)</code></li>
+<li>Attribution across visible factors (momentum, bankability, risk, etc.)</li>
+</ul>
+</li>
+</ol>
+<h3>Framing Notes</h3>
+<ul>
+<li><strong>&quot;Reassure talent&quot;:</strong> Only action with no visible gain. Value is <em>prevention</em>. Show attachment age prominently.</li>
+<li><strong>&quot;Take to market&quot;:</strong> Greenlight roll; already attributed (strength, difficulty, momentum, bankability, fit). Show all five factors.</li>
+<li><strong>Conditional greenlight:</strong> Outcome can be yes / conditional (lower budget or attachment required) / no. State condition plainly.</li>
+</ul>
+<hr>
+<h2>SECTION 5: THE SEVEN NEW SESSION METHODS</h2>
+<p>All seven wire <strong>existing, tested machinery</strong>. No new simulation math.</p>
+<h3>5.1 — <code>final_cut_status(project_index: int) -&gt; FinalCutStatus</code></h3>
+<p><strong>Wires:</strong> <code>director/edit.py:has_final_cut()</code> (§7.7, design/part-07).</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  hasFinalCut: boolean;
+  route?: &quot;prestige&quot; | &quot;streak&quot; | &quot;fee_cut&quot;;
+  prestigeThreshold?: number;
+  streakTarget?: number;
+  prestigeNow?: number;
+  streakNow?: number;
+  canTakeFeecut?: boolean;
+  feeCutAmount?: number;  // dollars given up
+}
+</code></pre>
+<p><strong>Screen usage:</strong> <code>directing/final-cut</code></p>
+<ul>
+<li>If <code>hasFinalCut</code>: &quot;You have final cut. Schedule overage strips it.&quot;</li>
+<li>If not: show three routes with progress, offer fee cut as chosen path</li>
+</ul>
+<p><strong>Quote verbatim:</strong></p>
+<pre><code>Final cut.
+Your Prestige doesn&#39;t carry it. Two more profitable films might.
+
+· Take a fee cut for it — you give up real money; the film is yours.
+· Shoot without it — keep the fee; the studio holds the scissors.
+
+Either way, running long takes it back.
+</code></pre>
+<hr>
+<h3>5.2 — <code>score_genre_options() -&gt; list[ScoreGenre]</code></h3>
+<p><strong>Wires:</strong> <code>director/composer.py</code> (§13/§13.1, design/part-07).</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  id: string;  // &quot;orchestral&quot; | &quot;pop&quot; | &quot;electronic&quot; | &quot;country&quot; | &quot;rock&quot; | &quot;hip_hop&quot;
+  label: string;
+  description: string;  // one sentence
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/score</code> — all six always available.</p>
+<hr>
+<h3>5.3 — <code>composer_options(project_index: int) -&gt; list[ComposerOption]</code></h3>
+<p><strong>Wires:</strong> <code>director/composer.py</code> + <code>director/skill.py</code>.</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  id: string;
+  name: string;
+  tier: &quot;indie&quot; | &quot;mainstream&quot; | &quot;superstar&quot; | &quot;legacy&quot;;
+  salary_millions: number;  // skill-scaled + negotiation noise
+  style: string;  // &quot;orchestral&quot;, &quot;electronic&quot;, etc.
+  fit_with_score_genre: &quot;perfect&quot; | &quot;good&quot; | &quot;neutral&quot; | &quot;poor&quot;;
+  fit_points: number;  // critic/audience delta
+  description: string;  // one sentence
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/score</code></p>
+<ul>
+<li>Fit is <strong>Read-grade</strong> (01): &quot;perfect fit for your electronic score&quot;</li>
+<li>Salary is <strong>Known</strong> (plain statement)</li>
+</ul>
+<hr>
+<h3>5.4 — <code>hire_composer(project_index: int, composer_id: str, score_genre: str) -&gt; ComposerResult</code></h3>
+<p><strong>Wires:</strong> <code>simulation/career.py:resolve_score_effect()</code>.</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  composer_name: string;
+  salary_millions: number;
+  score_genre: string;
+  fit_quality: string;  // &quot;perfect&quot; | &quot;good&quot; | &quot;neutral&quot; | &quot;poor&quot;
+  critic_points: number;  // delta
+  audience_points: number;  // delta
+  needle_drops_available: number;  // 0, 1, or 2
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/score</code></p>
+<ul>
+<li>Show as attribution: &quot;Hired [composer], [fit] fit for your [genre] score&quot;</li>
+<li>Points as delta: &quot;+8 critic&quot; / &quot;-4 audience&quot;</li>
+</ul>
+<hr>
+<h3>5.5 — <code>needle_drop_status(project_index: int) -&gt; NeedleDropStatus</code></h3>
+<p><strong>Wires:</strong> <code>director/composer.py:needle_drop_tokens()</code>.</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  available_slots: number;  // 0, 1, or 2
+  slots_used: number;
+  genre_supports_needle_drops: boolean;  // pop, hip-hop, rock, country only
+  marketing_budget_sufficient: boolean;  // second slot gated
+  reason_if_none: string;  // e.g., &quot;orchestral scores don&#39;t use licensed music&quot;
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/needle-drops</code></p>
+<ul>
+<li>If unavailable, show reason plainly</li>
+</ul>
+<hr>
+<h3>5.6 — <code>take_fee_cut_for_final_cut(project_index: int) -&gt; FinalCutOutcome</code></h3>
+<p><strong>Wires:</strong> <code>director/edit.py:request_final_cut_fee_cut()</code> (§7.7, B.2).</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  success: true;
+  fee_cut_amount: number;
+  new_fee: number;
+  new_net_worth: number;
+  took_fee_cut_for_cut: boolean;
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/final-cut</code> button</p>
+<ul>
+<li>Show: &quot;You&#39;ve given up $[amount] for final cut. The film is yours.&quot;</li>
+<li>Update net worth display</li>
+</ul>
+<hr>
+<h3>5.7 — <code>edit_outcome_detail() -&gt; EditOutcome</code></h3>
+<p><strong>Wires:</strong> <code>director/edit.py:resolve_edit()</code> (B.2, computed at <code>_director.py:914</code>).</p>
+<p><strong>Returns:</strong></p>
+<pre><code class="language-ts">{
+  had_final_cut: boolean;
+  contested: boolean;  // High Prestige fought for it
+  lost_it: boolean;
+  prestige_contributed: boolean;
+  schedule_overage_stripped_it: boolean;
+  attribution: string;  // prose outcome
+}
+</code></pre>
+<p><strong>Screen:</strong> <code>directing/edit</code></p>
+<ul>
+<li>Show as one of three states with attribution:<ul>
+<li><strong>&quot;You had it.&quot;</strong> [attribution if any]</li>
+<li><strong>&quot;You fought for it.&quot;</strong> (contested) [attribution: Prestige helped]</li>
+<li><strong>&quot;They took it.&quot;</strong> [attribution: why]</li>
+</ul>
+</li>
+<li><strong>Never a bare result.</strong></li>
+</ul>
+<hr>
+<h2>SECTION 6: LEGACY SCREENS</h2>
+<h3><code>legacy/filmography</code></h3>
+<p><strong>Reads:</strong> <code>filmography_status()</code> + <code>directed_filmography_status()</code></p>
+<ul>
+<li><strong>Available at any point</strong>, not just end-of-run</li>
+</ul>
+<p><strong>Shows:</strong></p>
+<ul>
+<li>Career grouped by era (years)</li>
+<li>Franchises threaded across installments</li>
+<li>Per entry: critic band, audience band, ROI band, gross (or license value for series)</li>
+<li>Series and animated marked</li>
+<li>Player sees <strong>shape</strong>: runs of hits, wilderness years, late-career pivot</li>
+</ul>
+<p><strong>Actions:</strong> None (read-only)</p>
+<h3><code>legacy/obituary</code></h3>
+<p><strong>Reads:</strong> <code>obituary_summary()</code> + <code>originLine</code> (from Origin screen, 03)</p>
+<p><strong>Shows (prose framing, not stat dump):</strong></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Display</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>credits</code></td>
+<td>What you made (franchise count, series, animated, totals)</td>
+</tr>
+<tr>
+<td><code>declined</code></td>
+<td><strong>Prose reckoning:</strong> &quot;A war film you passed on in your thirties made someone else a star.&quot; Not a list; a narrative.</td>
+</tr>
+<tr>
+<td><code>kept</code> / <code>lost</code></td>
+<td>Relationships survived vs. didn&#39;t</td>
+</tr>
+<tr>
+<td><code>collaborators</code></td>
+<td>Most-worked-with (computed)</td>
+</tr>
+<tr>
+<td><code>best_hidden_performance</code></td>
+<td>&quot;Your finest moment was in a festival film that screened once.&quot;</td>
+</tr>
+<tr>
+<td><strong>Origin callback</strong></td>
+<td>Origin sentence vs. actual career</td>
+</tr>
+</tbody></table>
+<p><strong>Framing rule (10, verbatim):</strong></p>
+<blockquote>
+<p>&quot;The obituary is prose, not a stat dump. Bands and counts are the raw material; the screen&#39;s job is to make a life out of them. It must not editorialize about whether the career was good. It reports. A player who made ten flops and kept every friendship should be able to read that as a triumph if they want to, and the game should not argue.&quot;</p>
+</blockquote>
+<p><strong>Actions:</strong> Restart</p>
+<hr>
+<h2>SECTION 7: THE AGENCY CHECKLIST (01, verbatim)</h2>
+<p>Every screen must pass all 12 before shipping:</p>
+<ol>
+<li><strong>One responsibility.</strong> Can I say what this screen is for in one sentence?</li>
+<li><strong>Agency four.</strong> Does every control pass Foreseeability, Ability, Desirability, Connection?</li>
+<li><strong>Read present.</strong> Is there a basis for the decision on screen, or am I asking blind?</li>
+<li><strong>Grades marked.</strong> Is Known/Read/Unknown distinguishable?</li>
+<li><strong>Attribution.</strong> If this screen shows an outcome, does it name causes?</li>
+<li><strong>Locked ≠ hidden.</strong> Are unavailable options shown with their condition?</li>
+<li><strong>Failure carries something.</strong> If this can fail, does the failure state leave value?</li>
+<li><strong>Seven words.</strong> Does each label state its trade quickly?</li>
+<li><strong>No coinflip.</strong> Does every roll behind this screen read at least three real factors?</li>
+<li><strong>Authority.</strong> Is every &quot;ask&quot; phrased as an ask, and does it report what actually happened?</li>
+<li><strong>Pure.</strong> Does this screen take a view model and return DOM, without fetching?</li>
+<li><strong>Deletable.</strong> Does it live in exactly one feature folder?</li>
+</ol>
+<hr>
+<h2>SECTION 8: COVERAGE REQUIREMENTS (12)</h2>
+<h3>Standing Guarantee</h3>
+<blockquote>
+<p>&quot;Every mechanic the engine models is reachable, noticeable, and used.&quot;</p>
+</blockquote>
+<h3>Reach Classes</h3>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Definition</th>
+<th>Client Obligation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>A</strong></td>
+<td>Always, unconditionally available</td>
+<td>Present in persistent navigation</td>
+</tr>
+<tr>
+<td><strong>B</strong></td>
+<td>Available if precondition set</td>
+<td>Show precondition</td>
+</tr>
+<tr>
+<td><strong>C</strong></td>
+<td>Gated on stat crossing a line</td>
+<td><strong>Show locked, with bar named</strong></td>
+</tr>
+<tr>
+<td><strong>D</strong></td>
+<td>World offers at real odds</td>
+<td>Unmissable when appears</td>
+</tr>
+<tr>
+<td><strong>E</strong></td>
+<td>Multiple conditions required</td>
+<td>Show progress; never a surprise</td>
+</tr>
+</tbody></table>
+<p><strong>Class C lesson:</strong> Standing gates were invisible walls. Show them locked = they become goals.</p>
+<h3>Directing Mechanics Reach Classification</h3>
+<table>
+<thead>
+<tr>
+<th>Mechanic</th>
+<th>Class</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Become director</td>
+<td>A</td>
+<td>Always visible</td>
+</tr>
+<tr>
+<td>Slate (≤4 projects)</td>
+<td>A</td>
+<td>Always visible</td>
+</tr>
+<tr>
+<td>10 dev actions</td>
+<td>A</td>
+<td>One per quarter per project</td>
+</tr>
+<tr>
+<td>Action modifiers</td>
+<td>B</td>
+<td>Set before action</td>
+</tr>
+<tr>
+<td>Greenlight roll</td>
+<td>D</td>
+<td>On market attempt</td>
+</tr>
+<tr>
+<td>Casting/styles/signature</td>
+<td>A</td>
+<td>Per project</td>
+</tr>
+<tr>
+<td>Register break</td>
+<td>B</td>
+<td>Shown live</td>
+</tr>
+<tr>
+<td>Fee negotiation</td>
+<td>B</td>
+<td>Studio projects</td>
+</tr>
+<tr>
+<td>Fee-for-backend</td>
+<td>C</td>
+<td><strong>Shown locked with bar</strong></td>
+</tr>
+<tr>
+<td>Self-financing</td>
+<td>B</td>
+<td>Cliff stated</td>
+</tr>
+<tr>
+<td>Franchise buyout</td>
+<td>E</td>
+<td>Stated in full</td>
+</tr>
+<tr>
+<td>Director-for-hire</td>
+<td>D</td>
+<td>Pushed rare event</td>
+</tr>
+<tr>
+<td>Platform expansion</td>
+<td>D</td>
+<td>Over-performance</td>
+</tr>
+<tr>
+<td>Awards campaign</td>
+<td>C</td>
+<td><strong>Shown locked with bar</strong></td>
+</tr>
+</tbody></table>
+<h3>Module Restoration (12 Part 4a)</h3>
+<p>Two historically dead modules:</p>
+<ol>
+<li><strong><code>director/composer.py</code></strong> — fully built, zero call sites. <strong>NOW WIRED</strong> §5.3–5.5</li>
+<li><strong><code>director/edit.py</code> (<code>has_final_cut</code>)</strong> — computed internally, never played. <strong>NOW WIRED</strong> §5.1, §5.7</li>
+</ol>
+<hr>
+<h2>SECTION 9: EXACT COPY (Verbatim Player-Facing Strings)</h2>
+<h3>Pitch: Step 4 Self-Financing</h3>
+<blockquote>
+<p>&quot;The studio, or you — the entire budget leaves your net worth the moment the film is made, affordable or not, and the very next action resolves the film outright. No runway to attach anyone or rewrite.&quot;</p>
+</blockquote>
+<h3>Pitch: Franchise Buyout</h3>
+<blockquote>
+<p>&quot;A refusal costs nothing — it&#39;s a repeatable long shot.&quot;</p>
+</blockquote>
+<h3>Pitch: Blocking (Slate Full)</h3>
+<blockquote>
+<p>&quot;You have four projects in development. Finish or scrap one before pitching.&quot;</p>
+</blockquote>
+<h3>Pitch: Blocking (Franchise in Flight)</h3>
+<blockquote>
+<p>&quot;[Franchise name] is already in development. Let it resolve before pitching again.&quot;</p>
+</blockquote>
+<h3>Final Cut Screen</h3>
+<pre><code>Final cut.
+Your Prestige doesn&#39;t carry it. Two more profitable films might.
+
+· Take a fee cut for it — you give up real money; the film is yours.
+· Shoot without it — keep the fee; the studio holds the scissors.
+
+Either way, running long takes it back.
+</code></pre>
+<h3>Score Genres (examples)</h3>
+<ul>
+<li>Orchestral: &quot;Lush strings and arrangements&quot;</li>
+<li>Pop: &quot;Contemporary songs and radio hits&quot;</li>
+<li>Electronic: &quot;Synths and digital soundscapes&quot;</li>
+<li>Country: &quot;Twang and storytelling&quot;</li>
+<li>Rock: &quot;Guitars, drums, and power chords&quot;</li>
+<li>Hip-hop: &quot;Beats, flows, and sampled cuts&quot;</li>
+</ul>
+<h3>Needle Drops (if unavailable)</h3>
+<blockquote>
+<p>&quot;Orchestral scores don&#39;t use licensed music.&quot;
+&quot;Marketing budget too low for a second slot.&quot;</p>
+</blockquote>
+<h3>Edit Outcomes (examples)</h3>
+<blockquote>
+<p>&quot;You had final cut. The studio held the scissors.&quot;
+&quot;Your Prestige got you a contested edit. You and the studio compromised.&quot;
+&quot;They took it. You kept the fee.&quot;</p>
+</blockquote>
+<h3>Obituary Examples</h3>
+<blockquote>
+<p>&quot;A war film you passed on in your thirties made someone else a star.&quot;
+&quot;Your finest moment was in a festival film that screened once.&quot;</p>
+</blockquote>
+<hr>
+<h2>SECTION 10: CLIENT BUILD CONSTRAINTS</h2>
+<h3>View Model Contract (17 §4)</h3>
+<p><strong>Every screen takes exactly two arguments and returns DOM:</strong></p>
+<pre><code class="language-ts">export function screenName(vm: ViewModelType, actions: ActionsType): VNode
+</code></pre>
+<ul>
+<li><code>vm</code>: Pure function from validated Session data; Zod-parsed at boundary</li>
+<li><code>actions</code>: Injected callbacks; screen never imports <code>api</code> or <code>state</code></li>
+</ul>
+<h3>State Management (17 §1)</h3>
+<p><strong>Three kinds only. No other accumulation.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Owner</th>
+<th>Survives</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Engine</strong></td>
+<td>Session (server)</td>
+<td>Never cached on client</td>
+</tr>
+<tr>
+<td><strong>Cached reads</strong></td>
+<td>Client, disposable</td>
+<td>Until next mutation</td>
+</tr>
+<tr>
+<td><strong>Flow</strong></td>
+<td>Client, authoritative</td>
+<td>Until flow ends</td>
+</tr>
+</tbody></table>
+<p><strong>Rule:</strong> Client never stores engine state. Caches reads; throws entire cache on mutation.</p>
+<h3>Cache Invalidation (17 §1.2)</h3>
+<pre><code class="language-ts">await run.act(&quot;action&quot;, args);  // call → clear cache → re-read
+</code></pre>
+<p>One in-flight mutation at a time; second rejected, control disables.</p>
+<h3>Flow State Bounds (17 §1.3)</h3>
+<pre><code class="language-ts">interface PitchFlow { step: 1|2|3|4|5; }  // sequential
+</code></pre>
+<p><strong>A flow with unbounded fields is a defect.</strong></p>
+<h3>No URLs / Deep-linking</h3>
+<blockquote>
+<p>&quot;Not a router. No URLs. Deep-linking into a career is meaningless — the server holds one in-memory session that dies on restart.&quot;</p>
+</blockquote>
+<h3>Boot Sequence (17 §1.6)</h3>
+<pre><code>/api/state → active? → Origin or Hub
+</code></pre>
+<p><code>409</code> at any time → Origin. Never assume session exists.</p>
+<hr>
+<h2>END SPEC</h2>
+

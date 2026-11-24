@@ -118,3 +118,81 @@ Three further claims, verified alongside the table above, that don't come from t
 
 ---
 
+
+## Balance verification — v41: the awards gate was above its own distribution
+
+Recorded per the traceability rule: a tuning change either restores something these docs state, or
+the docs are updated to state the new intent. This is the first kind.
+
+§14.9 above states **"careers with zero award nominations: ~55%"** and **"award wins per 100
+careers: 21"**. Both were, in fact, **0** through the player-facing façade, and had been for as long
+as `Session` has gated campaigns on Spotlight.
+
+`AWARDS_SPOTLIGHT_THRESHOLD` was 68.0. The Spotlight distribution does not reach it:
+
+| measurement | value |
+|---|---|
+| 716 films, strongest available line (agent worked yearly, `live_it` prep, pivot shaped) | median 36.8, p90 47.9, p99 55.7, **max 62.0** |
+| films at or above 68 | **0.0%** |
+| `verify all`'s own allocation means (steady / shaped / showy) | 30.5 / **44.3** / 40.2 |
+| `awards_campaign_available()` true, across 24 full careers | **0 times** |
+
+So six categories, campaign spend, category fraud, the narrative bonus and the win-bonus meters
+were all built, all wired, and all unreachable — a dead end of exactly the kind part-00's core value
+forbids.
+
+**Change: 68.0 → 50.0**, measured against §14.9's own figure (n=90 careers to 60, campaigning on
+every eligible role, which is an upper bound on opportunity):
+
+| threshold | careers with zero nominations | campaigns per career |
+|---|---|---|
+| 68.0 | 100% | 0.0 |
+| 55.0 | 92% | 0.2 |
+| 52.0 | 70% | 1.0 |
+| **50.0** | **61%** | **1.6** |
+| 49.0 | 54% | 1.8 |
+| 45.0 | 22% | 4.0 |
+
+The threshold governs **eligibility only**. How often a campaign then wins is `awards/`'s own
+resolution and is deliberately not touched here: the same runs put wins per 100 careers well above
+§14.9's 21, but a harness that campaigns on every eligible role at a flat $2M spend is not evidence
+about a real player's rate. That figure needs its own pass, against a policy that chooses.
+
+## Balance verification — v40 (the web-design engine change set)
+
+Recorded per the project's traceability rule: every tuning change either restores something these
+docs already state, or these docs are updated to state the new intent.
+
+`python -m callback.engine.simulation.verify all`, measured immediately before and after the
+E1–E8 / R1–R5 change set (`web-design/A-engine-change-specs.md`):
+
+| §14.1 correlation | before | after | target |
+|---|---|---|---|
+| Performance ↔ Spotlight | 0.64 | **0.74** | 0.70–0.80 |
+| Performance ↔ FilmCritic | 0.53 | 0.54 | 0.40–0.48 |
+| Performance ↔ ROI | 0.19 | 0.19 | 0.20–0.30 |
+| FilmCritic ↔ ROI | 0.17 | 0.18 | 0.20–0.30 |
+| FilmCritic ↔ Audience | 0.43 | 0.41 | 0.40–0.50 |
+| FilmCritic sd / Audience sd | 10.3 / 7.7 | 10.3 / 7.7 | — |
+
+**Four of these five were already outside target before the change set** and remain so; they are
+pre-existing tuning debt, not a regression introduced here, and are left for a dedicated pass.
+
+Two results are load-bearing and should not be allowed to drift:
+
+1. **Performance ↔ Spotlight entered target**, 0.64 → 0.74. This is the `BEYOND` repricing
+   (`actor/positions.py`, 15 §1a): with the position no longer dominated, a shaped performance
+   actually reaches the Spotlight it earns.
+2. **Both reception standard deviations are unchanged**, which is the neutral-case proof for R4.
+   `outcome_variance_multiplier()` is an absolute curve returning ~1.56 at a normally-generated
+   palette's Coherence, so wiring it raw multiplied *every* film's reception noise by half again —
+   a global variance change wearing a divergence mechanic's name, and it flattened three of the
+   correlations above. `relative_outcome_variance_multiplier()` divides through by
+   `COHERENCE_VARIANCE_REFERENCE`, holding the median film exactly where it was and leaving only
+   the intended effect: films near their archetype are more predictable, divergent ones less.
+
+**E5 (takes) balance gate:** mean Performance moved 57.9 → 58.8, **+1.6%**, inside A.5's stated
+~4% tolerance. The gate passes without raising `TAKE_CONDITION_COST`.
+
+**R3 (working costs health)** restores a brake nothing was applying; shorter careers under heavy
+consecutive working are the intended correction, per A.7.

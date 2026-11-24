@@ -65,14 +65,33 @@ REWRITE_GAIN_CEILING_HI = 18.0  # best case at full talent — a real ceiling ab
 # gave, now with a genuine gamble around it instead of quietly landing lower on average.
 
 
-def rewrite_quality_gain(director_talent: float, screenwriter_skill: float, rng: random.Random) -> float:
+# §16.8's own "stance" idea, applied to the rewrite: how hard you push the draft, not just
+# whether you rewrite it. "polish" is rewrite_quality_gain's original, unparameterized range (the
+# default — every existing caller that never passes intensity keeps its exact old numbers).
+# "overhaul" pulls both ends further out: a real shot at a much better draft, and a real chance of
+# doing more damage than a safe polish ever could.
+REWRITE_INTENSITIES = ("polish", "overhaul")
+REWRITE_OVERHAUL_FLOOR_EXTRA = -6.0
+REWRITE_OVERHAUL_CEILING_EXTRA = 9.0
+
+
+def rewrite_quality_gain(
+    director_talent: float, screenwriter_skill: float, rng: random.Random, intensity: str = "polish",
+) -> float:
     """director_talent: (Craft + Vision) / 2, real power stats — never Taste. screenwriter_skill:
     DevProject's own hidden trait, set once when the project starts (see start_development). Both
     the floor and the ceiling of the roll scale with combined talent — not a fixed spread around a
-    talent-shifted mean, an actually wider or narrower range depending on who's doing the writing."""
+    talent-shifted mean, an actually wider or narrower range depending on who's doing the writing.
+    intensity (REWRITE_INTENSITIES) widens that same range further for "overhaul" — see the
+    constants above for exactly how much."""
+    if intensity not in REWRITE_INTENSITIES:
+        raise ValueError(f"unknown rewrite intensity: {intensity}")
     combined = clamp(0.5 * director_talent + 0.5 * screenwriter_skill, 0.0, 100.0) / 100.0
     lo = REWRITE_GAIN_FLOOR_LO + (REWRITE_GAIN_FLOOR_HI - REWRITE_GAIN_FLOOR_LO) * combined
     hi = REWRITE_GAIN_CEILING_LO + (REWRITE_GAIN_CEILING_HI - REWRITE_GAIN_CEILING_LO) * combined
+    if intensity == "overhaul":
+        lo += REWRITE_OVERHAUL_FLOOR_EXTRA
+        hi += REWRITE_OVERHAUL_CEILING_EXTRA
     return rng.uniform(lo, hi)
 
 
@@ -110,7 +129,7 @@ SELF_FINANCE_VALUE_MULTIPLIER_CAP = 6.0  # even the deepest, freshest franchise 
 
 DEV_ACTIONS = (
     "rewrite", "attach_star", "cut_budget", "new_financier", "take_to_market", "self_finance", "drawer",
-    "call_in_favour", "option_adaptation",
+    "call_in_favour", "option_adaptation", "reassure_talent",
 )
 
 # design/part-07 §7.4 v10 — momentum is a raw internal number; §15's word-only rule applies to it
@@ -147,6 +166,13 @@ RIVAL_POACH_NOTORIETY_HI = 8.0
 ATTACH_STAR_FAVOUR_DISCOUNT = {"loyal": 0.5, "ally": 0.75}
 
 
+def _bankability_scaled_momentum(lo: float, hi: float, target_bankability: float, rng: random.Random) -> float:
+    """lo + (hi - lo) scaled by target_bankability (0-100), plus noise, floored at 0 — the shared
+    shape behind both a star attach and a genre-fit attach's bankability scaling."""
+    base = lo + (hi - lo) * clamp(target_bankability, 0.0, 100.0) / 100.0
+    return max(0.0, base + rng.gauss(0.0, ATTACH_STAR_NOISE_SD))
+
+
 def attach_star_momentum(target_bankability: float, tier: str, rng: random.Random) -> float:
     """tier: "loyal" | "ally" | "familiar" | "stranger" | "rival" — only "rival" uses the elevated
     range. target_bankability (0-100) sets where in that range the result lands."""
@@ -154,8 +180,7 @@ def attach_star_momentum(target_bankability: float, tier: str, rng: random.Rando
         (ATTACH_STAR_RIVAL_MOMENTUM_LO, ATTACH_STAR_RIVAL_MOMENTUM_HI) if tier == "rival"
         else (ATTACH_STAR_MOMENTUM_LO, ATTACH_STAR_MOMENTUM_HI)
     )
-    base = lo + (hi - lo) * clamp(target_bankability, 0.0, 100.0) / 100.0
-    return max(0.0, base + rng.gauss(0.0, ATTACH_STAR_NOISE_SD))
+    return _bankability_scaled_momentum(lo, hi, target_bankability, rng)
 
 
 # §7.4 v11 — attaching someone isn't only ever "the star." Three real reasons to attach, three real
@@ -181,8 +206,9 @@ ATTACH_STUDIO_FAVORITE_MOMENTUM_HI = 0.25
 
 def attach_momentum(target_bankability: float, tier: str, attachment_type: str, rng: random.Random) -> float:
     if attachment_type == ATTACHMENT_GENRE_FIT:
-        base = ATTACH_GENRE_FIT_MOMENTUM_LO + (ATTACH_GENRE_FIT_MOMENTUM_HI - ATTACH_GENRE_FIT_MOMENTUM_LO) * clamp(target_bankability, 0.0, 100.0) / 100.0
-        return max(0.0, base + rng.gauss(0.0, ATTACH_STAR_NOISE_SD))
+        return _bankability_scaled_momentum(
+            ATTACH_GENRE_FIT_MOMENTUM_LO, ATTACH_GENRE_FIT_MOMENTUM_HI, target_bankability, rng,
+        )
     if attachment_type == ATTACHMENT_STUDIO_FAVORITE:
         return rng.uniform(ATTACH_STUDIO_FAVORITE_MOMENTUM_LO, ATTACH_STUDIO_FAVORITE_MOMENTUM_HI)
     return attach_star_momentum(target_bankability, tier, rng)
@@ -283,15 +309,15 @@ ADAPTATION_MOMENTUM_LO = 0.08
 ADAPTATION_MOMENTUM_HI = 0.22
 
 
+FAVOUR_SIZE_SATURATION = 5.0
+
+
 def favour_momentum(favour_size: float, rng: random.Random) -> float:
     """favour_size: the real Leverage favour balance spent (0+, typically a small int) — the size
     of the ask, not a flat toggle. Saturates at FAVOUR_SIZE_SATURATION so an enormous favour
     balance doesn't blow past the range's own ceiling."""
     frac = clamp(favour_size / FAVOUR_SIZE_SATURATION, 0.0, 1.0)
     return FAVOUR_MOMENTUM_LO + (FAVOUR_MOMENTUM_HI - FAVOUR_MOMENTUM_LO) * frac + rng.gauss(0.0, ATTACH_STAR_NOISE_SD)
-
-
-FAVOUR_SIZE_SATURATION = 5.0
 
 
 def adaptation_momentum(licensing_cost_fraction: float, source_type: str = "novel") -> float:
@@ -317,6 +343,7 @@ def adaptation_momentum(licensing_cost_fraction: float, source_type: str = "nove
 # audience) rather than inventing a new axis.
 ADAPTATION_SOURCE_TYPES = (
     "public_domain", "foreign_remake", "novel", "stage_play", "true_story", "comic", "video_game", "toy_line",
+    "animated_original", "live_action_original",
 )
 ADAPTATION_SOURCE_COST_CEILING_FRACTION = {
     "public_domain": 0.0,     # Free
@@ -327,6 +354,13 @@ ADAPTATION_SOURCE_COST_CEILING_FRACTION = {
     "comic": 0.07,            # High
     "video_game": 0.07,       # High
     "toy_line": 0.12,         # Very high
+    # v32 — same cross-medium pair genre/adaptation.py's actor-side ANIMATED_ORIGINAL/
+    # LIVE_ACTION_ORIGINAL adds, mirrored here now that DevProject.is_animation exists to give a
+    # director-side pick real meaning. A beloved animated property with a merchandising empire
+    # behind it is genuinely expensive to option (between comic/video_game and toy_line); a
+    # live-action original's rights are real but rarely command that same premium.
+    "animated_original": 0.09,
+    "live_action_original": 0.05,
 }
 ADAPTATION_SOURCE_AUDIENCE_BONUS = {
     "public_domain": 0.6,   # "Everyone knows it" — but so does every rival studio
@@ -337,6 +371,12 @@ ADAPTATION_SOURCE_AUDIENCE_BONUS = {
     "comic": 1.3,           # Large, vocal
     "video_game": 1.3,      # Large, young
     "toy_line": 1.6,        # Enormous
+    # v32 — the biggest built-in pull of any source here, bigger even than toy_line: a live-action
+    # remake of a beloved cartoon is a genuine nostalgia event (the Cats/Disney-live-action-remake
+    # pattern). A live-action original adapted into animation pulls real, moderate interest — real,
+    # but not a phenomenon the way the reverse direction is.
+    "animated_original": 1.7,
+    "live_action_original": 0.85,
 }
 
 
@@ -525,6 +565,19 @@ DIRECTOR_QUARTERS_EFF_POWER = 1.6     # < 1 would front-load the punishment near
 # that should change how bad an actually badly-run shoot is allowed to get.
 DIRECTOR_QUARTERS_ABSOLUTE_CEILING = 8
 
+# v32 — deliberately the OPPOSITE direction from actor.offers.ROLE_QUARTERS_ANIMATION: that
+# constant is about the ACTOR's own personal time commitment (a voice session is quick), which
+# actor/offers.py's own comment already names as a different question from "how long animation
+# actually takes to produce" ("animation pipelines often run long behind the scenes... which for
+# animation is often actually longer behind the scenes than live action's"). Here, the director
+# IS the production — quarters_for_directed_film is a real shoot/production-schedule read, not a
+# personal calendar slice, so it should reflect that real-world asymmetry honestly: a modeling/
+# rigging/frame-by-frame animation pipeline at a given budget genuinely tends to run longer than
+# an equivalent live-action shoot, not shorter (a Pixar-scale feature is a 3-5 year production;
+# a live-action tentpole at a comparable budget rarely is). Still clamped to the same absolute
+# ceiling below — even the longest animated production tops out at 2 years, same as live action.
+DIRECTOR_QUARTERS_ANIMATION_MULT = 1.35
+
 # Only one production can ever be actively shooting at once — a director can develop several
 # projects in parallel (writing, packaging, courting financiers) but can't physically be on two
 # sets at the same time. Without this, nothing stops several tentpoles from each running their own
@@ -570,12 +623,14 @@ def director_momentum_command_multiplier(command: float) -> float:
     return 1.0 - (1.0 - DIRECTOR_MOMENTUM_COMMAND_DRAG_LO) * frac
 
 
-def quarters_for_directed_film(budget_ask: float, efficiency: float, vision: float = 50.0) -> int:
+def quarters_for_directed_film(budget_ask: float, efficiency: float, vision: float = 50.0, is_animation: bool = False) -> int:
     vision_term = DIRECTOR_QUARTERS_VISION_COEF * max(0.0, clamp(vision, 0.0, 100.0) - 50.0) / 50.0
     baseline = (
         DIRECTOR_QUARTERS_BASE + DIRECTOR_QUARTERS_BUDGET_COEF * math.log10(max(budget_ask, 0.01) + 1.0) + vision_term
     )
     multiplier = director_quarters_efficiency_multiplier(efficiency)
+    if is_animation:
+        multiplier *= DIRECTOR_QUARTERS_ANIMATION_MULT
     return int(round(clamp(baseline * multiplier, 1.0, DIRECTOR_QUARTERS_ABSOLUTE_CEILING)))
 
 
@@ -665,7 +720,9 @@ def format_adjusted_roi(roi: float, release_strategy: str, gross: float) -> floa
     return roi * (BANKABILITY_ROI_CENTRE / centre)
 
 
-def greenlight_probability(pkg_strength: float, diff: float, momentum: float, bankability: float = 1.0) -> float:
+def greenlight_probability(
+    pkg_strength: float, diff: float, momentum: float, bankability: float = 1.0, signature_fit_multiplier: float = 1.0,
+) -> float:
     """momentum has no upper bound of its own (it compounds across quarters, uncapped) and enters
     here as a flat multiplier — nothing else in this formula stops the product from exceeding 1.0
     at a high enough momentum, which isn't a meaningful probability. Never observed in practice at
@@ -674,8 +731,18 @@ def greenlight_probability(pkg_strength: float, diff: float, momentum: float, ba
 
     bankability: bankability_multiplier(trailing_roi, budget_ask) — a director's own recent
     track record pulling this down, more so the bigger the ask. Default 1.0 (no penalty) leaves
-    every existing call site's behavior exactly unchanged."""
-    return clamp(GREENLIGHT_BASE_PROBABILITY * sigmoid(GREENLIGHT_SLOPE * (pkg_strength - diff)) * momentum * bankability, 0.0, 1.0)
+    every existing call site's behavior exactly unchanged.
+
+    signature_fit_multiplier: director.signature.studio_legibility_multiplier(festival_tier_bonus,
+    legibility) — §7.8's own "studio board at high Legibility narrows much harder [than an actor's
+    own gatekeeper reads]," and can also LIFT odds at a prestige-leaning studio reading the same
+    Legibility as a selling point. Default 1.0 (no effect) leaves every existing call site's
+    behavior exactly unchanged."""
+    return clamp(
+        GREENLIGHT_BASE_PROBABILITY * sigmoid(GREENLIGHT_SLOPE * (pkg_strength - diff))
+        * momentum * bankability * signature_fit_multiplier,
+        0.0, 1.0,
+    )
 
 
 @dataclass(frozen=True)
@@ -750,6 +817,17 @@ class DevProject:
     # bar, so it never needs this read. A self-financed project skips that check entirely (you ARE
     # the studio saying yes), so this is the one thing standing in for it afterward: how real was
     # the package you actually greenlit, not just whether you could afford to.
+    is_animation: bool = False  # v32 — the director track's own version of actor.offers.Role.
+    # is_animation, set once at start_development() and never re-rolled. Orthogonal to genre and
+    # to is_adaptation, same as the actor-side field. Threaded into quarters_for_directed_film
+    # (below), resolve_reception, and rating_score at resolution — before this field existed, a
+    # director had no way to make an animated film behave any differently from a live-action one
+    # at all: none of those three functions ever received an is_animation read for a directed
+    # project, regardless of genre or anything else about it.
+    fee_negotiated: bool = False  # §16.8 — whether Session.negotiate_director_fee() has already
+    # been called on this project. start_development()'s own negotiated_fee_share is an automatic
+    # roll, same as the actor's negotiated_fee_share() at listing time; this is the one, once-only
+    # deliberate ask on top of it, same shape as the actor's own negotiate_fee()/_negotiated flag.
 
 
 def apply_action(project: DevProject, action: str, script_quality_delta: float = 0.0) -> DevProject:
@@ -785,6 +863,14 @@ def apply_action(project: DevProject, action: str, script_quality_delta: float =
         return replace(project, momentum=1.0)
     if action == "drawer":
         return replace(project, frozen=True)
+    if action == "reassure_talent":
+        # §7.4 — the real lever behind age_attachments()'s own automatic dropout roll: spend the
+        # quarter on retention instead of packaging (no momentum gain, the same real opportunity
+        # cost every other dev action already carries) and every attached name's own quarters_
+        # attached clock resets to zero, buying back down to attachment_dropout_probability's own
+        # floor. A harmless no-op with nobody attached — the same tolerance costar_options's own
+        # empty-state screen already extends elsewhere.
+        return replace(project, attachments=tuple(replace(a, quarters_attached=0) for a in project.attachments))
     return project
 
 
@@ -819,6 +905,98 @@ def self_finance_rush_penalty(momentum_at_greenlight: float, budget_millions: fl
     threshold = self_finance_momentum_threshold(budget_millions)
     shortfall = max(0.0, threshold - momentum_at_greenlight)
     return SELF_FINANCE_LOW_MOMENTUM_QUALITY_COEF * shortfall
+
+
+# Release-cadence fatigue — a director's own analog of actor/persona.py's staleness_penalty
+# (design/part-04-the-actor.md §4.2's "played the same lane too many years running" critic-side
+# fatigue). Nothing in this module priced releasing a film every single year back-to-back — a
+# self-financed director in particular could greenlight instantly and never pay any felt cost for
+# it (see simulation._director's own note on why self-financing skips the studio's momentum gate
+# entirely). This mirrors persona.staleness_penalty's exact shape (a grace period, then a flat
+# per-year coefficient, capped) rather than a hard "you may not release two years running" gate —
+# a real, escalating tax on an unbroken release streak, never an outright block, and any year with
+# no release resets it to zero. consecutive_release_years counts THIS film as year 1 of its own
+# streak (see simulation._director.DirectorState.consecutive_release_years), so
+# RELEASE_CADENCE_GRACE_YEARS=2 reads as "two films back-to-back is still just a normal working
+# pace" — the same -2 grace persona.staleness_penalty() gives a same-lane actor.
+RELEASE_CADENCE_GRACE_YEARS = 2
+RELEASE_CADENCE_COEF = 2.0  # matches persona.STALENESS_COEF's own magnitude — a critic-score-scale
+# cost, not a token one.
+RELEASE_CADENCE_CAP = 12.0  # matches persona.STALENESS_CAP — real, but bounded; even a director on
+# an unbroken decade-long release streak never loses more than this off FilmCriticScore for pace
+# alone.
+
+
+def director_release_cadence_penalty(consecutive_release_years: int) -> float:
+    """Non-negative magnitude to subtract from FilmCriticScore (0 while consecutive_release_years
+    <= RELEASE_CADENCE_GRACE_YEARS), same clamp shape as actor/persona.py's staleness_penalty()."""
+    return clamp(RELEASE_CADENCE_COEF * (consecutive_release_years - RELEASE_CADENCE_GRACE_YEARS), 0.0, RELEASE_CADENCE_CAP)
+
+
+# Three more channels an overexposed release pace realistically dents, each sharing
+# RELEASE_CADENCE_GRACE_YEARS' own 2-year grace and each hand-tuned so its own cap lands on the
+# SAME "year 8 of an unbroken streak" saturation point director_release_cadence_penalty's critic
+# hit already reaches (grace + cap/coef = 2 + 12/2 = 8) — one consistent story ("by year 8, every
+# channel this costs has maxed out") rather than four independently-tuned curves. Deliberately
+# kept TINY next to the critic hit above — these three are secondary, felt-but-minor texture, not
+# a second and third critic-scale penalty stacked on top of the first:
+#   - audience (below): a quarter of the critic hit's own magnitude — real "franchise/director
+#     fatigue" is a real audience phenomenon too, but audiences notice a director's OWN pace far
+#     less than critics do; they're reacting to the film in front of them, not a filmography.
+#   - studio fee leverage (below): a small drag on negotiated_director_fee_share, the same shape
+#     trailing_overage's own (bigger) reliability penalty already uses, just much lighter.
+#   - schedule overage (below): the smallest and most indirect of the three — a few points of
+#     nudge on top of director/shoot_style.overage_percent's own existing ambition/chaos/efficiency
+#     roll, never a dominant term in it.
+RELEASE_CADENCE_AUDIENCE_COEF = 0.5  # a quarter of RELEASE_CADENCE_COEF
+RELEASE_CADENCE_AUDIENCE_CAP = 3.0  # a quarter of RELEASE_CADENCE_CAP — same year-8 saturation point
+
+
+def director_release_cadence_audience_penalty(consecutive_release_years: int) -> float:
+    """Non-negative magnitude to subtract from AudienceScore (via palette_audience_effect) — the
+    real-world "franchise/director fatigue" audiences themselves feel, kept small next to
+    director_release_cadence_penalty's own critic-side hit."""
+    return clamp(
+        RELEASE_CADENCE_AUDIENCE_COEF * (consecutive_release_years - RELEASE_CADENCE_GRACE_YEARS),
+        0.0, RELEASE_CADENCE_AUDIENCE_CAP,
+    )
+
+
+DIRECTOR_FEE_LEVERAGE_CADENCE_WEIGHT = 0.05  # a quarter of DIRECTOR_FEE_LEVERAGE_OVERAGE_PENALTY_
+# WEIGHT (simulation._director.py's own 0.20) — a small, secondary drag on negotiated_director_fee_
+# share, read at the NEXT pitch's own start_development() time off however oversaturated the
+# streak already was walking in (state.consecutive_release_years, before this new project adds to
+# it) — the studio is pricing your existing reputation for being everywhere, not this film yet.
+RELEASE_CADENCE_FEE_LEVERAGE_SATURATION_YEARS = 6  # consecutive_release_years - GRACE reaches this
+# many years past grace (year 8 total) at full weight — same saturation point every other channel
+# here shares.
+
+
+def director_release_cadence_fee_component(consecutive_release_years: int) -> float:
+    """0-1 — director_fee_leverage's own new negative term (see DIRECTOR_FEE_LEVERAGE_CADENCE_
+    WEIGHT). 0.0 within the grace period, ramping linearly to 1.0 by year 8 of an unbroken streak,
+    same shape director_fee_leverage's own streak_component/overage_penalty terms already use."""
+    return clamp(
+        (consecutive_release_years - RELEASE_CADENCE_GRACE_YEARS) / RELEASE_CADENCE_FEE_LEVERAGE_SATURATION_YEARS,
+        0.0, 1.0,
+    )
+
+
+RELEASE_CADENCE_OVERAGE_COEF = 0.0075  # the smallest of the three — a light touch next to
+# director/shoot_style.overage_percent's own ambition/chaos/efficiency mix.
+RELEASE_CADENCE_OVERAGE_CAP = 0.045  # same year-8 saturation point (2 + 0.045/0.0075 = 8); a small
+# addition against OVERAGE_LO/OVERAGE_HI's own (-0.20, 1.20) range — a few points, not a swing.
+
+
+def director_release_cadence_overage_bump(consecutive_release_years: int) -> float:
+    """Non-negative fraction added directly to director/shoot_style.overage_percent's own resolved
+    schedule-overage read — a rushed, back-to-back director is realistically a little more likely
+    to run long, on top of whatever their own Ambition/Efficiency already rolled. Kept small — a
+    nudge, not the dominant term in the shoot's own schedule risk."""
+    return clamp(
+        RELEASE_CADENCE_OVERAGE_COEF * (consecutive_release_years - RELEASE_CADENCE_GRACE_YEARS),
+        0.0, RELEASE_CADENCE_OVERAGE_CAP,
+    )
 
 
 def studio_release_probability(momentum: float) -> float:
@@ -859,8 +1037,22 @@ class SelfFinanceOutcome:
     could_not_afford: bool = False
 
 
+# §16.8's own "stance" idea, applied to the buyout: how you actually make the studio let go, not
+# just whether you try. "negotiate" is attempt_self_finance's original, unparameterized behavior
+# (the default — every existing caller that never passes stance keeps its exact old numbers).
+# "pay_upfront" skips the roll entirely — deterministic, no chance of walking away free, but no
+# chance of failure either, same real trade a below-market buy-it-now offer always is. "push_hard"
+# is the opposite: a real shot at the free release studio_release_probability() itself computes,
+# pulled higher — but if the studio doesn't budge, pushing burned some goodwill, so the buyout
+# they demand costs more than if you'd just asked plainly.
+SELF_FINANCE_STANCES = ("negotiate", "pay_upfront", "push_hard")
+SELF_FINANCE_PUSH_RELEASE_BONUS = 0.15
+SELF_FINANCE_PUSH_FAILURE_COST_MULTIPLIER = 1.15
+
+
 def attempt_self_finance(
     project: DevProject, rng: random.Random, available_money: float, years_since_last_release: int = 0,
+    stance: str = "negotiate",
 ) -> SelfFinanceOutcome:
     """The acquisition step: does the financing studio let this project go? A project already
     self-financed is a no-op here (already yours). Otherwise, roll studio_release_probability() —
@@ -870,15 +1062,36 @@ def attempt_self_finance(
     Doesn't touch momentum either way — this is a negotiation, not a development beat; the
     project's own progress is untouched by it. years_since_last_release: Session's to know (the
     real FullState.franchises calendar), same "this module stays money/world-agnostic otherwise"
-    convention available_money already follows."""
+    convention available_money already follows. stance (SELF_FINANCE_STANCES) is the real ask
+    behind this same roll — see the constants above for exactly what each one trades."""
     if project.self_financed:
         return SelfFinanceOutcome(project, acquired=True, just_acquired=False)
-    if rng.random() < studio_release_probability(project.momentum):
+    if stance not in SELF_FINANCE_STANCES:
+        raise ValueError(f"unknown self-finance stance: {stance}")
+    if stance == "pay_upfront":
+        cost = self_finance_buyout_cost(project.budget_ask, project.installment_number, years_since_last_release)
+        if cost <= available_money:
+            return SelfFinanceOutcome(replace(project, self_financed=True), acquired=True, just_acquired=True, cost_paid=cost)
+        return SelfFinanceOutcome(project, acquired=False, just_acquired=False, could_not_afford=True)
+    release_p = studio_release_probability(project.momentum)
+    if stance == "push_hard":
+        release_p = clamp(release_p + SELF_FINANCE_PUSH_RELEASE_BONUS, 0.0, 1.0)
+    if rng.random() < release_p:
         return SelfFinanceOutcome(replace(project, self_financed=True), acquired=True, just_acquired=True, released_free=True)
     cost = self_finance_buyout_cost(project.budget_ask, project.installment_number, years_since_last_release)
+    if stance == "push_hard":
+        cost *= SELF_FINANCE_PUSH_FAILURE_COST_MULTIPLIER
     if cost <= available_money:
         return SelfFinanceOutcome(replace(project, self_financed=True), acquired=True, just_acquired=True, cost_paid=cost)
     return SelfFinanceOutcome(project, acquired=False, just_acquired=False, could_not_afford=True)
+
+
+def _decay_momentum(project: DevProject) -> DevProject:
+    """The shared decay/death-floor shape behind both a failed greenlight attempt and a neglected
+    (not-this-quarter) project — same real cost either way."""
+    new_momentum = project.momentum * MOMENTUM_DECAY
+    dead = new_momentum < MOMENTUM_DEATH_FLOOR
+    return replace(project, momentum=new_momentum, quarters_in_dev=project.quarters_in_dev + 1, dead=dead)
 
 
 def apply_neglect(project: DevProject) -> DevProject:
@@ -890,22 +1103,22 @@ def apply_neglect(project: DevProject) -> DevProject:
     not neglect. Reuses advance_quarter's own decay/death shape rather than a second formula."""
     if project.frozen or project.dead:
         return project
-    new_momentum = project.momentum * MOMENTUM_DECAY
-    dead = new_momentum < MOMENTUM_DEATH_FLOOR
-    return replace(project, momentum=new_momentum, quarters_in_dev=project.quarters_in_dev + 1, dead=dead)
+    return _decay_momentum(project)
 
 
-def advance_quarter(project: DevProject, pkg_strength: float, rng: random.Random, bankability: float = 1.0) -> tuple[DevProject, bool]:
-    """Returns (new_project, greenlit). bankability: see greenlight_probability's own docstring."""
+def advance_quarter(
+    project: DevProject, pkg_strength: float, rng: random.Random, bankability: float = 1.0,
+    signature_fit_multiplier: float = 1.0,
+) -> tuple[DevProject, bool]:
+    """Returns (new_project, greenlit). bankability/signature_fit_multiplier: see
+    greenlight_probability's own docstring."""
     if project.frozen or project.dead:
         return project, False
 
     diff = difficulty(project.budget_ask)
     effective_momentum = project.momentum / momentum_budget_discount(diff)
-    p = greenlight_probability(pkg_strength, diff, effective_momentum, bankability)
+    p = greenlight_probability(pkg_strength, diff, effective_momentum, bankability, signature_fit_multiplier)
     if rng.random() < p:
         return replace(project, momentum=1.0), True
 
-    new_momentum = project.momentum * MOMENTUM_DECAY
-    dead = new_momentum < MOMENTUM_DEATH_FLOOR
-    return replace(project, momentum=new_momentum, quarters_in_dev=project.quarters_in_dev + 1, dead=dead), False
+    return _decay_momentum(project), False
