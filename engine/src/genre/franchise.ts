@@ -20,6 +20,24 @@ export function franchiseChance(audience: number, roi: number): number {
   return clamp(0.6 * fade(audience, 60, 8) * fade(roi, 1.3, 0.25), 0, 0.6);
 }
 
+/**
+ * How hard the studio holds onto a property it owns (part-09 §9, v33; the Python engine's
+ * studio_protectiveness). It grows with proven installments and with audience love, capped at 100.
+ */
+export function studioProtectiveness(installments: number, audience: number): number {
+  return clamp(9.0 * Math.min(installments, 8) + 0.7 * Math.max(0, audience - 50), 0, 100);
+}
+
+/** The price to buy a studio-owned franchise (part-09 §9, v34): recent gross × multiple × a protectiveness premium. */
+export function buyoutCost(trailingGross: number, protectiveness: number): number {
+  return 2.5 * Math.max(0, trailingGross) * (1 + 0.5 * (clamp(protectiveness, 0, 100) / 100));
+}
+
+/** The chance the studio refuses a sale at all (v33). Capped well short of certain. */
+export function buyoutRefusalChance(protectiveness: number): number {
+  return clamp(0.007 * clamp(protectiveness, 0, 100), 0, 0.7);
+}
+
 /** Each year a live franchise may greenlight its next installment. */
 export function sequelChance(lastAudience: number, yearsSince: number, installments: number): number {
   if (yearsSince < 1 || yearsSince > 6) return 0;

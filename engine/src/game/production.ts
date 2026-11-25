@@ -376,6 +376,8 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('installments', k, f.get('installment', film));
     fr.set('audience', k, audience);
     fr.set('lastYear', k, year);
+    // Recent earning power: this installment counts for 30%, the past for 70% (part-09 §9, v34).
+    fr.set('trailing', k, 0.7 * fr.get('trailing', k) + 0.3 * f.get('gross', film));
     fr.set('ev', k, ev);
     if (lead >= 0 && fr.get('lead', k) === lead) fr.set('indisp', k, clamp(fr.get('indisp', k) + indispensabilityGain(audience), 0, 100));
     else if (lead >= 0) { fr.set('lead', k, lead); fr.set('indisp', k, 12); }
@@ -394,6 +396,9 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('lastYear', id, year);
     fr.set('audience', id, audience);
     fr.set('alive', id, 1);
+    // The IP belongs to whoever financed the first installment: the player if self-financed, else the studio.
+    fr.set('playerOwned', id, (f.get('honours', film) & FILM_FLAGS.selfFinanced) !== 0 ? 1 : 0);
+    fr.set('trailing', id, f.get('gross', film));
     fr.set('first', id, film);
     fr.set('ev', id, ev);
     f.set('franchise', film, id);

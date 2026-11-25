@@ -51,6 +51,10 @@ export const STUDIOS = { kind: 'u8', cash: 'f32' } as const satisfies Schema;
 
 export const FRANCHISES = {
   studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32', ev: 'i32',
+  /** 1 when the player owns the IP (self-financed at the start): only the owner may make its sequels. 0 = the studio owns it. A 0 default keeps old saves studio-owned. */
+  playerOwned: 'u8',
+  /** Recency-weighted gross per installment, the base of a buyout price (part-09 §9, v34). */
+  trailing: 'f32',
 } as const satisfies Schema;
 
 export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5, development: 6 } as const;

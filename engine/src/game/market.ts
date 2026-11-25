@@ -262,6 +262,7 @@ export function slate(d: WorldDraft, seed: number): void {
     const year = yearOf(q);
     for (let k = 0; k < fr.size; k++) {
       if (!fr.get('alive', k)) continue;
+      if (fr.get('playerOwned', k)) continue; // the studio does not make sequels to IP it does not own
       const r = stream(seed, Purpose.franchise, k, year);
       if (!r.chance(sequelChance(fr.get('audience', k), year - fr.get('lastYear', k), fr.get('installments', k)))) continue;
       const kind = STUDIO_KINDS[s.get('kind', fr.get('studio', k))];

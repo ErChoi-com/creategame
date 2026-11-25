@@ -47,7 +47,8 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
   const fr = f.get('franchise', film);
   const pid = player(d).id;
   // You cannot hold out against yourself: a film you direct and act in skips the holdout (§14.9).
-  if (fr >= 0 && d.films.get('director', film) !== pid && d.franchises.get('lead', fr) === pid && d.franchises.get('indisp', fr) >= HOLDOUT_MIN_INDISPENSABILITY) {
+  // No studio to hold out against when the player owns the IP (no one else holds it).
+  if (fr >= 0 && d.films.get('director', film) !== pid && d.franchises.get('lead', fr) === pid && d.franchises.get('indisp', fr) >= HOLDOUT_MIN_INDISPENSABILITY && !d.franchises.get('playerOwned', fr)) {
     pushItem(d, { kind: 'holdout', film, about: 'holdout', options: [new SignAsIs(castRow), new HoldOut(castRow)], defaultIndex: 0, deadline: q }, [cause]);
     return;
   }

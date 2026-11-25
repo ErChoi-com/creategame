@@ -16,6 +16,7 @@ import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../contacts/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
+import { buyoutCost, buyoutRefusalChance, sequelChance, studioProtectiveness } from '../genre/franchise.ts';
 import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
 import { filmTitle, personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
@@ -485,6 +486,92 @@ export class SelfFinanceFilm extends WorldAction {
   }
 }
 
+/** A sequel to a franchise the player owns, self-financed. Only the owner can make it; the studio cannot. */
+export class SelfFinanceSequel extends WorldAction {
+  readonly key = 'sequel_self_finance';
+  readonly id: string;
+  constructor(readonly franchise: number) { super(); this.id = `sequel:self_finance:${franchise}`; }
+  /** Budget scales with installments the way a studio sequel does (market.ts), off the $0.5M self-finance base. */
+  private budget(w: World): number { return 0.5 * (1 + 0.08 * w.franchises.get('installments', this.franchise)); }
+  override cost(): Cost { return { quarters: 1, money: 0 }; }
+  override blocked(w: World): string | null {
+    const fr = w.franchises, k = this.franchise;
+    if (!fr.get('alive', k) || !fr.get('playerOwned', k)) return 'Not yours to make.';
+    const year = yearOf(w.q);
+    if (sequelChance(fr.get('audience', k), year - fr.get('lastYear', k), fr.get('installments', k)) === 0) return 'Too soon for a sequel.';
+    if (!freeNow(w)) return 'You’re booked.';
+    const cash = w.people.get('cash', w.player.id);
+    if (cash < this.budget(w)) return `Requires ${money(this.budget(w))} in personal cash.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    return {
+      id: this.id, group: 'directing', label: 'Make the next sequel yourself',
+      detail: `You own this franchise, so you can make the next installment without a studio. Self-financed: ${money(this.budget(w))}, and you keep the control.`,
+      cost: costWords({ quarters: 1, money: this.budget(w) }),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const p = d.people, fr = d.franchises, k = this.franchise, i = player(d).id;
+    const budget = 0.5 * (1 + 0.08 * fr.get('installments', k));
+    book(d, 1);
+    p.set('cash', i, p.get('cash', i) - budget);
+    const film = newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, fr.get('installments', k) + 1);
+    d.films.set('director', film, i);
+    d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
+    d.films.set('dirFee', film, 0.05);
+    d.films.set('dirPoints', film, 25.0);
+    p.set('role', i, p.get('role', i) | ROLE.director);
+    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    fr.set('lastYear', k, yearOf(d.field('q')));
+    const ev = d.emit('pitched', [i], { scale: 'sequel', success: true, film, studio: fr.get('studio', k), selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    onBooked(d, -1, film, true, ev);
+  }
+}
+
+/**
+ * Buy a studio-owned franchise (part-09 §9, v33–v34). One way; the studio may refuse, which costs
+ * only the attempt. Only a live franchise the studio still holds can be bought.
+ */
+export class BuyFranchise extends WorldAction {
+  readonly key = 'buy_franchise';
+  readonly id: string;
+  constructor(readonly franchise: number) { super(); this.id = `franchise:buyout:${franchise}`; }
+  private price(w: World): number {
+    const fr = w.franchises, k = this.franchise;
+    return buyoutCost(fr.get('trailing', k), studioProtectiveness(fr.get('installments', k), fr.get('audience', k)));
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const fr = w.franchises, k = this.franchise;
+    if (!fr.get('alive', k)) return 'The franchise is dead.';
+    if (fr.get('playerOwned', k)) return 'Already yours.';
+    if (w.people.get('cash', w.player.id) < this.price(w)) return `Requires ${money(this.price(w))} in personal cash.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const fr = w.franchises, k = this.franchise;
+    const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
+    return {
+      id: this.id, group: 'directing', label: 'Buy the franchise from the studio',
+      detail: `Buy the rights outright. Price ${money(this.price(w))}. The studio may refuse (about ${Math.round(buyoutRefusalChance(prot) * 100)}% chance); a refusal costs only the attempt. One-way: once bought, it stays yours.`,
+      cost: costWords({ quarters: 0, money: this.price(w) }),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const fr = d.franchises, k = this.franchise, i = player(d).id;
+    const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
+    const price = buyoutCost(fr.get('trailing', k), prot);
+    if (r.chance(buyoutRefusalChance(prot))) {
+      d.emit('buyout_refused', [i], { franchise: k, price });
+      return;
+    }
+    d.people.set('cash', i, d.people.get('cash', i) - price);
+    fr.set('playerOwned', k, 1);
+    d.emit('franchise_bought', [i], { franchise: k, price });
+  }
+}
+
 export class DevelopProject extends WorldAction {
   readonly key = 'develop_project';
   readonly id: string;
@@ -728,6 +815,18 @@ export function playerActions(w: World): WorldAction[] {
     out.push(new DevelopProject(scale));
   }
   out.push(new SelfFinanceFilm());
+  // Owners make the sequel themselves. A studio-owned franchise can be bought only by a director who has
+  // directed one of its installments (part-09 §9, v33: "a director who's crossed into directing their own installments").
+  const directed = new Set<number>();
+  for (let f = 0; f < w.films.count; f++) {
+    const fr = w.films.get('franchise', f);
+    if (fr >= 0 && w.films.get('director', f) === i) directed.add(fr);
+  }
+  for (let k = 0; k < w.franchises.count; k++) {
+    if (!w.franchises.get('alive', k)) continue;
+    if (w.franchises.get('playerOwned', k)) out.push(new SelfFinanceSequel(k));
+    else if (directed.has(k)) out.push(new BuyFranchise(k));
+  }
   for (const film of w.live) {
     if (w.films.get('stage', film) === STAGE.development && w.films.get('director', film) === i) {
       out.push(new PolishScript(film));
