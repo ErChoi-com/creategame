@@ -6,6 +6,7 @@
   "description": "Callback's game engine: a dependency-free TypeScript simulation of a Hollywood life and the industry around it.",
   "scripts": {
     "test": "vitest run",
+    "fuzz": "vite-node scripts/fuzz.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "bench": "vite-node scripts/bench.ts",
     "accept": "vite-node scripts/acceptance.ts",
