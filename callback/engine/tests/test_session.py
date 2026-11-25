@@ -8,6 +8,7 @@ import unittest
 from dataclasses import replace
 
 from callback.engine.actor.offers import Role
+from callback.engine.simulation._backgrounds import BACKGROUND_TABLE
 from callback.engine.simulation._franchises import FranchiseEntry
 from callback.engine.simulation.career import ProjectResult
 from callback.engine.simulation.session import Session
@@ -20,7 +21,7 @@ def _play_one_year(session: Session, max_attempts: int = 60) -> dict | None:
     for _ in range(max_attempts):
         if session.is_over():
             return None
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             session.decline_board()
@@ -56,6 +57,26 @@ class TestCharacterCreation(unittest.TestCase):
         session = Session(seed=3)
         session.start("regional_stage", "work")
         self.assertEqual(session.age(), 33)
+
+    def test_start_without_actor_attrs_keeps_background_driven_stats(self):
+        session = Session(seed=30)
+        session.start("conservatory", "work")
+        self.assertEqual(session.state.actor.attrs, BACKGROUND_TABLE["conservatory"][2].clamped())
+
+    def test_start_applies_and_clamps_actor_attrs_override(self):
+        session = Session(seed=31)
+        session.start("conservatory", "work", actor_attrs={"craft": 150.0, "presence": 10.0})
+        self.assertEqual(session.state.actor.attrs.craft, 100.0)  # clamped
+        self.assertEqual(session.state.actor.attrs.presence, 10.0)
+        self.assertEqual(
+            session.state.actor.attrs.instinct,
+            BACKGROUND_TABLE["conservatory"][2].clamped().instinct,
+        )
+
+    def test_start_rejects_unknown_actor_attr_key(self):
+        session = Session(seed=32)
+        with self.assertRaises(ValueError):
+            session.start("conservatory", "work", actor_attrs={"not_a_real_attr": 1.0})
 
 
 class TestOfferBoardTypes(unittest.TestCase):
@@ -196,6 +217,112 @@ class TestFullProjectFlow(unittest.TestCase):
             self.assertIsInstance(label, str)
 
 
+def _play_role(session: Session, index: int) -> None:
+    """Minimal accept -> deal -> prep -> shoot -> release cycle for one board index, matching
+    _play_one_year's own per-role steps — factored out here so a multi-role test can run it more
+    than once in the same year."""
+    session.accept(index)
+    session.choose_deal(want_approvals=False)
+    session.choose_prep("table_work")
+    for _ in range(3):
+        session.play_scene({d: "with" for d, _ in session.dial_options()})
+    session.choose_release("wide")
+
+
+class TestMultipleRolesPerYear(unittest.TestCase):
+    """v29 — playtesting/balance-tooling addition: actor_quarters_remaining_this_year() already
+    modeled a role's own real time cost (quarters_for_role()); these confirm a second, smaller
+    role can actually spend the quarters a first, cheap role left over, that a second LEAD role
+    is refused regardless of quarters, and that a year with no leftover quarters refuses a second
+    role outright. Board entries are hand-built (not drawn from offer_board()) so the billing/
+    budget combination under test is deterministic rather than left to RNG luck."""
+
+    def _inject_board(self, session: Session, roles: list[Role]) -> None:
+        session._board = list(roles)
+        session._board_would_offer = [True] * len(roles)
+
+    def test_second_bit_role_fits_when_quarters_remain(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        cheap_lead = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        cheap_bit = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="bit",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [cheap_lead, cheap_bit])
+        _play_role(session, 0)
+        self.assertEqual(session._roles_accepted_this_year, 1)
+        _play_role(session, 1)
+        self.assertEqual(session._roles_accepted_this_year, 2)
+        self.assertEqual(session.state.actor.credits, 2)
+
+    def test_second_lead_role_is_refused_regardless_of_quarters(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        cheap_lead_a = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        cheap_lead_b = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [cheap_lead_a, cheap_lead_b])
+        _play_role(session, 0)
+        with self.assertRaises(ValueError):
+            session.accept(1)
+        self.assertEqual(session._roles_accepted_this_year, 1)
+
+    def test_second_role_refused_once_quarters_are_spent(self):
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        tentpole = Role(
+            project_id="a", genre="action", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=300.0,
+            gatekeeper="studio_tentpole",
+        )
+        cheap_bit = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="bit",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=1.5,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [tentpole, cheap_bit])
+        _play_role(session, 0)
+        self.assertEqual(session.actor_quarters_remaining_this_year(), 0)
+        with self.assertRaises(ValueError):
+            session.accept(1)
+
+    def test_default_single_role_year_is_unchanged(self):
+        """No second accept() call at all — the ordinary, single-role case every existing caller
+        already uses — still behaves exactly as before: the rest of the board resolves (now at
+        end_year() instead of inside accept(), see its own note) and credits land at 1."""
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        lead = Role(
+            project_id="a", genre="drama", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=2.0,
+            gatekeeper="prestige_auteur",
+        )
+        other = Role(
+            project_id="b", genre="comedy", archetype="leading_hero", billing="lead",
+            char_age=35, type_strictness=0.5, difficulty=10, budget_for_role=3.0,
+            gatekeeper="prestige_auteur",
+        )
+        self._inject_board(session, [lead, other])
+        _play_role(session, 0)
+        declined_before = len(session.state.declined)
+        session.end_year()
+        self.assertEqual(session.state.actor.credits, 1)
+        self.assertEqual(len(session.state.declined), declined_before + 1)
+
+
 class TestRatingFlow(unittest.TestCase):
     def test_rating_preview_available_right_after_accept(self):
         """The palette (and so RatingScore) is fixed at accept() time — a preview is real and
@@ -203,7 +330,7 @@ class TestRatingFlow(unittest.TestCase):
         for seed in range(20):
             session = Session(seed=seed)
             session.start("conservatory", "work")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 continue
@@ -213,6 +340,27 @@ class TestRatingFlow(unittest.TestCase):
             self.assertIsInstance(preview["cut_available"], bool)
             return
         self.skipTest("no offer came through across 20 seeds — RNG variance, not a bug")
+
+    def test_preview_applies_the_animation_rating_offset_same_as_the_real_resolution(self):
+        """v31 — rating_preview() was computing rating_score() without role.is_animation at all
+        (career.py's own real resolution path always has), so an animated project's preview
+        silently ignored rating.ANIMATION_RATING_OFFSET (-18) and could show a harsher band than
+        the project would actually resolve to. Confirms the preview now reads the exact same
+        rating_score() inputs career.py's real resolution does."""
+        from callback.engine.actor.rating import rating_band, rating_score
+        session = Session(seed=1)
+        session.start("conservatory", "work")
+        animated_role = Role(
+            project_id="a", genre="horror", archetype="everyman", billing="lead", char_age=35,
+            type_strictness=0.5, difficulty=10, budget_for_role=5.0, gatekeeper="studio_tentpole",
+            is_animation=True,
+        )
+        session._board = [animated_role]
+        session._board_would_offer = [True]
+        session.accept(0)
+        preview = session.rating_preview()
+        expected = rating_band(rating_score(session._palette.intensity, "horror", True))
+        self.assertEqual(preview["band"], expected)
 
     def test_a_played_project_reports_a_real_rating_band(self):
         session = Session(seed=7)
@@ -232,7 +380,7 @@ class TestRatingFlow(unittest.TestCase):
         for seed in range(40):
             session = Session(seed=seed)
             session.start("conservatory", "work")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if not available:
                 continue
@@ -288,7 +436,7 @@ class TestMarketingPush(unittest.TestCase):
         for _ in range(30):
             if session.is_over():
                 self.skipTest("no offer came through — RNG variance, not a bug")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             avail = [o for o in board if o["available"]]
             if not avail:
                 session.decline_board()
@@ -309,7 +457,7 @@ class TestMarketingPush(unittest.TestCase):
         for _ in range(30):
             if session.is_over():
                 self.skipTest("career ended before a second offer came through — RNG variance")
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             avail = [o for o in board if o["available"]]
             if not avail:
                 session.decline_board(); session.end_year()
@@ -330,7 +478,7 @@ def _get_to_prep(session: Session, max_attempts: int = 60) -> bool:
     for _ in range(max_attempts):
         if session.is_over():
             return False
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"] and o.get("project_type") != "series"]
         if not available:
             session.decline_board()
@@ -574,7 +722,7 @@ class TestFestivalBidding(unittest.TestCase):
 
 class TestMultiPictureDeal(unittest.TestCase):
     def _accept_any_role(self, session: Session) -> bool:
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         avail = [o for o in board if o["available"]]
         if not avail:
             return False
@@ -669,7 +817,7 @@ class TestSpinoff(unittest.TestCase):
     def test_launching_guarantees_installment_one_on_the_next_board(self):
         session = Session(seed=57)
         session.start("conservatory", "work")
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         avail = [o for o in board if o["available"]]
         if not avail:
             self.skipTest("no offer came through — RNG variance, not a bug")
@@ -728,7 +876,10 @@ class TestSceneOrientation(unittest.TestCase):
             self.assertIsInstance(label, str)
 
     def test_generous_orientation_credits_the_costar_a_favour(self):
-        session = Session(seed=22)
+        # Reselected after Session.audition() started consuming real rng draws at a different
+        # point than before, which shifts a fixed seed's downstream outcomes — seed=22 no longer
+        # reaches this scenario the same way; seed=1 was confirmed against the current sequence.
+        session = Session(seed=1)
         session.start("conservatory", "work")
         if not _get_to_prep(session):
             self.skipTest("no offer came through — RNG variance, not a bug")
@@ -750,7 +901,7 @@ def _force_series_role(session: Session, n_episodes: int = 4, renewable: bool = 
     already use (e.g. TestBoxOfficeBonus manipulating session.state.actor.standing directly)."""
     from callback.engine.simulation.career import generate_palette
     for _ in range(max_attempts):
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             session.decline_board()
@@ -951,7 +1102,7 @@ class TestRolodexAndLeverageReachable(unittest.TestCase):
         from callback.engine.actor.offers import quarters_for_role
         session = Session(seed=41)
         session.start("conservatory", "work")
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if not available:
             self.skipTest("no offer came through this seed — RNG variance, not a bug")
@@ -966,6 +1117,59 @@ class TestRolodexAndLeverageReachable(unittest.TestCase):
         session.start("conservatory", "work")
         session.disappear()
         self.assertEqual(session.actor_quarters_remaining_this_year(), 0)
+
+    def test_scarcity_return_bonus_is_applied_then_spent(self):
+        # leverage.catalogue.scarcity_return_bonus was computed by nobody — disappear() banked a
+        # real Scarcity number but nothing ever turned it into the offer-quality/fee bump on
+        # return. offer_board() now applies it the moment the next board is generated, and spends
+        # it: scarcity resets to 0 so a second board in a row doesn't double-dip the same bonus.
+        session = Session(seed=43)
+        session.start("conservatory", "work")
+        session.offer_board()
+        session.disappear()
+        self.assertGreater(session.leverage_status()["scarcity"], 0)
+        session.offer_board()
+        self.assertNotEqual(session._scarcity_bonus, (0.0, 1.0))
+        self.assertEqual(session.leverage_status()["scarcity"], 0.0)
+        session.offer_board()
+        self.assertEqual(session._scarcity_bonus, (0.0, 1.0))
+
+    def test_theatre_season_costs_two_quarters_and_grants_prestige_and_craft(self):
+        session = Session(seed=44)
+        session.start("conservatory", "work")
+        self.assertTrue(session.theatre_season_available())
+        prestige_before = session.state.actor.standing["prestige"]
+        craft_before = session.state.actor.attrs.craft
+        message = session.theatre_season()
+        self.assertIsInstance(message, str)
+        self.assertEqual(session.actor_quarters_remaining_this_year(), 2)
+        self.assertGreater(session.state.actor.standing["prestige"], prestige_before)
+        self.assertGreater(session.state.actor.attrs.craft, craft_before)
+
+    def test_theatre_season_refuses_without_two_clear_quarters(self):
+        session = Session(seed=45)
+        session.start("conservatory", "work")
+        session.theatre_season()
+        session.theatre_season()  # spends the year's last two quarters
+        self.assertFalse(session.theatre_season_available())
+        refused = session.theatre_season()
+        self.assertIn("Not enough", refused)
+
+    def test_blacklist_and_recommend_are_reachable_and_feed_leverage_state(self):
+        # The read side (decline_and_resolve honoring blacklisted/recommended on recast) was
+        # already wired; blacklist()/recommend() themselves were never callable by a player.
+        session = Session(seed=46)
+        session.start("conservatory", "work")
+        npc_id = session.rolodex_summary()[0]["id"]
+        self.assertNotIn(npc_id, session.state.leverage.blacklisted)
+        message = session.blacklist(npc_id)
+        self.assertIsInstance(message, str)
+        self.assertIn(npc_id, session.state.leverage.blacklisted)
+
+        other_id = session.rolodex_summary()[-1]["id"]
+        self.assertNotIn(other_id, session.state.leverage.recommended)
+        session.recommend(other_id)
+        self.assertIn(other_id, session.state.leverage.recommended)
 
 
 class TestAwardsReachable(unittest.TestCase):
@@ -1162,7 +1366,7 @@ class TestObituary(unittest.TestCase):
         for _ in range(10):
             if session.is_over():
                 break
-            board = session.offer_board()
+            board = session.resolve_all_auditions(session.offer_board())
             available = [o for o in board if o["available"]]
             if available:
                 session.accept(available[0]["index"])

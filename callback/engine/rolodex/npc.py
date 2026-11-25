@@ -42,6 +42,17 @@ ALLY_AFFINITY_THRESHOLD = 50.0
 LOYAL_AFFINITY_THRESHOLD = 70.0
 ESTRANGED_GRUDGE_THRESHOLD = 40.0
 
+# design/part-04 §4.12 — "getting onto a great director's roster (affinity > 70, achieved through
+# 2+ good collaborations) means recurring direct offers … an enormous, earnable, losable asset",
+# and §10.0's own transition table names Ally -> Loyal as `affinity >= 70` AND `onLoyaltyRoster`.
+#
+# `on_loyalty_roster` was a stored bool that NOTHING EVER WROTE, so it was False for every NPC for
+# the whole life of a run. That made LOYAL unreachable, and LEGACY (the only other route) is never
+# assigned either — which made obituary_summary()'s `kept` structurally always empty. The obituary
+# has therefore always reported "Nobody from the work is still in your life" as a guaranteed
+# output rather than as an observation about the career.
+LOYALTY_ROSTER_MIN_PROJECTS = 2
+
 # §10.0's InteractionEffect multiplier: serves their Agenda / neutral / ignores it.
 AGENDA_SERVED_MULT = 1.6
 AGENDA_NEUTRAL_MULT = 1.0
@@ -58,10 +69,30 @@ class NPC:
     grudge: float = 0.0
     shared_projects: int = 0
     last_contact_year: int | None = None
-    on_loyalty_roster: bool = False
     relationship_state: str = STRANGER
+    # §10.0 — "a director you haven't worked with in fifteen years has not been standing still".
+    # Careers need an age to end on; see rolodex/careers.py for the yearly pass that uses it.
+    age: int = 40
+    # The year their career ended, or None while it hasn't. Carried on the NPC rather than in a
+    # separate ledger so the trades can report a retirement without anything having to remember it
+    # for them — §10.0 lists "a retirement" among the things the digest exists to say.
+    retired_year: int | None = None
     active: bool = True  # False once retired/dead — becomes "legacy" and stops taking interactions
     standing: StandingModel | None = None  # only populated for tracked NPCs (rolodex.py)
+
+    @property
+    def on_loyalty_roster(self) -> bool:
+        """§4.12's roster, DERIVED rather than stored — it is a fact about the history two other
+        fields already record, and a stored copy is a third thing to keep in step (it was never
+        kept in step; it was never written at all).
+
+        Directors keep a stable of actors they cast repeatedly, which is what makes this the
+        relationship worth building: it is earnable through work rather than through the Rolodex's
+        paid interactions, and it is losable the moment affinity falls back."""
+        return (
+            self.shared_projects >= LOYALTY_ROSTER_MIN_PROJECTS
+            and self.affinity >= LOYAL_AFFINITY_THRESHOLD
+        )
 
     def clamped(self) -> "NPC":
         return replace(self, affinity=clamp(self.affinity, -100.0, 100.0), grudge=clamp(self.grudge, 0.0, 100.0))
@@ -106,4 +137,11 @@ def generate_npc(rng: random.Random, npc_id: str, npc_type: str | None = None) -
             "affection": Meter("affection", clamp(rng.gauss(30, 20), 0, 100)),
             "notoriety": Meter("notoriety", clamp(rng.gauss(10, 12), 0, 100)),
         })
-    return NPC(npc_id=npc_id, name=name, npc_type=npc_type, agenda=agenda, standing=standing)
+    from callback.engine.rolodex.careers import sample_start_age
+
+    return NPC(
+        npc_id=npc_id, name=name, npc_type=npc_type, agenda=agenda, standing=standing,
+        # The cast is a working population, not a cohort — agents in their thirties and character
+        # actors in their seventies are at the same party.
+        age=sample_start_age(npc_id),
+    )

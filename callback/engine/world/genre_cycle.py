@@ -29,7 +29,20 @@ def booming_genres(heat: dict[str, float]) -> list[str]:
 
 
 def busting_genres(heat: dict[str, float], all_genres: tuple[str, ...]) -> list[str]:
-    return [g for g in all_genres if heat.get(g, 0.0) <= BUST_THRESHOLD]
+    """Genres the market has actually gone off — which requires the market to have an opinion.
+
+    This used to read `heat.get(g, 0.0) <= BUST_THRESHOLD`, so a genre with NO HISTORY YET counted
+    as dead. `heat` starts empty and only accumulates when a film in that genre resolves, so every
+    genre was busting on day one and the trades opened a brand-new run with "Drama scripts are dead
+    on arrival this year" before the player had made anything.
+
+    Absence is not coldness, and the rest of the module already agrees: booming_genres() iterates
+    heat.items() and so never fires on a genre it knows nothing about, and genre_demand() reads an
+    absent genre as the neutral 50.0 baseline. This is the same rule, applied to the third place.
+
+    `all_genres` still orders the result, so the caller's own genre order is preserved.
+    """
+    return [g for g in all_genres if g in heat and heat[g] <= BUST_THRESHOLD]
 
 
 def genre_demand(heat: dict[str, float], genre: str, base: float = 50.0) -> float:

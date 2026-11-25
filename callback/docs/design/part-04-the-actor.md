@@ -444,9 +444,23 @@ Zeitgeist   = AudienceScore + 0.5·(GenreDemand − 50) + N(0, 12)     // "did i
                                                                      // asserted
 Legs        = clamp(1.7 + 0.048·(AudienceScore − 50)
                      + 0.032·max(0, Zeitgeist − 70)^1.5, 1.15, 8.0)
-Gross       = Opening × Legs
+Gross       = Opening × Legs × Breakout
 ROI         = (0.62 × Gross) / (Budget + Marketing)
 ```
+
+**§4.10a — Breakout: the "Obsession" case.** A real-world $750K horror film crossing $400M worldwide (2026) is outside anything the formulas above can produce even at every input maxed: Opening scales close to linearly with Budget, and Legs is hard-capped at 8.0, so a $2–4M project's ceiling tops out around 20x its own budget no matter how good the film or how lucky the PostLuck roll. Real runaway word-of-mouth anomalies — the kind no combination of ProjectQuality/CastStarPower/GenreDemand explains — are a second, independent, budget-decaying roll on top of the normal one:
+
+```
+P(Breakout)     = BreakoutProbFloor + (BreakoutProbAtZero − BreakoutProbFloor) × 2^(−Budget / BreakoutProbHalfLife)
+Ceiling(Budget) = 1 + (BreakoutCeilAtZero − 1) × 2^(−Budget / BreakoutCeilHalfLife)
+Breakout        = 1.0                                            // no trigger — the common case
+                  or BreakoutFloorMult + (Ceiling − BreakoutFloorMult) × U(0,1)^3   // triggered
+
+BreakoutProbAtZero = 0.004    BreakoutProbHalfLife = 5.0    BreakoutProbFloor = 0.00002
+BreakoutCeilAtZero = 30.0     BreakoutCeilHalfLife = 6.0    BreakoutFloorMult = 1.3
+```
+
+Cubing the second roll skews a trigger toward its floor — most breakouts are a modest, real jump; landing near the ceiling is rare even conditional on triggering at all. The mechanic only ever touches Gross (and so ROI, and everything downstream that reads them) — ProjectQuality/FilmCriticScore/AudienceScore are untouched, so this never explains why a film is *good*, only how far a good-or-lucky-or-neither one can run commercially. It decays to a genuine no-op by tentpole scale: at $170M, P(Breakout) ≈ 0.002% and the ceiling rounds to 1.00x — a big-budget film gets the same odds and the same ceiling it always had. A 200,000-trial sweep at $2–4M budgets puts the observed maximum gross at 140–200x budget (in the real Obsession's own order of magnitude) while triggering only ~0.24–0.33% of the time; the untriggered 99.7% of films are bit-for-bit unaffected.
 
 **And now the payoff — your Standing gains are computed from these, per §4.3's corrected formula.** (The original draft of this section duplicated the Standing math here, with the pre-fix constants — see §4.3 for the one live definition and why the version that used to live here was wrong.)
 
@@ -483,9 +497,11 @@ Not a die roll at the end of the year — a **strategic mini-season occupying on
 ```
 BuzzScore = 0.34·YourNotices     + 0.20·FilmCriticScore
           + 0.14·CampaignSpend   + 0.12·Prestige
-          + 0.10·NarrativeBonus  + 0.10·CategoryAdvantage
+          + NarrativeBonus       + CategoryAdvantage
           + N(0, 9)
 ```
+
+NarrativeBonus and CategoryAdvantage are added at full scale, not weighted like the four terms above — they're already real, final-size point deltas (the table below, and "CategoryAdvantage +18"), the same sizing Vote splitting's own −9 carries. An earlier pass weighted them at 0.10 each, the same "score fed a weight sized for it" mismatch CampaignSpend needed its own fix for — a stated "+20" posthumous narrative was landing as a real +2.0.
 
 Note it reads `YourNotices`, not `YourPerformance`. **Awards do not reward being good; they reward being *seen* to be good.** A brilliant turn in a film nobody reviewed scores badly here — which is both true and a good reason to care about release strategy.
 

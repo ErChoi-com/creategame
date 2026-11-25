@@ -13,8 +13,14 @@ TRACKED_SIZE = 8
 RIVAL_COLLISION_THRESHOLD = 3
 
 # tracking_score weights — §4.12: "chosen dynamically: whoever you've worked with most, plus
-# anyone currently holding a grudge or owing a favour."
-CONTACT_WEIGHT = 1.0
+# anyone currently holding a grudge or owing a favour." shared_projects is a real career count
+# (realistically 0-10 over a run), not a 0-100 score like grudge/affinity — CONTACT_WEIGHT=1.0
+# left "worked with most" numerically inert against GRUDGE_WEIGHT*grudge (up to 120) and
+# STAKES_WEIGHT*affinity (up to 60), the same score-vs-count scale mismatch awards.buzz_score's
+# own campaign_spend/narrative_bonus terms needed fixing for. Raised so a frequent collaborator
+# (6-8 shared films) lands in the same rough range as a real grudge or a strong relationship,
+# restoring the doc's first-listed criterion instead of leaving it a rounding error.
+CONTACT_WEIGHT = 6.0
 RECENCY_WEIGHT = 8.0  # a bonus for contact within the last few years, decaying with time
 GRUDGE_WEIGHT = 1.2
 STAKES_WEIGHT = 0.6  # abs(affinity) as a proxy for "this relationship matters, good or bad"

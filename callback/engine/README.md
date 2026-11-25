@@ -20,7 +20,7 @@ world/        guilds, strikes, genre cycles, the background industry + trades di
 genre/        the franchise sequel-value curve (§9.5)
 studio/       slate-tier economics and the Marketing curve (§8.2)
 simulation/   career.py + full_career.py (orchestration), verify.py (verification against
-              design/part-14), session.py (the player-facing façade), cli.py (the terminal game)
+              design/part-14), session/ (the player-facing façade, split into domain mixins), cli.py (the terminal game)
 tests/        unit tests for every package above, including regression tests for the two
               v9-fixed constants
 ```
@@ -120,8 +120,13 @@ actually making rather than life/politics side systems:
 
 - **Script notes** (`actor/script_notes.py`, design §5.15) — if the Deal secured script approval,
   you get a real say before the shoot: push for clarity (audience up, critics down), ambiguity
-  (critics up, audience down, a shot at a cult-classic bonus), your part (you read better, the
-  script reads worse), or the whole film (no personal upside, but the film itself gets better).
+  (critics up, audience down), your part (you read better, the script reads worse), or the whole
+  film (no personal upside, but the film itself gets better).
+  *(This used to promise ambiguity "a shot at a cult-classic bonus". It does not: design/part-09
+  §9.9's cult film is unbuilt, and `ScriptNoteEffect.cult_chance_bonus` — which IS computed,
+  weighted per author, and summed — reaches resolution and is dropped. The claim is removed rather
+  than the field, because the field is the right hook for §9.9 when it gets built; see
+  .planning/09-CULT-FILMS-PLAN.md.)*
   `Session.script_notes_available()` / `script_note_options()` / `choose_script_note()`.
 - **Scene-partner orientation** — `actor/positions.py`'s `generosity()`/`upstaging()` formulas
   existed but were never called from anywhere; picking a tracked Rolodex co-star and choosing to
@@ -289,16 +294,18 @@ read `simulation/_relationships.py` already applies to a studio you've burned.
 
 **Franchise spin-offs — indispensability becomes a new property, not just a bigger recast cost**
 (`simulation/_franchises.create_spinoff_entry`/`spinoff_available`). Once a character's
-Indispensability crosses `SPINOFF_INDISPENSABILITY_THRESHOLD`, the actor can pitch a spin-off:
+Indispensability crosses that franchise's own `spinoff_bar` (a per-franchise trait, centred on `SPINOFF_INDISPENSABILITY_THRESHOLD`), the actor can pitch a spin-off:
 a brand-new franchise, same studio and genre as the parent, seeded with a real head-start audience
 bonus off the parent's own indispensability rather than starting cold. It guarantees its own
 installment 1 on the next `offer_board()`, reusing the same guaranteed-listing plumbing multi-
 picture deals use.
 
 **Franchise sequels now read spacing, not just prior reception** (`genre/franchise.
-spacing_modifier()`). A sequel rushed out within `FATIGUE_WINDOW_YEARS` of the last installment
-reads as oversaturated (a real audience-score penalty); one given real room to breathe
-(`ANTICIPATION_GAP_YEARS`+) earns a genuine anticipation bonus instead. Composed directly into
+spacing_modifier()`). A sequel rushed out well short of the franchise's own `ideal_gap`
+reads as oversaturated (a real audience-score penalty that deepens the more it is rushed); one given real room to breathe
+earns a growing anticipation bonus instead. v41: franchises carry a per-franchise
+`FranchiseTraits` personality (drawn once from the franchise id via `traits_for()`), and each film's bonus gets a
+one-time wobble from the passed rng; dormancy, reboot and spin-off edges are fades or per-franchise values, not walls. Composed directly into
 `franchise_audience_bonus()` alongside the existing prior-reception scaling — a well-loved
 franchise released too fast can still underperform a modest one that was paced well.
 

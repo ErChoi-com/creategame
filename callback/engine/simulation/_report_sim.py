@@ -45,6 +45,7 @@ def run(seed: int) -> None:
         if session.is_over():
             break
         board = session.offer_board()
+        board = session.resolve_all_auditions(board)
         available = [o for o in board if o["available"]]
         if not available:
             session.decline_board()

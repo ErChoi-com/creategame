@@ -1,7 +1,7 @@
-"""design/part-04-the-actor.md §4.1 — the actor's seven 0-100 attributes.
+"""design/part-04-the-actor.md §4.1 — the actor's six 0-100 attributes.
 
 Craft, Instinct, Presence, Resilience are "core": they drive the Performance roll (§4.7).
-Voice, Physicality, Look are "gates": they decide what roles are reachable at all and never
+Physicality and Look are "gates": they decide what roles are reachable at all and never
 appear in the Performance roll itself.
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from dataclasses import dataclass, fields, replace
 from callback.engine.core.util import clamp
 
 CORE_ATTRS = ("craft", "instinct", "presence", "resilience")
-GATE_ATTRS = ("voice", "physicality", "look")
+GATE_ATTRS = ("physicality", "look")
 
 # v9 fix (§4.1): "Your Spotlight floor = 0.42 x Presence — was 0.10; at that weight the floor could
 # never bind against a Spotlight mean of 58, so the verb never actually fired for anyone." At 0.42
@@ -25,7 +25,6 @@ class Attributes:
     craft: float = 50.0
     instinct: float = 50.0
     presence: float = 50.0
-    voice: float = 50.0
     physicality: float = 50.0
     look: float = 50.0
     resilience: float = 50.0
@@ -39,7 +38,6 @@ class Attributes:
         return replace(
             self,
             presence=self.presence - (0.5 if age > 55 else 0.0),
-            voice=self.voice - (1.0 if age > 60 else 0.0),
             physicality=self.physicality - (2.0 if age > 45 else 0.0),
         ).clamped()
 

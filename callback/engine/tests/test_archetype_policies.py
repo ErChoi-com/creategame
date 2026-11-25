@@ -69,15 +69,18 @@ class TestFranchiseMaximizer(unittest.TestCase):
 
         # Franchise offers are randomly generated — a single seed isn't guaranteed to reach the
         # multi-picture-deal Standing threshold (MULTI_PICTURE_MIN_STANDING=40.0) within a 40-year
-        # window, so try a small fixed seed set and use the first one that gets there.
+        # window, so try a small fixed seed set and use the first one that gets there. Reselected
+        # after the audition mechanic (Session.audition()) started consuming real rng draws at a
+        # different point than before, which shifts which seeds land where within 40 years —
+        # these five were confirmed to reach it under the current RNG sequence.
         reached_deal = False
-        for seed in (3, 7, 21):
+        for seed in (4, 6, 9, 10, 23):
             visited: Counter = Counter()
             franchise_maximizer(seed=seed, years=40, visited=visited)
             if visited["multi_picture_deal.sign"] > 0:
                 reached_deal = True
                 break
-        self.assertTrue(reached_deal, "expected at least one of seeds [3, 7, 21] to sign a multi-picture deal within 40 years")
+        self.assertTrue(reached_deal, "expected at least one of seeds [4, 6, 9, 10, 23] to sign a multi-picture deal within 40 years")
 
 
 class TestIndiePurist(unittest.TestCase):

@@ -34,13 +34,13 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. At least 8 distinct scripted playtest policies exist representing different archetypes/goals (e.g. prestige-chaser, franchise-maximizer, indie-purist, risk-averse, gambler, director-track, family-first, burnout-avoider), built by extending the existing `_full_data_report.py` / `_quality_report.py` / `_smart_report.py` / `_sim_policy_shared.py` infrastructure rather than a parallel harness.
   3. Cross-referencing the policy set against the decision map shows every cataloged option is reachable by at least one policy — zero decision points go untested by the policy set.
 
-**Plans**: 5/5 plans executed
+**Delivered** (see `01-SUMMARY.md` for the result and the flagged balance findings):
 
-- [x] 01-01-PLAN.md — decision-map.md catalog + coverage tool + prestige_chaser/franchise_maximizer archetypes (tracer)
-- [x] 01-02-PLAN.md — indie_purist, risk_averse, gambler archetypes (acting-lane coverage)
-- [x] 01-03-PLAN.md — director_track archetype (all director-only coverage gaps)
-- [x] 01-04-PLAN.md — family_first, burnout_avoider archetypes (completes the 8-archetype minimum)
-- [x] 01-05-PLAN.md — full coverage-check run, gap closure, zero-gap gate test
+- [x] `decision-map.md` catalog + `_decision_coverage.py` tool + prestige_chaser/franchise_maximizer
+- [x] indie_purist, risk_averse, gambler archetypes (acting-lane coverage)
+- [x] director_track archetype (all director-only coverage gaps)
+- [x] family_first, burnout_avoider archetypes (completes the 8-archetype minimum)
+- [x] full coverage-check run, gap closure, zero-gap gate test
 
 ### Phase 2: Automated Sweep Infrastructure
 

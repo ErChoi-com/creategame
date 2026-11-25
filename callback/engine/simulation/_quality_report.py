@@ -67,6 +67,7 @@ def _offer_fit_score(session: Session, offer: dict) -> float:
 
 
 def _pick_best_offer(session: Session, board: list[dict]) -> dict | None:
+    board = session.resolve_all_auditions(board)
     available = [o for o in board if o["available"]]
     if not available:
         return None
@@ -131,7 +132,9 @@ def run(seed: int, years: int = 60) -> None:
         board = session.offer_board()
         print(f"  OFFER BOARD — {len(board)} listing(s):")
         for o in board:
-            tag = "GUARANTEED" if o.get("guaranteed") else ("available" if o["available"] else "no offer came through")
+            tag = "GUARANTEED" if o.get("guaranteed") else (
+                "available" if o["available"] else "auditionable" if o["can_audition"] else "no offer came through"
+            )
             fit = round(_offer_fit_score(session, o), 1) if o["available"] else "-"
             print(f"    [{o['index']}] {o['genre']:<9} {o['billing']:<10} ${o['budget_millions']:>7.1f}M budget  "
                   f"${o['fee_millions']:>6.2f}M fee  {o['studio_name']:<22} fit={fit:<5} — {tag}")

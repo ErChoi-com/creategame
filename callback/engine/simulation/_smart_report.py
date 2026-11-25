@@ -96,7 +96,7 @@ def run(seed: int, years: int = 60, quiet: bool = False) -> dict:
 
     for year in range(years):
         # ---- acting: take the best offer on the board, or spend quarters on Rolodex/Leverage ----
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         best = _best_offer(board)
         if best is not None:
             session.accept(best["index"])

@@ -148,13 +148,41 @@ def fatigue_band(agent_tier: str, applications_already_this_year: int) -> str:
 
 
 # --- Get work that wasn't offered you: Ask your agency to package (§6.6, requires Powerhouse) ---
+#
+# The row read "Powerhouse agent | Guaranteed offer, no audition, 15% forever" and this constant
+# sat here with nothing reading it: the whole agent-tier ladder topped out at "your own cold
+# submissions land better," so the reward for reaching the top rung was more of the same thing you
+# were already doing rather than a different kind of career. This is the rung's actual payoff —
+# the one action where you stop asking and the agency asks for you.
 PACKAGE_OFFER_FEE_SHARE = 0.15  # "guaranteed offer, no audition, 15% forever"
+PACKAGE_OFFER_TIER = "powerhouse"
+
+# How many roles the agency reads before handing you one. The packaged part is the MEDIAN of this
+# pool (actor.offers.median_by_stature), so the pool size is really "how well does the agency know
+# your range" — and it is odd on purpose, so the median is a real sampled role sitting in the
+# middle rather than a coin-flip between two.
+#
+# Nine is enough for the middle to be stable (the extremes at either end stop moving it) and small
+# enough that the middle still drifts with the market and with your own Standing year to year.
+# Fewer than about five and one unlucky sample swings the answer; many more and the packaged offer
+# converges on the same part forever, which would make the verb boring rather than dependable.
+PACKAGE_CANDIDATE_POOL = 9
+
+
+def can_package(agent_tier: str) -> bool:
+    return agent_tier == PACKAGE_OFFER_TIER
 
 
 @dataclass(frozen=True)
 class LeverageState:
     agent_tier: str = "unrepresented"
     scarcity: float = 0.0
+    # §6.6 — "15% forever". Set the first time you let the agency package you and never cleared:
+    # the packaging fee is a permanent cut of everything you earn from then on, not a fee on the
+    # one film. That permanence is the entire cost of the verb — the offer itself is free, always
+    # lands, and never needs an audition, so the price has to be something you keep paying long
+    # after you have forgotten which job you took to get it.
+    package_commission: float = 0.0
     blacklisted: frozenset[str] = field(default_factory=frozenset)
     recommended: dict[str, float] = field(default_factory=dict)
     favours: FavourLedger = field(default_factory=FavourLedger)

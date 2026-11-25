@@ -24,6 +24,13 @@ from callback.engine.simulation._director import (
 )
 from callback.engine.simulation.session import Session
 
+# web-design/B-engine-module-audit.md §B.2 — _resolve_directed_film now also returns the edit
+# detail (who held final cut, and why). Neutral shape: the studio simply had the cut.
+_NEUTRAL_EDIT_DETAIL = {
+    "had_final_cut": False, "contested": False, "lost_it": True, "reshot": False,
+    "earned_it": False, "overage_stripped_it": False, "took_fee_cut": False,
+}
+
 
 class TestDirectorScriptNoteReleaseAndMarketingPending(unittest.TestCase):
     def test_your_part_is_not_offered_to_a_director(self):
@@ -109,7 +116,7 @@ class TestDirectorPrestigeUsesAudienceScoreNotDoubledCritic(unittest.TestCase):
             gross=60.0, roi=1.5,
         )
         prestige_before = state.standing["prestige"]
-        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(fake_reception, "wide", False, 30.0, 0.0, None)):
+        with patch("callback.engine.simulation._director._resolve_directed_film", return_value=(fake_reception, "wide", False, 30.0, 0.0, None, _NEUTRAL_EDIT_DETAIL)):
             new_state, resolved = advance_shoots_and_resolve(state, {}, random.Random(3))
 
         self.assertTrue(resolved)
@@ -259,6 +266,20 @@ class TestSessionDirectorIntegration(unittest.TestCase):
             self.assertIsInstance(key, str)
             self.assertIsInstance(label, str)
 
+    def test_become_director_applies_and_clamps_director_attrs_override(self):
+        session = Session(seed=14)
+        session.start("conservatory", "work")
+        session.become_director(director_attrs={"vision": 150.0, "craft": 5.0})
+        self.assertEqual(session.state.director.attrs.vision, 100.0)  # clamped
+        self.assertEqual(session.state.director.attrs.craft, 5.0)
+        self.assertEqual(session.state.director.attrs.command, 50.0)  # DirectorAttributes() default
+
+    def test_become_director_rejects_unknown_director_attr_key(self):
+        session = Session(seed=15)
+        session.start("conservatory", "work")
+        with self.assertRaises(ValueError):
+            session.become_director(director_attrs={"not_a_real_attr": 1.0})
+
 
 class TestDirectorAwardsCampaign(unittest.TestCase):
     """awards/ §DIRECTOR — a director's own award campaign, judged on director inputs (Vision/
@@ -359,7 +380,7 @@ class TestDirectorAwardsCampaign(unittest.TestCase):
 
         session.advance_directing(0, "rewrite")  # directing work this year
 
-        board = session.offer_board()
+        board = session.resolve_all_auditions(session.offer_board())
         available = [o for o in board if o["available"]]
         if available:  # RNG-dependent; only meaningful when an offer actually came through
             session.accept(available[0]["index"])
