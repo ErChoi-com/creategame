@@ -115,8 +115,10 @@ It checks shapes, never target numbers. The first two years are left out.
 - **Each line** also shows its direction and how much of its movement falls in its busiest 5 years.
 - **Waxing and waning:** for each kind of thing, the share that both rose and fell.
 
-Known faults, 2026-11-25 (also in the old code): living series grow about fourfold, because a series
-ends only after poor audiences at its third film or later; stars fall by about half. Producers,
+Known faults, 2026-11-25 (also in the old code): living series grow four- to fivefold. A series ends
+only after poor audiences at its third film or later. After six years with no film it can get no
+sequel, but it still counts as alive, and each year every studio looks at bidding on it. A late year
+takes about 1.3 times as long as an early one, probably for that reason. Stars fall by about half. Producers,
 executives and critics never rise or fall. **Goal (user, 2026-11-25): every kind of thing in the
 world can wax and wane.**
 

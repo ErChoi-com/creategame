@@ -25,7 +25,7 @@ function play(seed: number, size: Size): Run {
   let years = 0;
   playCareer(g, ambition, 'drama_school', seed, new Set(), (x) => {
     rec.observe(x.state);
-    const n = rec.result().years.length;
+    const n = rec.recorded;
     if (n > years) { const now = performance.now(); msPerYear.push((now - last) / (n - years)); last = now; years = n; }
   });
   return { seed, msPerYear, ...rec.result() };

@@ -36,6 +36,11 @@ export class TrendRecorder {
     this.seen = start.log.size;
   }
 
+  /** How many years are recorded. Cheap to ask after every advance, unlike `result()`. */
+  get recorded(): number {
+    return this.years.length;
+  }
+
   observe(w: World): void {
     for (const e of w.log.since(this.seen)) {
       if (e.kind !== 'released' || e.data.selfFinanced) continue;
@@ -101,7 +106,8 @@ export class TrendRecorder {
     v.gross_hhi = total > 0 ? gross.reduce((a, g) => a + (g / total) ** 2, 0) : 0;
     v.top5_newcomers = this.lastTop ? [...top].filter((i) => !(this.lastTop as ReadonlySet<number>).has(i)).length : 0;
     this.lastTop = top;
-    for (let i = 0; i < s.count; i++) this.track('studios (yearly gross)', i, gross[i] as number, Math.max(50, 0.25 * (total / Math.max(1, s.count))));
+    // A studio's size is its money, not one year's ticket sales, which jump about by chance. A step is half its kind's starting cash.
+    for (let i = 0; i < s.count; i++) this.track('studios (cash)', i, s.get('cash', i), 0.5 * (STUDIO_KINDS[s.get('kind', i)]?.startCash ?? 100));
 
     const p = w.people;
     const standings: number[] = [];
