@@ -5,7 +5,7 @@
       "args": [
         "--experimental-transform-types",
         "--no-warnings",
-        "C:/Users/warfr/callbackgame/.claude/worktrees/ts-mcp/engine/mcp/server.ts"
+        "C:/Users/warfr/callbackgame/engine/mcp/server.ts"
       ]
     },
     "callback": {
