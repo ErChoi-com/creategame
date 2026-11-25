@@ -1,0 +1,133 @@
+# Studio economy plan
+
+Status: **proposal, not built** (2026-11-25). Extends part-08. Asked for by the user: studios should
+live under economics, like real companies.
+
+## 1. What happens today (TypeScript engine)
+
+- 100 studios in five kinds (`studio/studios.ts`). The number never changes. None open or close.
+- A released film adds its profit to its studio's cash (`game/production.ts`):
+  `rights share × gross − marketing − budget − backend pay`.
+- Each year `worldTurn` (`game/yearly.ts`) sets cash to `0.9 × cash + 30`. With no films, every
+  studio drifts to $300M.
+- A studio with more cash greenlights more films (`slate`: health from 0.3 to 1.4). Below zero it
+  still makes films.
+- There is no overhead, no income from old films, and no debt.
+- The yearly trade report uses a second profit formula, `0.62 × gross − budget`, which leaves out
+  marketing. It does not match what the studio's cash did.
+- Each studio's taste and risk are fixed by seed and kind (`studio/tendencies.ts`).
+
+## 2. Measured
+
+Two full-size worlds, seeds 3 and 11, up to 60 years: studio results by kind.
+
+| Kind | Films losing money | Profit per film, $M | Profit per studio per year, $M |
+|---|---|---|---|
+| Indie | 59–62% | −1.3 to +0.6 | −5 to +3 |
+| Mid-major | 60–62% | −0.8 to +1.4 | −5 to +10 |
+| Prestige | 61–64% | −0.8 to +0.3 | −4 to +2 |
+| Blockbuster | 70–72% | −13.0 to −9.5 | −90 to −72 |
+| Streamer | 75% | −5.1 to −4.9 | −43 to −42 |
+
+One world, seed 3, 40 years: results by budget, against part-08 §8.2's table.
+
+| Tier | Median ROI (target) | Profitable (target) | ROI above 2 (target) |
+|---|---|---|---|
+| Micro, under $7M | 0.97 (1.24) | 44% (80%, about 56% after the distribution gate) | 2.3% (7.6%) |
+| Low, $7–19M | 0.92 (1.03) | 37% (55%) | 1.9% (5.3%) |
+| Mid, $19–42M | 0.91 (0.99) | 37% (48%) | 2.6% (5.4%) |
+| Upper, $42–100M | 0.87 (0.95) | 30% (42%) | 2.0% (6.2%) |
+| Tentpole, $100M+ | 0.87 (0.95) | 31% (44%) | 2.9% (12.9%) |
+
+So the yearly `+30` hides an industry that mostly loses money. §8.2 says that without a fat tail of
+big hits every studio went bankrupt, and the tail here is far thinner than its table. **If studios
+could fail today, many would.** Film money comes first.
+
+Not yet known: why the returns differ. One lead: §8.2 spends more on marketing as budgets rise
+(0.35 to 0.80 of budget), but the engine's marketing stays flat, about 0.40 to 0.46 of budget in
+every tier. Raising it also raises cost, so on its own it is not a fix. Also check that the engine and §8.2 define ROI the same way.
+
+## 3. The model
+
+A studio is a company with money coming in, money going out, and an end if it runs out.
+
+**Money in**
+- Rentals from its releases (today's rights share of gross).
+- Library income: each released film keeps earning for years, less each year. This rewards a studio
+  with a long list of films, as in life.
+- Streamers: subscription income. Their films do not live on ticket sales.
+- Selling series rights (the existing `transferFranchise`).
+
+**Money out**
+- Budgets, marketing and backend pay (as today).
+- Overhead each year, set by the kind of studio and the size of its slate.
+- Interest on debt, if it spends more than it has. Borrowing is limited by what its library is worth.
+
+**Decisions each year**
+- How many films, and at what budgets, from its cash, debt and recent results. A studio in trouble
+  makes fewer and safer films. A rich one takes bigger bets.
+- Which genres: today's genre heat and the studio's taste. Taste moves slowly toward what has paid.
+
+**Trouble, in order**
+1. Cuts its slate.
+2. Sells series and library.
+3. Is bought by a richer studio, which takes its films, series and library.
+4. With no buyer, closes. Unmade films fall through the existing `collapsed` path, with refunds.
+
+**New studios** start when the industry has had profitable years. A well-regarded producer can
+found one. Their ids are added at the end and never reused.
+
+## 4. Phases
+
+Each phase ships on its own with tests, then a long-run check: `scripts/diag.ts` (gains a studio
+report) and `scripts/acceptance.ts`. Numbers come from the model; nothing is nudged to hit a target.
+
+0. **Film money back to §8.2.** Find which input or curve differs: script, demand and star power by
+   budget (§8.2's correlations), marketing, rights share, the hit tail, the micro distribution gate.
+   This moves every film's gross, so actor pay, Heat and star counts move too.
+1. **Real books.** Remove `0.9 × cash + 30`. Add library income, streamer income and overhead as
+   visible lines. One profit formula for cash and the trade report. Debt and interest.
+2. **Trouble and endings.** Slate cuts, asset sales, buyouts, closures. A new studio column where 0
+   means open, so old saves load. Every loop over studios skips closed ones.
+3. **New studios.** The studio name list must first grow past the largest id a long career reaches
+   (150 distinct names today).
+4. **Visible.** Trade headlines for results, buyouts, closures and launches. A studio view for the
+   player and over MCP: books, slate, taste, and its trust in you.
+
+## 5. How we know it works
+
+Measure over several full-size, full-length worlds:
+- Returns by tier are near §8.2.
+- Some studios fail and some start in every long run, but the industry neither empties nor swells.
+- No kind of studio always wins or always dies.
+- The size of the biggest studios changes over the decades.
+- Cost per simulated year stays about the same.
+
+## 6. Decisions
+
+Approved by the user, 2026-11-25:
+
+- Phase 0 may change career balance.
+- When a studio is bought, the buyer keeps its own view of you. The old studio's view, director
+  jail included, merges into it at half strength.
+- `engine-restructure`: bring its features into `main` one at a time. Its new code layout does not
+  come over. The commits that touch reception and the studio files come before phase 0.
+- The world should be emergent. Closures, buyouts and new studios come from each studio's books and
+  the state of the industry, never from a fixed yearly chance.
+
+Chosen during the build:
+
+- Old saves: a save with no studio books gets each studio's cash reset to its kind's starting cash.
+- Python parity: decided once phase 0 shows where the difference is.
+
+Build rules: library income is one decaying value per studio, never a yearly pass over every film.
+A bought studio gets an owner pointer; old films keep the studio that made them.
+
+## Progress
+
+- Not started.
+
+## 7. Not in this plan
+
+The player running a studio (§8.1), the full financing stack (§8.3), release-date contests (§8.6)
+and board firings (§8.9). The books above are what those would later build on.
