@@ -14,6 +14,17 @@ export interface Movement { readonly watched: number; readonly rose: number; rea
 export interface Trend { readonly years: readonly YearSample[]; readonly movement: Readonly<Record<string, Movement>> }
 
 const TIERS = [['micro', 7], ['low', 19], ['mid', 42], ['upper', 100], ['tentpole', Infinity]] as const;
+/** The 0–100 scores of people who work, followed for creep. */
+const SCORES = ['actor_craft', 'actor_gift', 'actor_heat', 'actor_prestige', 'actor_affection', 'actor_recognition', 'director_craft', 'writer_craft'] as const;
+/**
+ * Every average 0–100 score that must not creep: people's and films'. Only averages are judged. A few
+ * far above or below the rest are wanted, so the top-end lines are recorded but never fail a run.
+ */
+export const SCORE_LINES: readonly string[] = [
+  ...SCORES.map((k) => `${k}_mean`), 'film_script_mean', 'film_quality_mean', 'film_critic_mean', 'film_audience_mean',
+];
+/** How far, in points of 100, a score's last decade may sit from its first. */
+const CREEP_LIMIT = 5;
 /** A thing counts as watched after this many yearly samples. */
 const WATCH_YEARS = 10;
 
@@ -28,7 +39,7 @@ export class TrendRecorder {
   private readonly tracks = new Map<string, Map<number, Track>>();
   private seen = 0;
   private year: number;
-  private releases: { roi: number; profit: number; gross: number; budget: number; studio: number }[] = [];
+  private releases: { roi: number; profit: number; gross: number; budget: number; studio: number; script: number; quality: number; critic: number; audience: number; sequel: boolean }[] = [];
   private lastTop: ReadonlySet<number> | null = null;
 
   constructor(start: World) {
@@ -45,7 +56,11 @@ export class TrendRecorder {
     for (const e of w.log.since(this.seen)) {
       if (e.kind !== 'released' || e.data.selfFinanced) continue;
       const film = e.data.film as number;
-      this.releases.push({ roi: w.films.get('roi', film), profit: e.data.profit as number, gross: w.films.get('gross', film), budget: w.films.get('budget', film), studio: e.data.studio as number });
+      this.releases.push({
+        roi: w.films.get('roi', film), profit: e.data.profit as number, gross: w.films.get('gross', film), budget: w.films.get('budget', film), studio: e.data.studio as number,
+        script: w.films.get('script', film), quality: e.data.quality as number, critic: e.data.critic as number, audience: e.data.audience as number,
+        sequel: (e.data.franchise as number) >= 0,
+      });
     }
     this.seen = w.log.size;
     const now = yearOf(w.q);
@@ -90,6 +105,14 @@ export class TrendRecorder {
       v[`${tier}_roi_over_2_share`] = mine.length ? mine.filter((x) => x.roi > 2).length / mine.length : 0;
     }
 
+    for (const score of ['script', 'quality', 'critic', 'audience'] as const) v[`film_${score}_mean`] = mean(r.map((x) => x[score]));
+    const middle = (xs: typeof r): number => quantile(xs.map((x) => x.budget).sort((a, b) => a - b), 0.5);
+    v.budget_median = middle(r);
+    // Apart, so a rise shows whether studios spend more or there are only more, later sequels.
+    v.budget_median_original = middle(r.filter((x) => !x.sequel));
+    v.budget_median_sequel = middle(r.filter((x) => x.sequel));
+    v.sequel_share = r.length ? r.filter((x) => x.sequel).length / r.length : 0;
+
     const s = w.studios;
     const gross = new Array<number>(s.count).fill(0);
     const profit = new Array<number>(s.count).fill(0);
@@ -115,6 +138,9 @@ export class TrendRecorder {
     let actors = 0;
     let directors = 0;
     let writers = 0;
+    // Scores of people who work, so a flood of newcomers doesn't hide creep at the top.
+    const scores = new Map<string, number[]>(SCORES.map((k) => [k, []]));
+    const add = (key: string, x: number): void => { (scores.get(key) as number[]).push(x); };
     for (let i = 0; i < p.count; i++) {
       if ((p.get('flags', i) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
       const role = p.get('role', i);
@@ -124,15 +150,29 @@ export class TrendRecorder {
         standings.push(st);
         heats.push(p.get('heat', i));
         // Only people who have worked can be said to wax or wane.
-        if (p.get('credits', i) >= 3) this.track('actors (standing)', i, st, 8);
+        if (p.get('credits', i) >= 3) {
+          this.track('actors (standing)', i, st, 8);
+          for (const k of ['craft', 'gift', 'heat', 'prestige', 'affection', 'recognition'] as const) add(`actor_${k}`, p.get(k, i));
+        }
       }
-      if (role & ROLE.director) { directors++; if (p.get('dirCredits', i) >= 3) this.track('directors (prestige)', i, p.get('prestige', i), 8); }
-      if (role & ROLE.writer) { writers++; if (p.get('credits', i) >= 3) this.track('writers (prestige)', i, p.get('prestige', i), 8); }
+      if (role & ROLE.director) {
+        directors++;
+        if (p.get('dirCredits', i) >= 3) { this.track('directors (prestige)', i, p.get('prestige', i), 8); add('director_craft', p.get('craft', i)); }
+      }
+      if (role & ROLE.writer) {
+        writers++;
+        if (p.get('credits', i) >= 3) { this.track('writers (prestige)', i, p.get('prestige', i), 8); add('writer_craft', p.get('craft', i)); }
+      }
       if (role & ROLE.producer) this.track('producers and executives (prestige)', i, p.get('prestige', i), 8);
       if (role & ROLE.agent) this.track('agents (clients)', i, p.get('clients', i), 2);
       if (role & ROLE.critic) this.track('critics (prestige)', i, p.get('prestige', i), 8);
     }
     standings.sort((a, b) => a - b);
+    for (const [key, xs] of scores) {
+      xs.sort((a, b) => a - b);
+      v[`${key}_mean`] = mean(xs);
+      v[`${key}_p90`] = quantile(xs, 0.9);
+    }
     v.actors = actors;
     v.directors = directors;
     v.writers = writers;
@@ -197,6 +237,22 @@ export function shapeOf(line: readonly number[]): Shape {
   };
 }
 
+/**
+ * A line graph as text: one mark a year from the line's lowest to its highest value, then the mean of
+ * each decade. For whoever checks the run: it shows a slide, a settling-in and a lurch at a glance.
+ */
+export function graph(line: readonly number[]): string {
+  const xs = line.slice(SETTLE_YEARS);
+  if (!xs.length) return '';
+  const lo = Math.min(...xs);
+  const hi = Math.max(...xs);
+  const marks = '▁▂▃▄▅▆▇█';
+  const bars = xs.map((x) => marks[hi > lo ? Math.round(((x - lo) / (hi - lo)) * (marks.length - 1)) : 0]).join('');
+  const tens: string[] = [];
+  for (let i = 0; i < xs.length; i += 10) tens.push(String(Math.round(mean(xs.slice(i, i + 10)) * 100) / 100));
+  return `${bars}  [${Math.round(lo * 100) / 100}..${Math.round(hi * 100) / 100}] by decade ${tens.join(' ')}`;
+}
+
 export interface Finding { readonly check: string; readonly ok: boolean; readonly detail: string }
 
 /** §5's health checks. They look at shapes, never at a target number. */
@@ -209,6 +265,14 @@ export function healthChecks(line: (key: string) => readonly number[]): Finding[
     out.push({ check: `no runaway: ${key}`, ok: ratio >= 0.67 && ratio <= 1.5, detail: `last decade is ${f2(ratio)} times the first (${f2(s.start)} to ${f2(s.end)})` });
     out.push({ check: `no collapse: ${key}`, ok: s.min >= 0.5 * s.start, detail: `lowest year ${f2(s.min)}, first decade ${f2(s.start)}` });
   }
+  // Stat inflation (or its opposite): the same score should mean the same thing at the end of a game as at the start.
+  for (const key of SCORE_LINES) {
+    const s = shapeOf(line(key));
+    out.push({ check: `no creep: ${key}`, ok: Math.abs(s.end - s.start) <= CREEP_LIMIT, detail: `${f2(s.start)} to ${f2(s.end)}` });
+  }
+  // Money creep: the typical original film's budget must not climb steadily by a fifth or more.
+  const spend = shapeOf(line('budget_median_original'));
+  out.push({ check: 'no creep: budget_median_original', ok: !(spend.direction > 0.5 && spend.end > 1.2 * spend.start), detail: `${f2(spend.start)} to ${f2(spend.end)}, direction ${f2(spend.direction)}` });
   for (const key of ['top5_gross_share', 'gross_hhi']) {
     const s = shapeOf(line(key));
     // A steady climb that ends half as high again is the market closing up.

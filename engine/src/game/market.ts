@@ -354,16 +354,29 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
 }
 
 /** How far above the average a genre's demand sits before its films are sized clearly bigger. */
-const HEAT_BUDGET_SPREAD = 10;
+/** The share of slate films whose budget follows demand. The rest take any budget in the studio's range. */
+const DEMAND_SHARE = 0.5;
 
 /**
  * Studios greenlight on purpose (part-08 §8.2): the money follows demand. Inside the studio's own
- * range, a genre in demand draws toward the top and a cold one toward the bottom. `u` is uniform.
+ * range, a film that follows demand takes its genre's place in the studio's demand order, weighted by
+ * how often it picks each genre (`weights`): coldest at the bottom, hottest at the top. Both kinds of
+ * film spread evenly over the range, so demand moves money between genres and never adds any: over
+ * many films the budgets are the studio's range spread evenly on a log scale. `u` is uniform.
  */
-export function slateBudget([lo, hi]: readonly [number, number], heat: readonly number[], genre: number, u: number): number {
-  const mean = heat.reduce((s, h) => s + h, 0) / Math.max(1, heat.length);
-  const tilt = Math.exp((mean - (heat[genre] ?? mean)) / HEAT_BUDGET_SPREAD);
-  return lo * (hi / lo) ** (u ** tilt);
+export function slateBudget([lo, hi]: readonly [number, number], weights: readonly number[], heat: readonly number[], genre: number, u: number): number {
+  let place = (u - DEMAND_SHARE) / (1 - DEMAND_SHARE);
+  if (u < DEMAND_SHARE) {
+    const mine = heat[genre] ?? 0;
+    let total = 0, colder = 0, level = 0;
+    weights.forEach((w, g) => {
+      total += w;
+      if ((heat[g] ?? 0) < mine) colder += w;
+      else if ((heat[g] ?? 0) === mine) level += w;
+    });
+    place = (colder + (u / DEMAND_SHARE) * level) / total;
+  }
+  return lo * (hi / lo) ** place;
 }
 
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
@@ -376,7 +389,8 @@ export function slate(d: WorldDraft, seed: number): void {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind) continue;
     const tend = studioTendencies(seed, st, s.get('kind', st));
-    const studioWeights: [string, number][] = heat.map((h, g) => [String(g), Math.pow(h, 1.5) * (tend.genreTaste[g] ?? 1.0)]);
+    const weights = heat.map((h, g) => Math.pow(h, 1.5) * (tend.genreTaste[g] ?? 1.0));
+    const studioWeights: [string, number][] = weights.map((w, g) => [String(g), w]);
     const r = stream(seed, Purpose.slate, st, q);
     const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);
     const expected = (kind.filmsPerYear / 4) * health;
@@ -385,7 +399,7 @@ export function slate(d: WorldDraft, seed: number): void {
       let fk = pickWeighted(r, Object.entries(kind.mix) as [string, number][]) as FilmKind;
       if (fk === 'sequel') fk = 'studio'; // real sequels come from franchises, below
       const genre = Number(pickWeighted(r, studioWeights));
-      newFilm(d, r, st, fk, genre, slateBudget(kind.budget, heat, genre, r.float()));
+      newFilm(d, r, st, fk, genre, slateBudget(kind.budget, weights, heat, genre, r.float()));
     }
   }
   if (quarterOf(q) === 0) {

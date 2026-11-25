@@ -1,10 +1,10 @@
 /**
  * design/studio-economy-plan.md §5: a whole game, start to finish, read as lines over the years.
- * The full report with charts, many worlds at full size, is scripts/trends.ts.
+ * The full report with text graphs, many worlds at any size, is scripts/trends.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
-import { healthChecks, shapeOf, TrendRecorder } from '../src/game/trends.ts';
+import { graph, healthChecks, SCORE_LINES, shapeOf, TrendRecorder } from '../src/game/trends.ts';
 import { playCareer } from '../scripts/player.ts';
 
 describe('reading a line', () => {
@@ -25,10 +25,12 @@ describe('reading a line', () => {
     const flat = Array.from({ length: years }, () => 100);
     const lines: Record<string, number[]> = {
       films: flat.map((x, i) => x - i * 2.4), actors: flat, directors: flat, writers: flat, franchises_alive: flat, stars: flat,
-      top5_gross_share: flat.map((_, i) => 0.2 + i * 0.015), gross_hhi: flat, top5_newcomers: flat.map(() => 0),
+      budget_median_original: flat, top5_gross_share: flat.map((_, i) => 0.2 + i * 0.015), gross_hhi: flat, top5_newcomers: flat.map(() => 0),
     };
+    for (const key of SCORE_LINES) lines[key] = flat.map(() => 50);
+    lines.actor_craft_mean = flat.map((_, i) => 40 + i * 0.4);
     const failed = healthChecks((k) => lines[k] as number[]).filter((f) => !f.ok).map((f) => f.check);
-    expect(failed).toEqual(['no runaway: films', 'no collapse: films', 'no concentration: top5_gross_share', 'no fixed order: the top five studios change']);
+    expect(failed).toEqual(['no runaway: films', 'no collapse: films', 'no creep: actor_craft_mean', 'no concentration: top5_gross_share', 'no fixed order: the top five studios change']);
   });
 });
 
@@ -42,10 +44,18 @@ describe('a whole game', () => {
     expect(years.length).toBeGreaterThan(40);
     // Each year is recorded once, in order.
     expect(years.every((y, i) => i === 0 || y.year === (years[i - 1] as { year: number }).year + 1)).toBe(true);
-    const failed = healthChecks((k) => years.map((y) => y.values[k] as number)).filter((f) => !f.ok).map((f) => f.check);
+    const line = (k: string): number[] => years.map((y) => y.values[k] as number);
+    const bad = healthChecks(line).filter((f) => !f.ok);
+    // The graph of each failed line, so a failure shows its shape.
+    for (const f of bad) console.log(`${f.check}: ${f.detail}\n  ${graph(line(f.check.split(': ')[1] as string))}`);
+    const failed = bad.map((f) => f.check);
     // Faults this test found and nobody has fixed yet (studio-economy-plan.md §5): series pile up and almost
-    // never end, and stars thin out over a career. The list must match exactly, so a fix or a new fault shows.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no collapse: stars']);
+    // never end, stars thin out over a career, and ordinary work drains Prestige and Affection. The list must
+    // match exactly, so a fix or a new fault shows.
+    expect(failed).toEqual([
+      'no runaway: franchises_alive', 'no runaway: stars', 'no collapse: stars',
+      'no creep: actor_prestige_mean', 'no creep: actor_affection_mean',
+    ]);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

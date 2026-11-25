@@ -98,7 +98,7 @@ report) and `scripts/acceptance.ts`. Numbers come from the model; nothing is nud
 
 A whole-game harness records every year of a game (`engine/src/game/trends.ts`). One test plays a
 small world from start to finish (`test/trends.test.ts`). `scripts/trends.ts` plays many worlds and
-draws the lines:
+prints them as text graphs, for whoever checks a change:
 
 ```
 npx vite-node scripts/trends.ts 6 6 medium trend-report
@@ -115,7 +115,17 @@ It checks shapes, never target numbers. The first two years are left out.
 - **Each line** also shows its direction and how much of its movement falls in its busiest 5 years.
 - **Waxing and waning:** for each kind of thing, the share that both rose and fell.
 
-Known faults, 2026-11-25 (also in the old code): living series grow four- to fivefold. A series ends
+- **No creep:** the last decade's average of each 0 to 100 score sits within 5 points of the first
+  (people's and films'). Only averages are judged: a few extreme people or films are wanted. The
+  median budget of original films must not climb steadily by a fifth or more.
+
+Known faults, 2026-11-25 (also in the old code): actors' average Prestige and Affection fall for
+the whole game, Affection to under 1. Actors who worked in the last two years fall the same way.
+The cause: gains are measured from fixed review and audience scores (part-04 §4.3: critic 57,
+notices 54, audience 55) taken from a table where films average 55 to 58. In this world they
+average 48 to 51, so an ordinary lead role loses about 2.4 Prestige and 1 Affection. The fix is
+next: measure gains from what this world's films actually score. Craft, gift, film scores and average Heat hold steady (gift rises
+about 3 points). Living series grow four- to fivefold. A series ends
 only after poor audiences at its third film or later. After six years with no film it can get no
 sequel, but it still counts as alive, and each year every studio looks at bidding on it. A late year
 takes about 1.3 times as long as an early one, probably for that reason. Stars fall by about half. Producers,
@@ -165,9 +175,12 @@ had to take whoever was free. The Python model, given §8.2's inputs, matches th
 Changed, all as studio decisions with no bonus on earnings:
 - The town keeps two living directors per planned film (a design choice about supply).
 - Bigger films search more directors and look harder for a name.
-- Inside its own range, a studio spends more on a genre in demand.
+- Inside its own range, money follows demand: half of a studio's films take their budget from their
+  genre's place in its demand order, and half take any budget in the range. Both spread evenly over
+  the range, so demand moves money between genres and never adds any. (A first version added money:
+  original films' median budget started about 40% higher. Fixed 2026-11-25.)
 
-Measured, two full worlds, 40 years: mid and larger tiers now earn 3% to 20% of budget on average
+Measured before the budget fix above (to be measured again), two full worlds, 40 years: mid and larger tiers now earn 3% to 20% of budget on average
 (before: −5% to 0%). Micro and low films lose 2% to 9% (before: about break even): the one thing
 that got worse. Films with ROI above 2 are 1% to 6%, still under §8.2's 5% to 13%.
 
@@ -176,8 +189,13 @@ performances, and casting picks the best of a few, so results spread less than �
 draws. We do not chase §8.2's table. Phase 1 adds the missing income (older films).
 
 Not ported: Python's rare `breakout_multiplier` (it fires on 0.3% of micro films).
-Superseded: `engine-restructure` commits `9eb4b11` and `06a2266` moved the Standing centres down to
-the old, low reception results. Its Heat saturation (`3856762`) waits for the trend harness.
+Not ported: `engine-restructure` commits `9eb4b11` and `06a2266` move the Standing gain centres down.
+The problem they address is still here (§5), so they wait with it. Its Heat saturation (`3856762`)
+is not needed on today's numbers.
+
+Standing rule (user, 2026-11-25): raising stats is fine, but averages must stay believable and
+level, never bumped up to something like 70. Outliers and real-life variance are wanted. Heat is
+not pushed up to make a target pass.
 
 ## 7. Not in this plan
 
