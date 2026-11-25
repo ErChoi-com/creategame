@@ -267,3 +267,13 @@ Note the two outliers. **Animation and voice work has the best longevity in the 
 
 ---
 
+
+## 9.12 Who owns the IP (engine note)
+
+*(Implementation note, not a new rule. It records the defaults chosen in the 2026-11 pass.)*
+
+- **Owner at birth.** A franchise belongs to whoever financed its first installment. A self-financed first film gives the player the IP; any other gives the studio.
+- **Who makes sequels.** Only the owner. A studio never makes a sequel to IP it does not own, and a player-owned franchise gets a self-financed sequel action instead.
+- **Start chance.** Ownership does not change how often a franchise starts (§9.5 fades, budget ignored).
+- **Buyout (v33–v34).** A studio-owned franchise can be bought only by a director who has directed one of its installments. The price is 2.5 × the trailing gross × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
+- **Not yet decided.** Selling a player-owned franchise back to a studio is not allowed. Reboots keep the same owner, but the engine has no reboot path in this build.
