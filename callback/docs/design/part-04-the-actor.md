@@ -184,6 +184,10 @@ That quote curve is deliberately exponential — the top of the market pays wild
 
 Note that a prestige auteur *slightly rewards* notoriety and network TV punishes it severely. A scandal doesn't end your career — it **reroutes** it. That is a far better game than a single reputation bar.
 
+*TypeScript engine, flops:* a film that loses money can still raise Heat, and more so the better audiences liked it. Only a deep flop that nobody liked costs Heat. The film's formula is unchanged.
+
+*TypeScript engine, your own work:* a cast member's Heat also moves with their own notices: `bw · discovery · reach · 0.2 · (YourNotices − 50)`, where 50 is the measured typical notice and 0.2 is the audience term's per-point weight. A standout in a bad film gains more than a weak co-star, and the film still dampens it. The director's Heat is unchanged: the film is the director's work.
+
 ## 4.4 The Offer Board & casting
 
 Each quarter, generate role listings from active productions in the world sim, at a rate that rises with Standing and your agent's reach and falls hard with age past the mid-40s (§4.9) — offers are lumpy on purpose: some quarters nothing at all comes in, and that has to be possible or the calendar has no downside. This board was always a filtered slice of something bigger, never the whole industry — §10.0 specifies the much larger set of productions moving through the pipeline underneath it, most of which you'll never see a listing for at all.
@@ -369,7 +373,7 @@ The design response is not to remove the cliff, it's to make **the transition a 
 
 This is the mechanical heart of the redesign. **Four separate numbers**, computed from overlapping but non-identical inputs.
 
-The critical structural move — and the thing that makes the whole design work — is that **the film gets reviewed and you get reviewed separately.** BitLife has one number. Callback has `FilmCriticScore` (was the movie good) and **Notices** — `YourNotices` in the formulas below, fully defined in §5.6 — (were *you* good in it). Prestige and awards read Notices; Heat and money read the box office; the two only partly agree. Everything downstream depends on this split.
+The critical structural move — and the thing that makes the whole design work — is that **the film gets reviewed and you get reviewed separately.** BitLife has one number. Callback has `FilmCriticScore` (was the movie good) and **Notices** — `YourNotices` in the formulas below, fully defined in §5.6 — (were *you* good in it). Prestige and awards read Notices; Heat and money read the box office; the two only partly agree. (*TypeScript engine:* Heat reads mostly the box office and audience, plus a share of your own Notices; see §4.3.) Everything downstream depends on this split.
 
 **v9 — Part 5 defined `YourNotices` and `EnsembleScore` again, differently, and the two were never reconciled; each was "verified" in isolation against a different definition of itself.** There is now exactly one of each, produced by §5.6's shape resolution and consumed here as `yourNotices`/`ensembleScore` — this section cannot drift from Part 5 again because there is only one code path between them. The reception sweep below was re-run against the unified definition.
 
@@ -503,6 +507,8 @@ Note it reads `YourNotices`, not `YourPerformance`. **Awards do not reward being
 **Vote splitting:** if two performances from the same film are nominated in one category, both take −9. Studios lobby you to switch categories. Sometimes you should refuse.
 
 **Campaign cost:** money and a calendar block. A serious campaign runs $400K–$3M of your own money if the studio won't fund it, and you spend a quarter at luncheons instead of working — which costs a role. Prestige actors who campaign relentlessly are making a real trade.
+
+*TypeScript engine, one performance per film:* two parts in one film and one category enter the race once, with the stronger one. This covers nominations and the critics' prizes. A lead and a supporting part in the same film can each compete in their own category.
 
 ## 4.12 The Rolodex
 

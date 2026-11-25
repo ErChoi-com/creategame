@@ -69,7 +69,6 @@ describe('the one sale path', () => {
 
   it('the player can buy with enough cash, and the franchise becomes theirs', () => {
     const w = world({ playerCash: 100000 });
-    const r = new Rng(3);
     // Force a sale past the refusal roll by trying until one passes (fixed seeds, deterministic).
     let res = 'refused';
     for (let s = 0; s < 50 && res !== 'sold'; s++) res = transferFranchise(w, 0, PLAYER, 2041, new Rng(s), { playerId: 9, cause: -1 });

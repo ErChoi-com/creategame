@@ -18,6 +18,10 @@ export interface StudioTendencies {
   readonly noteFrequency: number;
   /** How aggressively the studio pushes its notes / penalties for refusal (0.5 to 1.6) */
   readonly noteSeverity: number;
+  /** Multiplier on a release's marketing spend (0.65 to 1.45) */
+  readonly marketingPush: number;
+  /** Share of the gross the studio's distribution keeps (0.48 to 0.72) */
+  readonly distributionLeverage: number;
 }
 
 /** Uniform pseudo-random float [0, 1) from hashKey. */
@@ -196,6 +200,46 @@ export function evaluateDirectorFriction(
     noteMultiplier,
     difficultyPenalty,
   };
+}
+
+/** The jobs on a film, as bits. A cast part's bit is `1 << billing`. Crew departments can take the next bits. */
+export const JOBS = { lead: 1, supporting: 2, bit: 4, writer: 8 } as const;
+
+export interface StudioSayInputs {
+  /** You paid for the film, or you hold final cut: every choice is yours. */
+  readonly yours: boolean;
+  /** The studio came to you with its own film, so the script is theirs. */
+  readonly studioOffer: boolean;
+  /** Your Standing (0..100), the main thing that earns you the say. */
+  readonly standing: number;
+  readonly prestige: number;
+  readonly friction: DirectorFriction;
+  readonly budget: number;
+}
+
+/** The Standing each job needs, by budget band (up to $15M, up to $45M, above). */
+const SAY_BAR = {
+  lead: [0, 65, 70],
+  supporting: [0, 50, 70],
+  bit: [0, 0, 40],
+  writer: [0, 50, 70],
+} as const;
+/** Part-06 §6.3, script approval: with this Prestige the writer is your choice at any budget. */
+const SCRIPT_APPROVAL_PRESTIGE = 60;
+
+/**
+ * Which jobs the studio casts or hires itself on a film you direct (part-07 §7.5). The lower your
+ * Standing and the bigger the film, the more it takes. The bars follow part-06 §6.3 (director
+ * approval 65, co-star approval 70); a studio that has gone cold on you (§14.8) raises them.
+ */
+export function studioHolds(x: StudioSayInputs): number {
+  if (x.yours) return 0;
+  const tier = x.budget <= 15 ? 0 : x.budget <= 45 ? 1 : 2;
+  const cold = x.friction.effectiveTrust <= -5 ? 15 : 0;
+  let held = 0;
+  for (const job of ['lead', 'supporting', 'bit'] as const) if (x.standing < SAY_BAR[job][tier] + cold) held |= JOBS[job];
+  if (x.prestige < SCRIPT_APPROVAL_PRESTIGE && (x.studioOffer || x.standing < SAY_BAR.writer[tier] + cold)) held |= JOBS.writer;
+  return held;
 }
 
 /**

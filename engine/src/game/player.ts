@@ -16,7 +16,7 @@ export const STANCES: Record<Stance, { label: string; detail: string }> = {
   low: { label: 'Lie low', detail: 'Nothing goes out. You remember why you wanted this. The town forgets a little faster.' },
 };
 
-export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'directing' | 'shoot_style' | 'script_note' | 'edit_cut';
+export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'directing' | 'shoot_style' | 'script_note' | 'edit_cut' | 'casting';
 
 /** A studio's offer to direct a film you were not pitching (§14.7). */
 export interface DirectingOffer {
@@ -48,6 +48,8 @@ export interface Booking {
   readonly quarters: number;
   readonly directing: boolean;
   readonly momentsAsked: number;
+  /** Keys of the on-set moments already asked on this shoot, so none repeats. */
+  readonly momentKeys?: readonly string[];
   readonly prepAsked: boolean;
   /** Log ids of the choices made on this booking: the release cites them as causes. */
   readonly events: readonly number[];

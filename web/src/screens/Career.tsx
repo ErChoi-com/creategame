@@ -9,7 +9,7 @@ import { Card, CardGrid, Section } from '../components/Layout';
 
 type Tab = 'films' | 'timeline' | 'road' | 'people' | 'you';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'films', label: 'Films' }, { id: 'timeline', label: 'Timeline' }, { id: 'road', label: 'The road not taken' },
+  { id: 'films', label: 'Credits' }, { id: 'timeline', label: 'Timeline' }, { id: 'road', label: 'The road not taken' },
   { id: 'people', label: 'People' }, { id: 'you', label: 'You' },
 ];
 
@@ -34,18 +34,26 @@ export function Career({ game }: { game: Game }) {
 function Films({ game, open, setOpen }: { game: Game; open: number | null; setOpen: (f: number | null) => void }) {
   const films = [...game.filmography()].reverse();
   if (!films.length) return <EmptyState>No credits yet.</EmptyState>;
-  return (
-    <Ledger items={films.map((f) => (
+  const departments = [
+    { name: 'Acting', rows: films.filter((f) => f.roles.acting.length > 0), as: (f: (typeof films)[number]) => f.roles.acting.join(', ') },
+    { name: 'Directing', rows: films.filter((f) => f.roles.directing), as: () => 'director' },
+    { name: 'Writing', rows: films.filter((f) => f.roles.writing), as: () => 'writer' },
+  ].filter((d) => d.rows.length > 0);
+  // A film can sit in more than one department; each row opens on its own.
+  return (<>{departments.map((dept, n) => (
+    <div key={dept.name} style={{ marginTop: n ? 32 : 0 }}>
+    <p className="eyebrow">{dept.name} · {dept.rows.length}</p>
+    <Ledger items={dept.rows.map((f) => { const key = n * 1_000_000 + f.film; return (
       <div>
         <div className="spread">
-          <span><span className="mono faint">{f.year} · {f.age} · </span><strong>{f.title}</strong> — {f.part}, {f.kind}, {f.genre}. Directed by {f.director}.</span>
-          <Button variant="ghost" onClick={() => setOpen(open === f.film ? null : f.film)}>{open === f.film ? 'Close' : 'Open'}</Button>
+          <span><span className="mono faint">{f.year} · {f.age} · </span><strong>{f.title}</strong> — {dept.as(f)}, {f.kind}, {f.genre}. Directed by {f.director}.{f.writer ? ` Written by ${f.writer}.` : ''}</span>
+          <Button variant="ghost" onClick={() => setOpen(open === key ? null : key)}>{open === key ? 'Close' : 'Open'}</Button>
         </div>
         <div className="row" style={{ marginTop: 8, gap: 6 }}>
           <TagList tags={[f.reviews, f.boxOffice, ...f.awards.map((a) => ({ label: a, accent: true }))]} />
           {f.whatItDid && <Tag accent>{f.whatItDid}</Tag>}
         </div>
-        {open === f.film && (
+        {open === key && (
           <div style={{ marginTop: 16 }}>
             {f.costars.length > 0 && <p className="dim">With {f.costars.join(' and ')}.</p>}
             <Attribution lines={f.reveal.map(([k, v]) => [k, v] as [string, string])} />
@@ -53,8 +61,9 @@ function Films({ game, open, setOpen }: { game: Game; open: number | null; setOp
           </div>
         )}
       </div>
-    ))} />
-  );
+    ); })} />
+    </div>
+  ))}</>);
 }
 
 function People({ game, open, setOpen }: { game: Game; open: number | null; setOpen: (p: number | null) => void }) {

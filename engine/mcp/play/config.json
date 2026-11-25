@@ -24,10 +24,11 @@
       ]
     },
     "directing": {
-      "about": "cast, find people, development slate, shoot styles (only when directing a film)",
+      "about": "cast, hire writers, find people, development slate, shoot styles (only when directing a film)",
       "default": false,
       "tools": [
         "cast",
+        "hire_writer",
         "my_projects",
         "development_slate",
         "set_shoot_style",

@@ -23,14 +23,93 @@ import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
 import { hasFinalCut, resolveEdit } from '../director/edit.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
-import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
-import { CAST_FLAGS, FILM_FLAGS, STAGE, yearOf, type World } from './world.ts';
+import { evaluateDirectorFriction, JOBS, studioHolds, studioTendencies } from '../studio/tendencies.ts';
+import { bookingMask, CAST_FLAGS, FILM_FLAGS, paidYourself, STAGE, yearOf, type World } from './world.ts';
+import { quarterName } from '../story/words.ts';
 import type { Booking } from './player.ts';
 
 function standingOfPlayer(d: WorldDraft): number {
   const p = d.people;
   const i = player(d).id;
   return standingScore({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
+}
+
+// ---- the player's calendar (open-calendar redesign; actor-director §14.9) -------------------------
+//
+// It is stored twice: the `booked` bits (every taken quarter, films or not) and the `bookings` list
+// (film jobs). These functions are the only way a film job gets in or out, so the two stay together.
+
+/**
+ * The first of these quarters that is already taken, or null. Your own jobs on `sameFilm` do not
+ * count: you may act in a film you direct. Jobs that start this quarter (small work, a polish) do
+ * not need this; only a job that books later quarters does.
+ */
+// shortcut: dropping the same film's bits would also hide a non-film booking in those quarters; this
+// rule is what stops such an overlap from happening, so give each bit an owner only if that changes.
+export function clashAt(now: number, bits: number, bookings: readonly Booking[], start: number, quarters: number, sameFilm = -1): number | null {
+  let own = 0;
+  for (const b of bookings) if (b.film === sameFilm) own |= bookingMask(now, b.start, b.quarters);
+  const hit = bits & ~own & bookingMask(now, start, quarters);
+  return hit === 0 ? null : now + 31 - Math.clz32(hit & -hit); // bit k of the mask is quarter now + k
+}
+
+/** Why you cannot take a job over these quarters, or null. */
+export function playerClash(w: World, start: number, quarters: number, sameFilm = -1): string | null {
+  const q = clashAt(w.q, w.people.get('booked', w.player.id), w.player.bookings, start, quarters, sameFilm);
+  return q === null ? null : `You’re booked in ${quarterName(q)} ${yearOf(q)}, when this one shoots.`;
+}
+
+/** The first start from `earliest` with `quarters` free quarters inside the calendar, or -1. */
+export function firstFreeStart(now: number, bits: number, bookings: readonly Booking[], earliest: number, quarters: number): number {
+  for (let s = earliest; s + quarters - now <= 16; s++) if (clashAt(now, bits, bookings, s, quarters) === null) return s;
+  return -1;
+}
+
+/** Move a new film of yours to your first free quarters. A start that is already free stays put. */
+export function fitToCalendar(d: WorldDraft, film: number): void {
+  const f = d.films;
+  const pl = player(d);
+  const start = f.get('start', film);
+  const now = d.field('q');
+  const from = (earliest: number): number => firstFreeStart(now, d.people.get('booked', pl.id), pl.bookings, earliest, f.get('quarters', film));
+  // Later is preferred; with nothing later, an earlier free start (never this quarter) still fits.
+  const later = from(start);
+  const free = later >= 0 ? later : from(now + 1);
+  if (free < 0 || free === start) return;
+  f.set('start', film, free);
+  f.set('release', film, free + f.get('quarters', film) + 1);
+}
+
+/** Remove film jobs from your calendar. Quarters another job still holds stay booked. */
+export function onUnbooked(d: WorldDraft, gone: (b: Booking) => boolean): void {
+  const pl = player(d);
+  const now = d.field('q');
+  const mask = (list: readonly Booking[]): number => list.reduce((m, b) => m | bookingMask(now, b.start, b.quarters), 0);
+  const keep = pl.bookings.filter((b) => !gone(b));
+  d.people.set('booked', pl.id, (d.people.get('booked', pl.id) & ~mask(pl.bookings.filter(gone))) | mask(keep));
+  setPlayer(d, () => ({ bookings: keep }));
+}
+
+/** Decide, once, which jobs the studio keeps on a film you have just taken to direct (§7.5). */
+function setStudioSay(d: WorldDraft, film: number): void {
+  const f = d.films;
+  const pl = player(d);
+  const studio = f.get('studio', film);
+  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const budget = f.get('budget', film);
+  const prestige = d.people.get('prestige', pl.id);
+  const honours = f.get('honours', film);
+  let held = studioHolds({
+    yours: paidYourself(honours) || (honours & FILM_FLAGS.finalCut) !== 0 || hasFinalCut(prestige, 0, false),
+    studioOffer: pl.directing.some((x) => x.film === film),
+    standing: standingOfPlayer(d),
+    prestige,
+    friction: evaluateDirectorFriction(pl.goodwill[studio] ?? 0, tend.riskAppetite, budget, prestige, d.people.get('craft', pl.id)),
+    budget,
+  });
+  // A script you wrote stays yours.
+  if (f.get('writer', film) === pl.id) held &= ~JOBS.writer;
+  f.set('studioPicks', film, held);
 }
 
 /** Called when the player books a role (or a film to direct). Adds the booking and any live fork. */
@@ -41,7 +120,12 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
     film, castRow, start: f.get('start', film), quarters: f.get('quarters', film), directing, momentsAsked: 0, prepAsked: false, events: [cause],
   };
   setPlayer(d, (p) => ({ bookings: [...p.bookings, booking] }));
-  if (directing) return;
+  const me = player(d).id;
+  d.people.set('booked', me, d.people.get('booked', me) | bookingMask(q, booking.start, booking.quarters));
+  if (directing) {
+    setStudioSay(d, film);
+    return;
+  }
   const billing = d.cast.get('billing', castRow);
   const kind = KINDS[f.get('kind', film)] as FilmKind;
   const fr = f.get('franchise', film);
@@ -52,7 +136,7 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
     pushItem(d, { kind: 'holdout', film, about: 'holdout', options: [new SignAsIs(castRow), new HoldOut(castRow)], defaultIndex: 0, deadline: q }, [cause]);
     return;
   }
-  if (billing <= 1 && standingOfPlayer(d) >= 15 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel' || kind === 'prestige')) {
+  if (!paidYourself(f.get('honours', film)) && billing <= 1 && standingOfPlayer(d) >= 15 && (kind === 'tentpole' || kind === 'studio' || kind === 'sequel' || kind === 'prestige')) {
     pushItem(d, {
       kind: 'deal',
       film,
@@ -101,6 +185,18 @@ function momentOdds(d: WorldDraft, film: number, row: number, m: Moment): number
   }
 }
 
+/** Update the flags of one job on a film. Directing it and acting in it are separate jobs. */
+function setJob(d: WorldDraft, film: number, directing: boolean, change: (x: Booking) => Partial<Booking>): void {
+  setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === film && x.directing === directing ? { ...x, ...change(x) } : x)) }));
+}
+
+/** Set your preparation on every part you hold in a film: you prepare for the shoot once. */
+function setPrep(d: WorldDraft, film: number, value: number): void {
+  const me = player(d).id;
+  const c0 = d.films.get('cast0', film);
+  for (let row = c0; row < c0 + d.films.get('castN', film); row++) if (d.cast.get('person', row) === me) d.cast.set('prep', row, value);
+}
+
 /** The beats system: at a booking's first quarter, prep; during the shoot, whatever happens on set. */
 export function beats(d: WorldDraft, seed: number): void {
   const q = d.field('q');
@@ -115,7 +211,8 @@ export function beats(d: WorldDraft, seed: number): void {
         const options = styles.map((s) => new SelectShootStyle(b.film, s));
         pushItem(d, { kind: 'shoot_style', film: b.film, about: 'shoot_style', options, defaultIndex: 4, deadline: q }, b.events);
       }
-      if (q >= b.start && q < b.start + b.quarters && b.momentsAsked === 0) {
+      // Notes come from whoever pays. A film you paid for has nobody to send them (part-07 §7.10).
+      if (!paidYourself(f.get('honours', b.film)) && q >= b.start && q < b.start + b.quarters && b.momentsAsked === 0) {
         const studio = f.get('studio', b.film);
         const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
         const rawTrust = player(d).goodwill[studio] ?? 0;
@@ -131,7 +228,7 @@ export function beats(d: WorldDraft, seed: number): void {
           const noteKeys: ScriptNoteKey[] = ['clarity', 'ambiguity', 'whole_film'];
           const options = noteKeys.map((k) => new ChooseScriptNote(b.film, k));
           pushItem(d, { kind: 'script_note', film: b.film, about: 'script_note', options, defaultIndex: 0, deadline: q }, b.events);
-          setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 1 } : x)) }));
+          setJob(d, b.film, true, (x) => ({ momentsAsked: x.momentsAsked + 1 }));
         }
       }
       if (f.get('stage', b.film) === STAGE.post && b.momentsAsked <= 1) {
@@ -140,21 +237,26 @@ export function beats(d: WorldDraft, seed: number): void {
           ? [new ChooseEditCut(b.film, 'lock_cut'), new ChooseEditCut(b.film, 'test_screen')]
           : [new ChooseEditCut(b.film, 'accept_studio'), new ChooseEditCut(b.film, 'contest_cut'), new ChooseEditCut(b.film, 'disown')];
         pushItem(d, { kind: 'edit_cut', film: b.film, about: 'edit_cut', options, defaultIndex: 0, deadline: q }, b.events);
-        setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 2 } : x)) }));
+        setJob(d, b.film, true, (x) => ({ momentsAsked: x.momentsAsked + 2 }));
       }
       continue;
     }
-    if (q === b.start && !b.prepAsked) {
-      setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, prepAsked: true } : x)) }));
+    // Several parts in one film are one shoot: only the biggest part asks (part-07 §7.10).
+    const parts = player(d).bookings.filter((x) => x.film === b.film && !x.directing);
+    if (b.castRow !== parts.reduce((a, x) => (d.cast.get('billing', x.castRow) < d.cast.get('billing', a.castRow) ? x : a)).castRow) continue;
+    const momentsAsked = Math.max(...parts.map((x) => x.momentsAsked));
+    const askedKeys = parts.flatMap((x) => x.momentKeys ?? []);
+    if (q === b.start && !parts.some((x) => x.prepAsked)) {
+      setJob(d, b.film, false, () => ({ prepAsked: true }));
       if (prepMatters(d, b.film, b.castRow)) {
         const options = PREP.map((o) => new ChoosePrep(b.castRow, o.key));
         pushItem(d, { kind: 'prep', film: b.film, about: 'prep', options, defaultIndex: PREP.findIndex((o) => o.key === DEFAULT_PREP), deadline: q }, b.events);
       } else {
-        d.cast.set('prep', b.castRow, PREP.find((o) => o.key === DEFAULT_PREP)?.prep ?? 55);
+        setPrep(d, b.film, PREP.find((o) => o.key === DEFAULT_PREP)?.prep ?? 55);
       }
     }
     if (q < b.start || q >= b.start + b.quarters) continue;
-    if (b.momentsAsked <= 1) {
+    if (momentsAsked <= 1 && !askedKeys.includes('creative_input')) {
       const hasScriptApproval = (d.cast.get('flags', b.castRow) & 8) !== 0;
       const highCraft = d.people.get('craft', pid) >= 60;
       if (hasScriptApproval || highCraft) {
@@ -163,16 +265,17 @@ export function beats(d: WorldDraft, seed: number): void {
           const creativeOptions: CreativeApproach[] = ['character_arc', 'elevate_subtext', 'adlib_take'];
           const options = creativeOptions.map((a) => new ChooseCreativeInput(b.castRow, a));
           pushItem(d, { kind: 'moment', film: b.film, about: 'creative_input', options, defaultIndex: 0, deadline: q }, b.events);
-          setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + 1 } : x)) }));
+          setJob(d, b.film, false, (x) => ({ momentsAsked: x.momentsAsked + 1, momentKeys: [...(x.momentKeys ?? []), 'creative_input'] }));
         }
       }
     }
     const r = stream(seed, Purpose.shoot, b.film, q);
-    const happened = MOMENTS.filter((m) => r.chance(momentOdds(d, b.film, b.castRow, m))).slice(0, 2);
+    // Every moment is rolled (the stream stays in step), then the ones this shoot already had are dropped.
+    const happened = MOMENTS.filter((m) => r.chance(momentOdds(d, b.film, b.castRow, m))).filter((m) => !askedKeys.includes(m.key)).slice(0, 2);
     for (const m of happened) {
       pushItem(d, { kind: 'moment', film: b.film, about: m.key, options: m.options.map((o) => new PlayMoment(b.castRow, m.key, o.key)), defaultIndex: 0, deadline: q }, b.events);
     }
-    if (happened.length) setPlayer(d, (p) => ({ bookings: p.bookings.map((x) => (x.film === b.film ? { ...x, momentsAsked: x.momentsAsked + happened.length } : x)) }));
+    if (happened.length) setJob(d, b.film, false, (x) => ({ momentsAsked: x.momentsAsked + happened.length, momentKeys: [...(x.momentKeys ?? []), ...happened.map((m) => m.key)] }));
   }
 }
 
@@ -189,6 +292,12 @@ export class ChoosePrep extends WorldAction {
     const o = PREP.find((x) => x.key === this.prep);
     return { id: this.id, group: 'prep', label: o?.label ?? this.prep, detail: o?.detail ?? '', cost: o?.extraQuarter ? 'a quarter after the shoot' : o && o.costar < 0 ? 'goodwill on set' : 'free' };
   }
+  override blocked(w: World): string | null {
+    if (!PREP.find((x) => x.key === this.prep)?.extraQuarter) return null;
+    const film = w.cast.get('film', this.castRow);
+    // The recovery quarter is a booking too: it cannot land on another job.
+    return playerClash(w, w.films.get('start', film) + w.films.get('quarters', film), 1, film);
+  }
   apply(d: WorldDraft): void {
     const o = PREP.find((x) => x.key === this.prep);
     if (!o) return;
@@ -197,7 +306,7 @@ export class ChoosePrep extends WorldAction {
     const film = d.cast.get('film', this.castRow);
     const f = d.films;
     const period = f.get('genre', film) === 7 || f.get('genre', film) === 9;
-    d.cast.set('prep', this.castRow, clamp(o.prep + (o.key === 'research' && period ? 15 : 0), 0, 100));
+    setPrep(d, film, clamp(o.prep + (o.key === 'research' && period ? 15 : 0), 0, 100));
     if (o.transformation) d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | 1);
     p.set('craft', i, clamp(p.get('craft', i) + o.craft, 0, 100));
     p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
@@ -552,8 +661,7 @@ export class HoldOut extends WorldAction {
     } else if (result === 'recast') {
       took = c.get('alt', this.castRow);
       const mask = maskFor(d, f.get('start', film), f.get('quarters', film));
-      setPlayer(d, (p) => ({ bookings: p.bookings.filter((b) => b.castRow !== this.castRow) }));
-      d.people.set('booked', pid, d.people.get('booked', pid) & ~mask);
+      onUnbooked(d, (b) => b.castRow === this.castRow);
       c.set('person', this.castRow, took);
       if (took >= 0) d.people.set('booked', took, d.people.get('booked', took) | mask);
       d.franchises.set('lead', fr, took);

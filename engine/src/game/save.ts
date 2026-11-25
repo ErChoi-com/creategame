@@ -9,7 +9,7 @@ import { SPENDING_MIN } from '../life/money.ts';
 import { Table } from '../core/store.ts';
 import type { WorldAction } from './actions.ts';
 import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, CounterFee, DemandGrossPoints, HoldOut, PlayMoment, SelectShootStyle, SignAsIs, TakeFee, TakePoints, TradeFeeForCreativeApproval } from './beats.ts';
-import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, PassRole, TakeRole } from './market.ts';
+import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, OpenCasting, PassRole, TakeRole } from './market.ts';
 import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
 import { agencyKind } from '../leverage/agents.ts';
@@ -29,7 +29,7 @@ export const REVIVE: Record<string, object> = {
   hire_publicist: HirePublicist.prototype, fire_publicist: FirePublicist.prototype,
   accept_directing: AcceptDirecting.prototype, counter_directing: CounterDirectingDeal.prototype,
   negotiate_final_cut: NegotiateFinalCut.prototype, decline_directing: DeclineDirecting.prototype,
-  name_cast: NameCast.prototype,
+  name_cast: NameCast.prototype, open_casting: OpenCasting.prototype,
 };
 
 export const SAVE_FORMAT = 'callback-save';
@@ -87,6 +87,15 @@ function teamFor(saved: { team?: TeamState; id: number }, people: Table<typeof P
   return { agent: { person: agent, terms: standardAgentTerms(agencyKind(quality)), quality }, publicist: null };
 }
 
+/** Saves from before writers existed: their films have no known writer (not person 0). */
+function filmsFor(snap: Snap): Table<typeof FILMS> {
+  const films = Table.restore(FILMS, snap);
+  if (snap.cols.writer !== undefined) return films;
+  const d = films.draft();
+  for (let i = 0; i < films.count; i++) d.set('writer', i, -1);
+  return d.seal();
+}
+
 export function fromSave(s: SaveFile): World {
   if (s.format !== SAVE_FORMAT || s.v !== SAVE_VERSION) throw new Error('not a Callback save of this version');
   const x = s.snapshot as Record<string, unknown>;
@@ -97,8 +106,8 @@ export function fromSave(s: SaveFile): World {
   });
   return Object.freeze({
     seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], era: x.era as number, nextEraYear: x.nextEraYear as number,
-    cursor: x.cursor as World['cursor'], targets: x.targets as World['targets'], player, log: EventLog.from(s.log),
-    people, edges: Table.restore(EDGES, x.edges as Snap), films: Table.restore(FILMS, x.films as Snap),
+    cursor: x.cursor as World['cursor'], targets: { ...(x.targets as World['targets']), writers: (x.targets as Partial<World['targets']>).writers ?? Math.round((x.targets as World['targets']).directors * 4 / 3) }, player, log: EventLog.from(s.log),
+    people, edges: Table.restore(EDGES, x.edges as Snap), films: filmsFor(x.films as Snap),
     cast: Table.restore(CAST, x.cast as Snap), studios: Table.restore(STUDIOS, x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),
   });
 }

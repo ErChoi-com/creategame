@@ -12,7 +12,7 @@ import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { calculateMarketingShare, calculateRightsShare, productionValue, resolveReception } from '../actor/reception.ts';
-import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
+import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../director/director.ts';
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
@@ -21,10 +21,11 @@ import { ensure, workedTogether } from '../contacts/edges.ts';
 import { KIND_GATEKEEPER } from '../studio/studios.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
 import type { WorldDraft } from './draft.ts';
-import { isPlayer, player, setPlayer } from './inbox.ts';
+import { changeBudget, isPlayer, player, setPlayer } from './inbox.ts';
+import { onUnbooked } from './beats.ts';
 import { releaseLift } from '../life/team.ts';
 import { calculateBackendBonus } from '../leverage/deals.ts';
-import { BILLING, CAST_FLAGS, FILM_FLAGS, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { BILLING, bookingMask, CAST_FLAGS, FILM_FLAGS, paidYourself, quarterOf, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 const BW = [BILLING_WEIGHT.lead, BILLING_WEIGHT.supporting, BILLING_WEIGHT.bit];
@@ -87,7 +88,7 @@ export function shoot(d: WorldDraft, seed: number): void {
       const rStyle = stream(seed, Purpose.shootStyle, film, q);
       const overagePct = calculateOverage(p.get('drive', dir), f.get('chaos', film), p.get('craft', dir), rStyle.gauss(0, 0.05));
       if (overagePct > 0) {
-        f.set('budget', film, f.get('budget', film) * (1 + overagePct * 0.4));
+        changeBudget(d, film, f.get('budget', film) * (1 + overagePct * 0.4));
       }
     }
     f.set('stage', film, STAGE.post);
@@ -106,9 +107,17 @@ export function release(d: WorldDraft, seed: number): void {
   for (const film of d.field('live')) {
     const stage = f.get('stage', film);
     if (stage === STAGE.dead) {
-      if (player(d).bookings.some((b) => b.film === film)) {
-        d.emit('collapsed', [pid], { film });
-        setPlayer(d, (x) => ({ bookings: x.bookings.filter((b) => b.film !== film) }));
+      // Every film that dies is settled here, once. It died before cameras rolled, so your stake comes back (§7.10).
+      const refund = paidYourself(f.get('honours', film)) ? f.get('budget', film) : 0;
+      if (refund > 0) p.set('cash', pid, p.get('cash', pid) + refund);
+      const booked = player(d).bookings.some((b) => b.film === film);
+      if (booked || refund > 0 || f.get('director', film) === pid) d.emit('collapsed', [pid], { film, ...(refund > 0 ? { refund: r3(refund) } : {}) });
+      if (booked) onUnbooked(d, (b) => b.film === film);
+      // Nobody stays booked on a film that no longer exists.
+      const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
+      for (let k = 0; k < f.get('castN', film); k++) {
+        const i = c.get('person', f.get('cast0', film) + k);
+        if (i >= 0 && i !== pid) p.set('booked', i, p.get('booked', i) & ~mask);
       }
       continue;
     }
@@ -185,11 +194,28 @@ export function release(d: WorldDraft, seed: number): void {
     f.set('gross', film, rec.gross);
     f.set('roi', film, rec.roi);
     f.set('stage', film, STAGE.released);
-    const profit = rec.rightsShare * rec.gross - budget - rec.marketing;
-    d.studios.set('cash', f.get('studio', film), d.studios.get('cash', f.get('studio', film)) + profit);
+    // A film you paid for is yours both ways (§7.10): the distributor takes its marketing back out of
+    // the rentals first, the rest is yours, and the most you can lose is what you put in.
+    const yours = paidYourself(f.get('honours', film));
+    const proceeds = Math.max(0, rec.rightsShare * rec.gross - rec.marketing);
+    if (yours) {
+      const me = player(d).id;
+      // shortcut: money back is untaxed and a loss is not deductible; do taxes per film if that matters.
+      p.set('cash', me, p.get('cash', me) + Math.min(proceeds, budget));
+      p.set('yIncome', me, p.get('yIncome', me) + Math.max(0, proceeds - budget));
+    }
 
     const castOut: number[][] = [];
     const favours: number[] = [];
+    // Back-end shares paid out of this film; the studio's money and the profit line are net of them.
+    let backendPaid = 0;
+    // One film is one credit however many parts you play in it (§7.10): your career moves once, on the biggest part.
+    const biggest = new Map<number, number>();
+    for (let row = c0; row < c0 + n; row++) {
+      const i = c.get('person', row);
+      const held = biggest.get(i);
+      if (i >= 0 && (held === undefined || c.get('billing', row) < c.get('billing', held))) biggest.set(i, row);
+    }
     for (let k = 0; k < n; k++) {
       const row = c0 + k;
       const i = c.get('person', row);
@@ -199,71 +225,78 @@ export function release(d: WorldDraft, seed: number): void {
       const bw = BW[b] as number;
       const nt = notices(c.get('perf', row), rec.critic, bw, r.gauss());
       c.set('notices', row, nt);
-      // §4.3's discovery bonus: a new face is news until you've been seen in real parts, so it
-      // counts supporting and lead parts (noticesN), not every bit part.
-      const credits = p.get('noticesN', i);
-      const gIdx = f.get('genre', film);
-      const tIdx = c.get('type', row);
-      const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
       const heat0 = p.get('heat', i);
-      // A publicist lifts the release around you (life/team.ts); it is the player's team only.
-      const heatGain = deltaHeat(bw, credits, budget, rec.roi, rec.audience);
-      const lift = i === player(d).id ? releaseLift(player(d).team, heatGain) : 0;
-      p.set('heat', i, clamp(heat0 + heatGain + lift, 0, 100));
-      p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt), 0, 100));
-      p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience), 0, 100));
-      p.set('recognition', i, clamp(p.get('recognition', i) + 0.42 * Math.max(0, nt - 51) * (b > 0 ? 1 : 0.5), 0, 100));
-      const up = updatePersona(vec(d, i, 'g', 10), vec(d, i, 't', 6), p.get('sameLane', i), gIdx, tIdx, billing, rec.audience);
-      let gv = up.genre;
-      let tv = up.type;
-      if (before >= BREAKING_TYPE_THRESHOLD && nt >= 60 && b <= 1) {
-        // Breaking type and landing it: Prestige, and the profile loosens (§4.2).
-        p.set('prestige', i, clamp(p.get('prestige', i) + 4, 0, 100));
-        gv = resetTowardMiddle(gv);
-        tv = resetTowardMiddle(tv);
-        c.set('flags', row, c.get('flags', row) | 2);
+      const tIdx = c.get('type', row);
+      const counts = biggest.get(i) === row;
+      if (counts) {
+        // §4.3's discovery bonus: a new face is news until you've been seen in real parts, so it
+        // counts supporting and lead parts (noticesN), not every bit part.
+        const credits = p.get('noticesN', i);
+        const gIdx = f.get('genre', film);
+        const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
+        // A publicist lifts the release around you (life/team.ts); it is the player's team only.
+        const heatGain = deltaHeat(bw, credits, budget, rec.roi, rec.audience) + deltaHeatNotices(bw, credits, budget, nt);
+        const lift = i === player(d).id ? releaseLift(player(d).team, heatGain) : 0;
+        p.set('heat', i, clamp(heat0 + heatGain + lift, 0, 100));
+        p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt), 0, 100));
+        p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience), 0, 100));
+        p.set('recognition', i, clamp(p.get('recognition', i) + 0.42 * Math.max(0, nt - 51) * (b > 0 ? 1 : 0.5), 0, 100));
+        const up = updatePersona(vec(d, i, 'g', 10), vec(d, i, 't', 6), p.get('sameLane', i), gIdx, tIdx, billing, rec.audience);
+        let gv = up.genre;
+        let tv = up.type;
+        if (before >= BREAKING_TYPE_THRESHOLD && nt >= 60 && b <= 1) {
+          // Breaking type and landing it: Prestige, and the profile loosens (§4.2).
+          p.set('prestige', i, clamp(p.get('prestige', i) + 4, 0, 100));
+          gv = resetTowardMiddle(gv);
+          tv = resetTowardMiddle(tv);
+          c.set('flags', row, c.get('flags', row) | 2);
+        }
+        gv.forEach((v, k2) => p.set(`g${k2}` as Col, i, v));
+        tv.forEach((v, k2) => p.set(`t${k2}` as Col, i, v));
+        p.set('sameLane', i, Math.min(255, up.sameLane));
+        p.set('credits', i, Math.min(65535, p.get('credits', i) + 1));
+        p.set('lastCredit', i, year);
+        p.set('yBilling', i, Math.max(p.get('yBilling', i), 3 - b));
+        p.set('yNotices', i, Math.max(p.get('yNotices', i), nt * (0.6 + 0.4 * bw)));
+        if (b <= 1) { p.set('noticesSum', i, p.get('noticesSum', i) + nt); p.set('noticesN', i, p.get('noticesN', i) + 1); }
+        let flags = p.get('yFlags', i) | 1;
+        if (f.get('franchise', film) >= 0) flags |= 2;
+        if (kind === 'prestige' || kind === 'indie') flags |= 8;
+        if (b === 0) flags |= 16;
+        p.set('yFlags', i, flags);
       }
-      gv.forEach((v, k2) => p.set(`g${k2}` as Col, i, v));
-      tv.forEach((v, k2) => p.set(`t${k2}` as Col, i, v));
-      p.set('sameLane', i, Math.min(255, up.sameLane));
-      p.set('credits', i, Math.min(65535, p.get('credits', i) + 1));
-      p.set('lastCredit', i, year);
-      p.set('yBilling', i, Math.max(p.get('yBilling', i), 3 - b));
-      p.set('yNotices', i, Math.max(p.get('yNotices', i), nt * (0.6 + 0.4 * bw)));
-      if (b <= 1) { p.set('noticesSum', i, p.get('noticesSum', i) + nt); p.set('noticesN', i, p.get('noticesN', i) + 1); }
-      let flags = p.get('yFlags', i) | 1;
-      if (f.get('franchise', film) >= 0) flags |= 2;
-      if (kind === 'prestige' || kind === 'indie') flags |= 8;
-      if (b === 0) flags |= 16;
-      p.set('yFlags', i, flags);
-      const points = c.get('points', row);
+      // On your own film the profit is already yours: there is no back end to pay on top (§7.10).
+      const points = yours ? 0 : c.get('points', row);
       const isGross = (c.get('flags', row) & CAST_FLAGS.grossPoints) !== 0;
       const pointsKind = isGross ? 'first_dollar_gross' : 'net_points';
       const backend = points > 0 ? calculateBackendBonus(rec.gross, budget, points, pointsKind) : 0;
       if (backend > 0) p.set('yIncome', i, p.get('yIncome', i) + backend);
-      if (dir >= 0 && dir !== i) workedTogether(d.edges, dir, i, 4 + 0.25 * (nt - 55) + 0.1 * (rec.critic - 55), year);
-      if (lead >= 0 && lead !== i) workedTogether(d.edges, lead, i, 3 + 0.1 * (rec.audience - 55), year);
-      // Making a director look good earns a favour (part-06 §6.2).
-      if (dir >= 0 && dir !== i && nt >= 66 && rec.critic >= 55) {
-        const owe = ensure(d.edges, dir, i, year);
-        d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1));
-        favours.push(i);
-      }
-      // Pathway 2: Creative Crucible with Master Director (prestige >= 78 and craft >= 78)
-      if (dir >= 0 && dir !== i && p.get('prestige', dir) >= 78 && p.get('craft', dir) >= 78) {
-        const edgeRow = ensure(d.edges, dir, i, year);
-        const hasNoClash = d.edges.get('clash', edgeRow) === 0;
-        const affinityVal = d.edges.get('aff', edgeRow);
-        if (hasNoClash && affinityVal >= 20 && nt >= 65 && rec.critic >= 65) {
-          const crucibleGift = clamp((0.8 + 0.01 * (p.get('craft', dir) - 70)) * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
-          p.set('gift', i, clamp(p.get('gift', i) + crucibleGift, 0, 100));
+      backendPaid += backend;
+      if (counts) {
+        if (dir >= 0 && dir !== i) workedTogether(d.edges, dir, i, 4 + 0.25 * (nt - 55) + 0.1 * (rec.critic - 55), year);
+        if (lead >= 0 && lead !== i) workedTogether(d.edges, lead, i, 3 + 0.1 * (rec.audience - 55), year);
+        // Making a director look good earns a favour (part-06 §6.2).
+        if (dir >= 0 && dir !== i && nt >= 66 && rec.critic >= 55) {
+          const owe = ensure(d.edges, dir, i, year);
+          d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1));
+          favours.push(i);
         }
-      }
-      // Pathway 3: High-Risk Immersion (Method & Extreme Transformation)
-      const prepVal = c.get('prep', row);
-      if ((prepVal === 85 || prepVal === 75) && c.get('perf', row) >= 70 && rec.critic >= 65) {
-        const immersionGift = clamp(1.0 * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
-        p.set('gift', i, clamp(p.get('gift', i) + immersionGift, 0, 100));
+        // Pathway 2: Creative Crucible with Master Director (prestige >= 78 and craft >= 78)
+        if (dir >= 0 && dir !== i && p.get('prestige', dir) >= 78 && p.get('craft', dir) >= 78) {
+          const edgeRow = ensure(d.edges, dir, i, year);
+          const hasNoClash = d.edges.get('clash', edgeRow) === 0;
+          const affinityVal = d.edges.get('aff', edgeRow);
+          if (hasNoClash && affinityVal >= 20 && nt >= 65 && rec.critic >= 65) {
+            const crucibleGift = clamp((0.8 + 0.01 * (p.get('craft', dir) - 70)) * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
+            p.set('gift', i, clamp(p.get('gift', i) + crucibleGift, 0, 100));
+          }
+        }
+        // Pathway 3: High-Risk Immersion (Method & Extreme Transformation)
+        const prepVal = c.get('prep', row);
+        if ((prepVal === 85 || prepVal === 75) && c.get('perf', row) >= 70 && rec.critic >= 65) {
+          const immersionGift = clamp(1.0 * ((100 - p.get('gift', i)) / 100), 0.2, 1.2);
+          p.set('gift', i, clamp(p.get('gift', i) + immersionGift, 0, 100));
+        }
       }
       // Index 5 is the guaranteed fee; index 8 is the back-end share (net points), logged apart from pay.
       castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend)]);
@@ -294,12 +327,13 @@ export function release(d: WorldDraft, seed: number): void {
       const dirFee = f.get('dirFee', film);
       const dirBase = dirFee > 0 ? dirFee : 0.03 * budget;
       const dirPoints = f.get('dirPoints', film);
-      const isDirGross = (f.get('honours', film) & FILM_FLAGS.grossPoints) !== 0 || (f.get('honours', film) & FILM_FLAGS.selfFinanced) !== 0;
+      const isDirGross = (f.get('honours', film) & FILM_FLAGS.grossPoints) !== 0;
       const dirPointsKind = isDirGross ? 'first_dollar_gross' : 'net_points';
-      const dirBackend = (!isDisowned && dirPoints > 0)
+      const dirBackend = (!yours && !isDisowned && dirPoints > 0)
         ? calculateBackendBonus(rec.gross, budget, dirPoints, dirPointsKind)
         : 0;
-      p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
+      if (!yours) p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
+      backendPaid += dirBackend;
       p.set('lastCredit', dir, year);
 
       // Studio expectation and director jail evaluation (§14.8)
@@ -327,21 +361,32 @@ export function release(d: WorldDraft, seed: number): void {
       }
       const inJail = !met && rec.critic < 75 && ((budget >= 60 && rec.roi < 0.50) || (rec.roi < 0.40 && rec.critic < 45));
 
-      if (isPlayer(d, dir)) {
+      // Only a studio that paid for the film has expectations of it.
+      if (isPlayer(d, dir) && !yours) {
         setPlayer(d, (pl) => ({
           goodwill: { ...pl.goodwill, [studio]: clamp((pl.goodwill[studio] ?? 0) + deltaTrust, -50, 50) },
         }));
         d.emit('studio_expectation', [dir], { film, expectation, met, deltaTrust, inJail });
       }
     }
+    const profit = (yours ? proceeds : rec.rightsShare * rec.gross - rec.marketing) - budget - backendPaid;
+    if (!yours) d.studios.set('cash', f.get('studio', film), d.studios.get('cash', f.get('studio', film)) + profit);
+    // The writer's name is on it too (§7.4). A writer who also directed is already counted above.
+    const writer = f.get('writer', film);
+    if (writer >= 0 && writer !== dir && !biggest.has(writer)) {
+      p.set('prestige', writer, clamp(p.get('prestige', writer) + 0.5 * deltaPrestige(1, p.get('credits', writer), rec.critic, rec.critic), 0, 100));
+      p.set('credits', writer, Math.min(65535, p.get('credits', writer) + 1));
+      p.set('lastCredit', writer, year);
+      if (dir >= 0) workedTogether(d.edges, dir, writer, 3 + 0.1 * (rec.critic - 55), year);
+    }
     const prevRelease = f.get('franchise', film) >= 0 ? d.franchises.get('ev', f.get('franchise', film)) : -1;
     const mine = player(d).bookings.find((b) => b.film === film);
     const causes = [...(mine?.events ?? []), ...(prevRelease >= 0 ? [prevRelease] : [])];
-    const ev = d.emit('released', [...(dir >= 0 ? [dir] : []), ...castOut.map((x) => x[0] as number)], {
-      film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(budget), director: dir,
+    const ev = d.emit('released', [...new Set([...(dir >= 0 ? [dir] : []), ...(writer >= 0 ? [writer] : []), ...castOut.map((x) => x[0] as number)])], {
+      writer, film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(budget), director: dir,
       franchise: f.get('franchise', film), installment: f.get('installment', film),
       quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r3(rec.gross), roi: r2(rec.roi),
-      edit: r2(z[0]), demand: r1(demand), cast: castOut, marketing: r3(rec.marketing), profit: r3(profit),
+      edit: r2(z[0]), demand: r1(demand), cast: castOut, marketing: r3(rec.marketing), profit: r3(profit), ...(yours ? { selfFinanced: true } : {}),
     }, causes);
     f.set('ev', film, ev);
     // Festival circuit premiere (§10.3)
@@ -373,14 +418,19 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
   const p = d.people;
   const k = f.get('franchise', film);
   if (k >= 0) {
-    fr.set('installments', k, f.get('installment', film));
+    // Films can come out of order: the count never goes backwards.
+    fr.set('installments', k, Math.max(fr.get('installments', k), f.get('installment', film)));
     fr.set('audience', k, audience);
     fr.set('lastYear', k, year);
     // Recent earning power: this installment counts for 30%, the past for 70% (part-09 §9, v34).
     fr.set('trailing', k, 0.7 * fr.get('trailing', k) + 0.3 * f.get('gross', film));
     fr.set('ev', k, ev);
-    if (lead >= 0 && fr.get('lead', k) === lead) fr.set('indisp', k, clamp(fr.get('indisp', k) + indispensabilityGain(audience), 0, 100));
-    else if (lead >= 0) { fr.set('lead', k, lead); fr.set('indisp', k, 12); }
+    // A spin-off follows a supporting character: the series keeps its own lead and cast (§9.5).
+    if (!(f.get('honours', film) & FILM_FLAGS.spinoff)) {
+      fr.set('last', k, film + 1);
+      if (lead >= 0 && fr.get('lead', k) === lead) fr.set('indisp', k, clamp(fr.get('indisp', k) + indispensabilityGain(audience), 0, 100));
+      else if (lead >= 0) { fr.set('lead', k, lead); fr.set('indisp', k, 12); }
+    }
     if (audience < 40 && fr.get('installments', k) >= 3) fr.set('alive', k, 0);
     d.emit('franchise_installment', lead >= 0 ? [lead] : [], {
       franchise: k, film, installment: f.get('installment', film), gross: r3(f.get('gross', film)),
@@ -400,6 +450,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('playerOwned', id, (f.get('honours', film) & FILM_FLAGS.selfFinanced) !== 0 ? 1 : 0);
     fr.set('trailing', id, f.get('gross', film));
     fr.set('first', id, film);
+    fr.set('last', id, film + 1);
     fr.set('ev', id, ev);
     f.set('franchise', film, id);
     f.set('installment', film, 1);

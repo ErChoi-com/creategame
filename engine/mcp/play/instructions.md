@@ -14,4 +14,4 @@ How a turn works:
   5. history shows your films, timeline, roads not taken and people. obituary at the end.
 Play it as a story: describe what happens in plain words, and ask the player before every choice.
 
-Tool groups: only the core tools are listed at first. The directing tools (cast, my_projects, development_slate, set_shoot_style, find_person) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.
+Tool groups: only the core tools are listed at first. The directing tools (cast, hire_writer, my_projects, development_slate, set_shoot_style, find_person) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.

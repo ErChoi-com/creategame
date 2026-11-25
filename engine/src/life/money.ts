@@ -61,13 +61,20 @@ export function forcedCut(m: Money): Money {
   return m.cash >= 0 ? m : { ...m, floor: m.floor * 0.5, peak: m.peak * 0.5 };
 }
 
+/** Debt you could not clear by living on nothing for a year: what bankruptcy is for (§11.6). */
+export function canFileBankruptcy(cash: number, floor: number): boolean {
+  return -cash > floor;
+}
+
 /**
  * Player-set spending (analog, $M a year). It is a fixed amount the player chooses, not a share of
- * income: a windfall does not raise it. $60K is the least you can spend; the bonus curve below
- * is the accepted levels: $150K gives +1 and $300K gives +2 to heat, prestige and notoriety.
+ * income: a windfall does not raise it. $60K is the least a life costs and there is no most. The
+ * bonus to heat, prestige and notoriety passes through +1 at $150K and +2 at $300K, then levels
+ * off toward +3: more money always does something, and soon does very little.
  */
 export const SPENDING_MIN = 0.06;
-export const SPENDING_MAX = 1;
+/** The most the tail past the last point can ever add: each doubling there adds half what the one before did. */
+const SPENDING_BONUS_TAIL = 1;
 const SPENDING_BONUS_POINTS: readonly (readonly [number, number])[] = [
   [SPENDING_MIN, 0],
   [0.15, 1],
@@ -75,15 +82,20 @@ const SPENDING_BONUS_POINTS: readonly (readonly [number, number])[] = [
 ];
 
 export function clampSpending(amount: number): number {
-  return Math.min(SPENDING_MAX, Math.max(SPENDING_MIN, amount));
+  return Math.max(SPENDING_MIN, amount);
 }
 
-/** Piecewise-linear bonus per year to each of heat, prestige and notoriety; flat past the last point. */
+/** §11.6: cutting the way you live costs Affection by how deep you cut. Halving costs the full amount once. */
+export function cutAffectionCost(from: number, to: number): number {
+  return to < from - 1e-6 ? CUT_FLOOR_AFFECTION_COST * Math.log2(from / to) : 0;
+}
+
+/** Bonus per year to each of heat, prestige and notoriety: linear between the points, levelling off past them. */
 export function spendingBonus(spend: number): number {
   const pts = SPENDING_BONUS_POINTS;
   const last = pts[pts.length - 1] as readonly [number, number];
   if (spend <= (pts[0] as readonly [number, number])[0]) return 0;
-  if (spend >= last[0]) return last[1];
+  if (spend >= last[0]) return last[1] + SPENDING_BONUS_TAIL * (1 - last[0] / spend);
   for (let k = 1; k < pts.length; k++) {
     const [x1, y1] = pts[k] as readonly [number, number];
     const [x0, y0] = pts[k - 1] as readonly [number, number];
@@ -106,6 +118,11 @@ export function spendYear(m: Money, gross: number, u: number, team: TeamState = 
   let cash = m.cash + playerNet(gross, team) - m.floor;
   if (u < EMBEZZLEMENT_CHANCE) cash *= 1 - EMBEZZLEMENT_LOSS;
   return { cash, peak: Math.max(gross, m.peak * FLOOR_DECAY), floor: m.floor };
+}
+
+/** What of the amount you set you could really pay for this year. The bonus is bought with this. */
+export function spendingPaid(m: Money, gross: number, team: TeamState = NO_TEAM): number {
+  return Math.min(m.floor, Math.max(SPENDING_MIN, m.cash + playerNet(gross, team)));
 }
 
 /** Broke at year's end with a fixed spend: creditors force the same half-cut, never below the minimum. */

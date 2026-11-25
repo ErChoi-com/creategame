@@ -99,6 +99,10 @@ Work the numbers. A $6M peak year sets a lifestyle floor of $3.3M. Income stops.
 
 The escape valves are real too: residuals from a deep filmography (§10.1), a franchise backend that pays for decades (§6.4's `RecastCost` and §6.5's holdout and gross-points leverage — Indispensability is, among other things, a retirement plan), selling your likeness (§10.6), commercial work in a territory where you're still huge (§10.4), or simply *cutting the floor* — which is available at any time, costs Affection with your own entourage, and is the correct move that almost nobody makes in time.
 
+*TypeScript engine, living costs:* you set any yearly amount from $60K up; there is no most. The yearly bonus to Heat, Prestige and Notoriety rises through +1 at $150K and +2 at $300K, then levels off toward +3 (+2.5 at $600K, +2.75 at $1.2M). You get it only for what you could really pay that year. Every cut costs Affection by how deep it is (halving costs 8): your own choice, a creditor's forced cut, or bankruptcy. The words for a lifestyle (lean up to royalty) are names only.
+
+*TypeScript engine, the way out of debt:* work pays debt down, and creditors force your spending lower at year's end. When you owe more than a year of your spending, you may also file for bankruptcy. The debt is wiped, your spending drops to the minimum, you lose every franchise you own, and it adds Notoriety. The drop in spending costs Affection like any other cut.
+
 ## 11.7 Aging, mortality, legacy
 
 Health curves bend. Insurance gets harder. The late-career renaissance is available but conditional: it requires banked `Prestige`, a live `Rolodex`, and an `Archetype` pivot made in advance (§4.9).

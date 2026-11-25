@@ -23,7 +23,7 @@ stays, because it presents a choice; it does not interpret what happened.
 
 | Value | Range | The player sees | Why it exists |
 |---|---|---|---|
-| `role` | actor, director, agent, producer, critic (bits) | "actor-director" | Who can be cast, hired or sign clients. One person type (world-sim §2.2). |
+| `role` | actor, director, agent, producer, critic, writer (bits) | "actor-director" | Who can be cast, hired or sign clients. One person type (world-sim §2.2). |
 | `born`, `alive`, `retired` | year, flags | age | The age cliff (§4.9) and the end at 90. |
 | **`ambition[6]`** | Work, Prize, Fortune, Run, Franchise, Voice; sum 1 | the main one; progress in words | **The whole personality** (§11.1). It weights what the person wants from every option: which parts they go for and accept, whom agents sign, whether to campaign. Never read by the people offering. |
 | **`drive`** | 0–100 | one Reckoning sentence, never a number | How far the career serves what the person wants (§11.1). It is the Condition input of the performance roll (55 + 0.45 × drive: wanting it shows on camera). Low drive makes NPCs drift and retire early. *Lie low* restores it. |

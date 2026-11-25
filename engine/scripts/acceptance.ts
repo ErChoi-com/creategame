@@ -68,9 +68,25 @@ function report(all: CareerStats[]): void {
   console.log(`| Prompts in a normal year | ≤ 8 | median ${median(normalPrompts)}, 90th percentile ${p90} |`);
   console.log(`| Awards prompt fires | meaningful share | ${pct(all.filter((c) => c.awardsAsked).length, n)} of careers |`);
   console.log(`| Deal fork or holdout fires | meaningful share | ${pct(all.filter((c) => c.forkAsked).length, n)} of careers |`);
+  console.log('\nAwards by ambition (1+ nomination; 3+ nominations; won at least once; nominations and wins per 100 careers):');
+  for (const a of AMBITIONS) {
+    const mine = all.filter((c) => c.ambition === a);
+    const per100 = (f: (c: CareerStats) => number): number => Math.round((100 * mine.reduce((s, c) => s + f(c), 0)) / Math.max(1, mine.length));
+    console.log(`  ${a}: ${pct(mine.filter((c) => c.noms > 0).length, mine.length)}; ${pct(mine.filter((c) => c.noms >= 3).length, mine.length)}; ${pct(mine.filter((c) => c.wins > 0).length, mine.length)}; ${per100((c) => c.noms)} and ${per100((c) => c.wins)} (${mine.length} careers)`);
+  }
   console.log('\nCareer shape (part-14 §14.9):');
   console.log(`  Heat over 80 at some point: ${pct(all.filter((c) => c.peakHeat > 80).length, n)} (target ~18%); median leads ${median(all.map((c) => c.leads))}`);
   console.log(`  median working years ${median(all.map((c) => c.workingYears))}; median credits ${median(all.map((c) => c.credits))}; zero nominations ${pct(all.filter((c) => c.noms === 0).length, n)}; wins per 100 careers ${Math.round((100 * all.reduce((s, c) => s + c.wins, 0)) / n)}; median peak money $${median(all.map((c) => c.peakMoney)).toFixed(1)}M`);
+  const mean = (xs: number[]): string => (xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length)).toFixed(1);
+  const big = all.flatMap((c) => c.partNotices);
+  const bit = all.flatMap((c) => c.bitNotices);
+  // Heat's own-work term (§4.3) is centred on 50: a mean above it adds Heat on average.
+  console.log(`  your mean notices: ${mean(big)} over ${big.length} lead and supporting parts; ${mean(bit)} over ${bit.length} bit parts`);
+  // Whether hiring writers pays too well: compare this line with a run made with off=writer.
+  const own = all.filter((c) => c.ambition === 'voice').flatMap((c) => c.directed);
+  const sequels = all.reduce((s, c) => s + c.sequels[0], 0);
+  console.log(`  sequels that kept their lead: ${pct(all.reduce((s, c) => s + c.sequels[1], 0), sequels)} of ${sequels}`);
+  console.log(`  voice careers, films you directed: ${own.length}; mean script ${mean(own.map((x) => x[0]))}; mean critic ${mean(own.map((x) => x[1]))}`);
 }
 
 async function main(): Promise<void> {
@@ -102,7 +118,7 @@ async function main(): Promise<void> {
       for (const l of lines) if (l.startsWith('{')) results.push(JSON.parse(l) as CareerStats);
     });
     // A worker's errors must reach the terminal, not vanish with the child process.
-    (child as unknown as { stderr: { on(event: 'data', fn: (b: { toString(): string }) => void): void } }).stderr.on('data', (b: { toString(): string }) => console.error(b.toString().trimEnd()));
+    child.stderr.on('data', (b) => console.error(b.toString().trimEnd()));
     child.on('close', () => resolve());
   })));
   report(results);

@@ -115,9 +115,19 @@ function otherSpec(r: Rng, year: number, role: number): PersonSpec {
   };
 }
 
+/** A screenwriter (§7.4). Craft is the page: it sets how good their scripts are. */
+export function writerSpec(r: Rng, year: number, age: number, established: boolean): PersonSpec {
+  return {
+    role: ROLE.writer, born: year - age, weights: r.dirichlet(6, 0.6), craft: r.gauss(60, 12), gift: r.gauss(50, 15),
+    heat: tailMeter(r, 6, 0.8), prestige: established ? tailMeter(r, 14, 0.8) : r.uniform(2, 10), affection: r.uniform(5, 30), notoriety: tailMeter(r, 3, 0.7),
+    recognition: 0, cash: r.uniform(0.05, 1.5), credits: established ? r.int(0, 12) : 0, genreLane: r.int(0, 9), typeLane: 0, laneStrength: 20, drive: clamp(r.gauss(60, 10), 10, 95),
+  };
+}
+
 export interface WorldSize {
   readonly actors: number;
   readonly directors: number;
+  readonly writers: number;
   readonly producers: number;
   readonly agents: number;
   readonly critics: number;
@@ -126,10 +136,10 @@ export interface WorldSize {
   readonly studios: number;
 }
 
-export const FULL: WorldSize = { actors: 10000, directors: 600, producers: 400, agents: 300, critics: 100, execs: 600, studios: 1 };
+export const FULL: WorldSize = { actors: 10000, directors: 600, writers: 800, producers: 400, agents: 300, critics: 100, execs: 600, studios: 1 };
 /** About 180 films a year for 3,000 actors: the same competition per part as FULL, at a quarter of the cost. */
-export const MEDIUM: WorldSize = { actors: 3000, directors: 180, producers: 120, agents: 90, critics: 30, execs: 180, studios: 0.3 };
-export const SMALL: WorldSize = { actors: 1200, directors: 80, producers: 40, agents: 40, critics: 15, execs: 40, studios: 0.15 };
+export const MEDIUM: WorldSize = { actors: 3000, directors: 180, writers: 240, producers: 120, agents: 90, critics: 30, execs: 180, studios: 0.3 };
+export const SMALL: WorldSize = { actors: 1200, directors: 80, writers: 100, producers: 40, agents: 40, critics: 15, execs: 40, studios: 0.15 };
 
 /** A young age, skewed toward the twenties and thirties. */
 function actorAge(r: Rng): number {
@@ -140,7 +150,7 @@ export function createWorld(seed: number, size: WorldSize): World {
   const r = stream(seed, Purpose.world);
   const base: World = {
     seed, q: 0, ...emptyTables(), live: [], genreHeat: initialHeat(r, 10), era: 0, nextEraYear: START_YEAR + r.int(10, 15),
-    log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors },
+    log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors, writers: size.writers },
   };
   const d = new WorldDraft(base);
   for (const kind of STUDIO_KINDS) {
@@ -167,6 +177,9 @@ export function createWorld(seed: number, size: WorldSize): World {
     const visible = p.get('heat', i) + p.get('recognition', i);
     if (agents.length && r.chance(clamp(visible / 50, 0.05, 0.95))) p.set('agent', i, r.pick(agents));
   }
+  // Writers come last and on their own stream, so everyone drawn above stays the same person.
+  const rw = stream(seed, Purpose.writer);
+  for (let k = 0; k < size.writers; k++) addPerson(d, writerSpec(rw, year, rw.int(26, 70), true), year);
   return d.seal();
 }
 

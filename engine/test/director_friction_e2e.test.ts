@@ -227,9 +227,9 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
     expect((g as any).w.people.get('craft', pid)).toBe(40);
     g.selfFinanceFilm();
 
-    // Advance until released
+    // Advance until released. advance() also stops mid-quarter for questions, so calls are not quarters.
     let adv = 0;
-    while (g.projects().length > 0 && adv < 8) {
+    while (g.projects().length > 0 && adv < 20) {
       for (const item of g.inbox()) {
         g.answer(item.id, item.defaultOption);
       }

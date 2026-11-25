@@ -5,6 +5,7 @@
  * player wants, the way a person reads an offer card.
  */
 import type { Ambition, ChoiceView, Game, InboxView } from '../src/game/index.ts';
+import { FILM_FLAGS } from '../src/game/world.ts';
 
 function offerScore(o: ChoiceView, ambition: Ambition): number {
   const t = `${o.label} ${o.detail}`;
@@ -14,7 +15,7 @@ function offerScore(o: ChoiceView, ambition: Ambition): number {
   s += Math.log10(money + 0.001);
   if (t.includes('script is strong')) s += 1;
   if (t.includes('script is a mess')) s -= 1;
-  if (ambition === 'prize' || ambition === 'work') { if (t.includes('critics take seriously')) s += 1.5; if (t.includes('prestige drama')) s += 1; }
+  if (ambition === 'prize' || ambition === 'work') { if (t.includes('critics take seriously')) s += 1.5; if (t.includes('prestige picture')) s += 1; }
   if (ambition === 'fortune') s += Math.log10(money + 0.001);
   if (ambition === 'franchise' && (t.includes('franchise') || t.includes('tentpole') || t.includes('sequel'))) s += 2;
   if (ambition === 'voice' && (t.includes('an indie') || t.includes('critics take seriously'))) s += 1.5;
@@ -75,6 +76,12 @@ export interface CareerStats {
   readonly workingYears: number;
   readonly leads: number;
   readonly peakHeat: number;
+  readonly partNotices: readonly number[];
+  readonly bitNotices: readonly number[];
+  /** [script, critic] of each released film you directed. */
+  readonly directed: readonly (readonly [number, number])[];
+  /** Main-line sequels released in this world during the career, and how many kept the previous lead. */
+  readonly sequels: readonly [number, number];
 }
 
 /** Play one whole career with the UI-like policy. */
@@ -121,6 +128,12 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       else if (s.credits < 4 && free('small:student')) { g.perform('small:student'); busyThisYear = true; }
       else if (!off.has('publicist') && s.credits >= 3 && s.cash > 0.2 && !s.team.some((l) => l.startsWith('Publicist')) && free('publicist:percent:0.05')) { g.perform('publicist:percent:0.05'); busyThisYear = true; }
     }
+    // A voice career brings in the best writer who will take its call (§7.4). off=writer measures without.
+    if (ambition === 'voice' && !off.has('writer')) {
+      const mine = `:${g.state.player.id}`;
+      const hire = g.availableActions().find((a) => a.id.startsWith('writer:') && !a.blocked && !a.id.endsWith(mine));
+      if (hire) g.perform(hire.id);
+    }
     // A voice career casts itself in its own film when no lead is set (§14.9).
     if (ambition === 'voice' && !off.has('selfcast')) {
       for (const proj of g.projects()) {
@@ -140,12 +153,34 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   }
   const ob = g.obituary();
   const st = g.status();
+  const me = g.findPeople(st.name).find((h) => h.name === st.name)?.id;
+  // A release's cast rows are [person, billing, type, notices, ...].
+  const rows = g.events().filter((e) => e.kind === 'released').flatMap((e) => e.data.cast as number[][]).filter((x) => x[0] === me);
   return {
     seed, ambition, background, years: prompts.length, firstYearEmpty: busyYears[0] === false, peakBand, finalBand: st.standingRank,
     milestones: ob.ambition.reached.length, firstMilestone: ob.ambition.reached.length >= 1, score: scoreAll(g), prompts, busyYears,
     awardsAsked, forkAsked, credits: ob.credits.length, noms: ob.honours.nominations, wins: ob.honours.wins, peakMoney: ob.peakMoney, workingYears: ob.workingYears,
     leads: ob.credits.filter((c) => c.part === 'the lead').length, peakHeat,
+    partNotices: rows.filter((x) => (x[1] as number) <= 1).map((x) => x[3] as number), bitNotices: rows.filter((x) => (x[1] as number) > 1).map((x) => x[3] as number),
+    sequels: leadKept(g),
+    directed: g.events().filter((e) => e.kind === 'released' && e.data.director === g.state.player.id).map((e) => [g.state.films.get('script', e.data.film as number), e.data.critic as number] as const),
   };
+}
+
+function leadKept(g: Game): readonly [number, number] {
+  const lead = new Map<number, number>();
+  let total = 0, kept = 0;
+  for (const e of g.events()) {
+    const series = e.data.franchise as number;
+    if (e.kind !== 'released' || !(series >= 0) || g.state.films.get('honours', e.data.film as number) & FILM_FLAGS.spinoff) continue;
+    const now = (e.data.cast as number[][]).find((x) => x[1] === 0)?.[0] ?? -1;
+    const before = lead.get(series);
+    lead.set(series, now);
+    if (before === undefined) continue;
+    total++;
+    if (before === now) kept++;
+  }
+  return [total, kept];
 }
 
 /** Each ambition's milestone count for this career, from the obituary's readings. */

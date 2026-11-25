@@ -13,12 +13,12 @@ import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, sta
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
-import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendYear } from '../life/money.ts';
+import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendingPaid, spendYear } from '../life/money.ts';
 import { clashed } from '../contacts/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
 import type { WorldDraft } from './draft.ts';
-import { player, pushItem, setPlayer } from './inbox.ts';
-import { actorSpec, addPerson, directorSpec } from './population.ts';
+import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
+import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
 import { FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
 
@@ -54,7 +54,11 @@ function entries(d: WorldDraft, seed: number, year: number): Entry[] {
         age: year - p.get('born', i), announcedRetirement: false, firstNomination: p.get('noms', i) === 0, posthumous: false, tentpolesLast3Years: 0, creditsThisSeason: 1,
       });
       const z = stream(seed, Purpose.awards, row, year).gauss();
-      out.push({ row, person: i, film, category: b === 0 ? 'lead' : 'supporting', buzz: buzzScore(c.get('notices', row), f.get('critic', film), 0, p.get('prestige', i), narrative, 0, z) });
+      const entry: Entry = { row, person: i, film, category: b === 0 ? 'lead' : 'supporting', buzz: buzzScore(c.get('notices', row), f.get('critic', film), 0, p.get('prestige', i), narrative, 0, z) };
+      // Two parts in one film and one category are one performance to the voters: the stronger stands.
+      const twin = out.findIndex((e) => e.person === i && e.film === film && e.category === entry.category);
+      if (twin < 0) out.push(entry);
+      else if (entry.buzz > out[twin]!.buzz) out[twin] = entry;
     }
   }
   return out;
@@ -162,7 +166,7 @@ export function life(d: WorldDraft, seed: number): void {
       continue;
     }
     const idle = year - p.get('lastCredit', i);
-    if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director)) && r.chance(retireChance(age, p.get('drive', i), idle))) {
+    if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director | ROLE.writer)) && r.chance(retireChance(age, p.get('drive', i), idle))) {
       p.set('flags', i, p.get('flags', i) | FLAG.retired);
       yearRetirements++;
       if (p.get('credits', i) > 0 || d.near(i)) d.emit('retired', [i], { age, drive: Math.round(p.get('drive', i)), idle, credits: p.get('credits', i) });
@@ -179,11 +183,12 @@ export function life(d: WorldDraft, seed: number): void {
     const m = isPlayer ? forcedSpendCut(spendYear(before, gross, u, pl.team)) : forcedCut(npcMoneyYear(before, gross * (1 - agentRate), 0, u));
     p.set('cash', i, m.cash);
     p.set('peak', i, m.peak);
-    p.set('floor', i, m.floor);
+    if (isPlayer) changeLiving(d, m.floor); // a creditor's cut is felt like any other
+    else p.set('floor', i, m.floor);
     p.set('peakCash', i, Math.max(p.get('peakCash', i), m.cash));
     if (isPlayer) {
       // Spending buys a little standing each year; the meters' own decay (ambitions) takes it back over time.
-      const b = spendingBonus(m.floor);
+      const b = spendingBonus(spendingPaid(before, gross, pl.team));
       if (b > 0) {
         for (const meter of ['heat', 'prestige', 'notoriety'] as const) p.set(meter, i, clamp(p.get(meter, i) + b, 0, 100));
       }
@@ -239,10 +244,17 @@ export function population(d: WorldDraft, seed: number): void {
   const t = d.field('targets');
   let actors = 0;
   let directors = 0;
+  let writers = 0;
   for (let i = 0; i < p.size; i++) {
     if (!working(p, i)) continue;
     if (p.get('role', i) & ROLE.actor) actors++;
     if (p.get('role', i) & ROLE.director) directors++;
+    if (p.get('role', i) & ROLE.writer) writers++;
+  }
+  const rw = stream(seed, Purpose.writer, 0, year);
+  for (let k = writers; k < t.writers; k++) {
+    const age = rw.int(24, 38);
+    d.emit('debut', [addPerson(d, writerSpec(rw, year, age, false), year)], { role: ROLE.writer, age });
   }
   const r = stream(seed, Purpose.debut, 0, year);
   for (let k = actors; k < t.actors; k++) {
@@ -371,7 +383,12 @@ export function agentsTurn(d: WorldDraft, seed: number): void {
   for (let i = 0; i < p.size; i++) {
     const a = p.get('agent', i);
     if (a < 0) continue;
-    if (!working(p, a) || !working(p, i)) { dropAgentOf(d, i); continue; }
+    if (!working(p, a) || !working(p, i)) {
+      dropAgentOf(d, i);
+      // The player is told: an agent never just vanishes from the team.
+      if (i === player(d).id && working(p, i)) d.emit('agent_dropped', [i, a], { agent: a, client: i, reason: 'agent_gone' });
+      continue;
+    }
     clients.set(a, (clients.get(a) ?? 0) + 1);
   }
   for (const a of agents) p.set('clients', a, clients.get(a) ?? 0);

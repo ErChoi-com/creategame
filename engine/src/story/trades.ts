@@ -8,8 +8,9 @@
  * on-set rumors, feuds, romances, and blind items derived from world events and Contacts edges.
  */
 
+import { sizeWord } from './words.ts';
 import type { EventLog, WorldEvent } from '../core/events.ts';
-import { filmTitle, personName, studioName } from '../core/names.ts';
+import { personName, plainTitles, studioName, type Titler } from '../core/names.ts';
 import { hashKey } from '../core/rng.ts';
 import { GENRES, GENRE_WORDS } from '../actor/persona.ts';
 import { yearOfQ } from './words.ts';
@@ -74,6 +75,8 @@ export interface TradeArticle {
 }
 
 export interface TradeContextTables {
+  /** The game's title lookup. Without it, a sequel can't be named after its series. */
+  readonly titleOf?: Titler;
   readonly edges?: {
     read(c: 'other' | 'aff' | 'shared' | 'last' | 'owed' | 'clash'): any;
     get(c: 'other' | 'aff' | 'shared' | 'last' | 'owed' | 'clash', r: number): number;
@@ -261,12 +264,13 @@ export function filmReviews(
   log: EventLog,
   seed: number,
   filmId: number,
-  _tables?: TradeContextTables,
+  tables?: TradeContextTables,
 ): RottenTomatoesSummary | null {
+  const titled = tables?.titleOf ?? plainTitles(seed);
   for (const e of log.since(0)) {
     if (e.kind === 'released' && num(e.data.film) === filmId) {
       const d = e.data;
-      const title = filmTitle(seed, filmId, num(d.installment));
+      const title = titled(filmId);
       const cast = (d.cast as readonly (readonly number[])[]) ?? [];
       const lead = cast.find((x) => x[1] === 0);
       const leadName = lead ? personName(seed, lead[0] as number) : 'The Ensemble';
@@ -301,6 +305,7 @@ export function tradeArticles(
   tables?: TradeContextTables,
   limit = 12,
 ): TradeArticle[] {
+  const titled = tables?.titleOf ?? plainTitles(seed);
   const candidates: CandidateStory[] = [];
   const events = log.since(0);
 
@@ -315,7 +320,7 @@ export function tradeArticles(
     if (e.kind !== 'released') continue;
     const d = e.data;
     const filmId = num(d.film);
-    const title = filmTitle(seed, filmId, num(d.installment));
+    const title = titled(filmId);
     const critic = num(d.critic);
     const audience = num(d.audience);
     const gross = num(d.gross);
@@ -389,7 +394,7 @@ export function tradeArticles(
     }
 
     // Sleeper Indie Hit
-    if (kind === 0 && roi >= 3.0 && gross >= 20) {
+    if (kind === 0 && sizeWord(budget) === null && roi >= 3.0 && gross >= 20) {
       candidates.push({
         priority: 88,
         article: {
@@ -437,7 +442,7 @@ export function tradeArticles(
     if (e.kind === 'edit_cut') {
       const d = e.data;
       const filmId = num(d.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const h = hashKey(seed, 601, e.id);
       if (d.disowned) {
         candidates.push({
@@ -484,7 +489,7 @@ export function tradeArticles(
     if (e.kind === 'festival_premiere') {
       const d = e.data;
       const filmId = num(d.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const fest = String(d.festival ?? 'cannes').toUpperCase();
       const buzz = String(d.buzz ?? 'strong');
       const h = hashKey(seed, 701, e.id);
@@ -517,7 +522,7 @@ export function tradeArticles(
       const winnerId = e.actors[0] ?? 0;
       const winnerName = personName(seed, winnerId);
       const filmId = num(d.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const cat = String(d.category ?? 'acting');
       const h = hashKey(seed, 801, e.id);
 
@@ -542,7 +547,7 @@ export function tradeArticles(
 
     if (e.kind === 'campaign' && e.data.caught) {
       const filmId = num(e.data.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const pId = e.actors[0] ?? 0;
       const pName = personName(seed, pId);
       const h = hashKey(seed, 851, e.id);
@@ -572,7 +577,7 @@ export function tradeArticles(
     if (e.kind === 'holdout' && e.data.held) {
       const d = e.data;
       const filmId = num(d.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const pId = e.actors[0] ?? 0;
       const pName = personName(seed, pId);
       const h = hashKey(seed, 901, e.id);
@@ -626,7 +631,7 @@ export function tradeArticles(
       const dirId = e.actors[0] ?? 0;
       const dirName = personName(seed, dirId);
       const filmId = num(d.film);
-      const title = filmId >= 0 ? filmTitle(seed, filmId, 0) : 'an untitled project';
+      const title = filmId >= 0 ? titled(filmId) : 'an untitled project';
       const sName = typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : 'a major studio';
       const h = hashKey(seed, 951, e.id);
 
@@ -709,7 +714,7 @@ export function tradeArticles(
       const actorId = e.actors[0] ?? 0;
       const actorName = personName(seed, actorId);
       const filmId = num(e.data.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const h = hashKey(seed, 1051, e.id);
 
       candidates.push({
@@ -763,7 +768,7 @@ export function tradeArticles(
       const passedId = e.actors[0] ?? 0;
       const tookId = num(e.data.tookIt);
       const filmId = num(e.data.film);
-      const title = filmTitle(seed, filmId, 0);
+      const title = titled(filmId);
       const passedName = personName(seed, passedId);
       const tookName = personName(seed, tookId);
       const h = hashKey(seed, 1151, e.id);
@@ -796,7 +801,7 @@ export function tradeArticles(
       if (e.kind !== 'released') continue;
       const d = e.data;
       const filmId = num(d.film);
-      const title = filmTitle(seed, filmId, num(d.installment));
+      const title = titled(filmId);
       const cast = (d.cast as readonly (readonly number[])[]) ?? [];
 
       for (let i = 0; i < cast.length; i++) {

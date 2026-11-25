@@ -17,6 +17,17 @@ Callback is a Hollywood career-simulation game: an actor navigates decades of ro
 
 <!-- GSD:project-end -->
 
+## How to fix and build
+
+- **Every fix addresses the root cause.** Find the shared rule or function that produces the bad
+  result and fix it there, once. No special case for one caller, no cap or clamp that hides a
+  symptom, no number nudged toward a target. If a fix is only partial, mark it `shortcut:` and say so.
+- **Use the tools that already exist**, in every way possible, for both bug fixes and new features:
+  the code's own helpers and patterns; the play and debug MCP tools to reproduce and inspect;
+  the dev MCP map and search tools to find code; the test, balance (acceptance) and fuzz scripts to
+  check the result. Extend an existing tool before you write a one-off script. Note which branch
+  a running MCP server serves before you trust it to test a change.
+
 <!-- GSD:stack-start source:codebase/STACK.md -->
 
 ## Technology Stack

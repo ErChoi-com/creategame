@@ -7,7 +7,8 @@
 import { clamp } from '../core/util.ts';
 import { AMBITIONS, KINDS } from '../actor/ambition.ts';
 import { GENRES, TYPES } from '../actor/persona.ts';
-import { filmTitle, personName, studioName } from '../core/names.ts';
+import { personName, studioName } from '../core/names.ts';
+import { titleOf } from './world.ts';
 import { pitchChance, chanceWords, directorSkill, directorCommand } from '../director/director.ts';
 import { projectDifficulty, packageStrength, greenlightProbability, momentumWords } from '../director/development.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
@@ -225,7 +226,7 @@ export class EngineDebugger {
 
     return {
       film: filmId,
-      title: filmTitle(w.seed, filmId, f.get('installment', filmId)),
+      title: titleOf(w, filmId),
       stage: stageName,
       stageCode: stageIdx,
       kind,
@@ -280,7 +281,7 @@ export class EngineDebugger {
     // Active productions
     const liveFilms = w.live.filter((fId) => w.films.get('studio', fId) === studioId).map((fId) => ({
       film: fId,
-      title: filmTitle(w.seed, fId, w.films.get('installment', fId)),
+      title: titleOf(w, fId),
       stage: STAGE_NAMES[w.films.get('stage', fId)] ?? 'unknown',
       budget: w.films.get('budget', fId),
     }));
@@ -459,6 +460,10 @@ export class EngineDebugger {
         const filmId = args.film !== undefined ? Number(args.film) : (w.live.find((f) => w.films.get('stage', f) === STAGE.development) ?? -1);
         if (filmId < 0) return { error: 'No project currently in development to explain.' };
 
+        if (!(filmId >= 0 && filmId < w.films.count)) throw new Error(`Film ${filmId} does not exist`);
+        const stageNow = w.films.get('stage', filmId);
+        if (stageNow !== STAGE.development) return { error: `Film ${filmId} is ${STAGE_NAMES[stageNow] ?? 'unknown'}, not in development.` };
+
         const budget = w.films.get('budget', filmId);
         const genre = w.films.get('genre', filmId);
         const heat = w.genreHeat[genre] ?? 50;
@@ -477,7 +482,7 @@ export class EngineDebugger {
         return {
           formula: 'P(greenlight) = 0.16 * sigmoid(0.10 * (Package - Difficulty * 100)) * Momentum',
           filmId,
-          title: filmTitle(w.seed, filmId, 0),
+          title: titleOf(w, filmId),
           breakdown: {
             budgetMillions: budget,
             genreHeat: heat,
@@ -524,9 +529,12 @@ export class EngineDebugger {
       }
 
       case 'box_office': {
-        const budget = Number(args.budget ?? 20.0);
-        const script = Number(args.script ?? 65.0);
-        const genre = (args.genre as string) || 'drama';
+        // With a film id, that film's own numbers are the defaults; explicit arguments override them.
+        const film = args.film !== undefined ? Number(args.film) : -1;
+        if (args.film !== undefined && !(film >= 0 && film < w.films.count)) throw new Error(`Film ${String(args.film)} does not exist`);
+        const budget = Number(args.budget ?? (film >= 0 ? w.films.get('budget', film) : 20.0));
+        const script = Number(args.script ?? (film >= 0 ? w.films.get('script', film) : 65.0));
+        const genre = (args.genre as string) || (film >= 0 ? GENRES[w.films.get('genre', film)] ?? 'drama' : 'drama');
         const pv = productionValue(budget);
         const marketing = 0.45 * budget;
         const breakEven = budget * 2.2;
@@ -562,8 +570,22 @@ export class EngineDebugger {
   // -----------------------------------------------------------------------------------------------
 
   advanceUntil(condition: BreakpointCondition, maxQuarters = 24): BreakpointResult {
+    const startQ = this.g.state.q;
     let advanced = 0;
     const collectedNews: NewsView[] = [];
+    if (condition.type === 'metric') {
+      const ops = ['<', '<=', '>', '>=', '=='];
+      const metrics = ['cash', 'heat', 'prestige', 'affection', 'notoriety', 'craft', 'drive'];
+      if (!metrics.includes(String(condition.metric))) throw new Error(`Unknown metric '${String(condition.metric)}'. Use one of: ${metrics.join(', ')} (cash is in $ millions).`);
+      if (condition.op !== undefined && !ops.includes(condition.op)) throw new Error(`Unknown op '${String(condition.op)}'. Use one of: ${ops.join(' ')}`);
+    }
+    if (condition.type === 'film_stage') {
+      const film = condition.film ?? -1;
+      if (!(film >= 0 && film < this.g.state.films.count)) throw new Error('film_stage needs a film id that exists');
+      const want = String(condition.stage);
+      if (!(STAGE_NAMES as readonly string[]).includes(want)) throw new Error(`Unknown stage '${want}'. Use one of: ${STAGE_NAMES.join(', ')}`);
+      if (STAGE_NAMES[this.g.state.films.get('stage', film)] === want) throw new Error(`Film ${film} is already at stage ${want}.`);
+    }
 
     while (advanced < maxQuarters && !this.g.isOver()) {
       // 1. Inspect inbox triggers
@@ -573,7 +595,7 @@ export class EngineDebugger {
           return {
             hitBreakpoint: true,
             reason: `Inbox item pending: ${inbox[0]?.title}`,
-            quartersAdvanced: advanced,
+            quartersAdvanced: this.g.state.q - startQ,
             news: collectedNews,
             status: this.g.status(),
           };
@@ -584,7 +606,7 @@ export class EngineDebugger {
             return {
               hitBreakpoint: true,
               reason: `Casting offer received: ${offerItem.title}`,
-              quartersAdvanced: advanced,
+              quartersAdvanced: this.g.state.q - startQ,
               news: collectedNews,
               status: this.g.status(),
             };
@@ -596,7 +618,7 @@ export class EngineDebugger {
             return {
               hitBreakpoint: true,
               reason: `Directing offer received: ${dirItem.title}`,
-              quartersAdvanced: advanced,
+              quartersAdvanced: this.g.state.q - startQ,
               news: collectedNews,
               status: this.g.status(),
             };
@@ -619,7 +641,7 @@ export class EngineDebugger {
           return {
             hitBreakpoint: true,
             reason: `Target event emitted: ${ev.kind}`,
-            quartersAdvanced: advanced,
+            quartersAdvanced: this.g.state.q - startQ,
             triggerEvent: ev,
             news: collectedNews,
             status: this.g.status(),
@@ -634,7 +656,7 @@ export class EngineDebugger {
           return {
             hitBreakpoint: true,
             reason: `Film ${condition.film} reached stage: ${curStage}`,
-            quartersAdvanced: advanced,
+            quartersAdvanced: this.g.state.q - startQ,
             news: collectedNews,
             status: this.g.status(),
           };
@@ -649,7 +671,7 @@ export class EngineDebugger {
           return {
             hitBreakpoint: true,
             reason: `Director Jail triggered at studio ${jailed.name} (trust: ${jailed.trust})`,
-            quartersAdvanced: advanced,
+            quartersAdvanced: this.g.state.q - startQ,
             news: collectedNews,
             status: this.g.status(),
           };
@@ -660,7 +682,7 @@ export class EngineDebugger {
       if (condition.type === 'metric' && condition.metric) {
         const p = this.g.state.people;
         const pid = this.g.state.player.id;
-        const val = p.get(condition.metric === 'cash' ? 'cash' : condition.metric === 'heat' ? 'heat' : condition.metric === 'prestige' ? 'prestige' : 'craft', pid);
+        const val = p.get(condition.metric, pid);
         const targetVal = condition.value ?? 0;
         let match = false;
         switch (condition.op ?? '>=') {
@@ -674,7 +696,7 @@ export class EngineDebugger {
           return {
             hitBreakpoint: true,
             reason: `Metric condition met: ${condition.metric} (${val}) ${condition.op ?? '>='} ${targetVal}`,
-            quartersAdvanced: advanced,
+            quartersAdvanced: this.g.state.q - startQ,
             news: collectedNews,
             status: this.g.status(),
           };
@@ -687,7 +709,7 @@ export class EngineDebugger {
     return {
       hitBreakpoint: false,
       reason: this.g.isOver() ? 'Life reached conclusion' : 'Max quarters reached without triggering breakpoint',
-      quartersAdvanced: advanced,
+      quartersAdvanced: this.g.state.q - startQ,
       news: collectedNews,
       status: this.g.status(),
     };
@@ -713,7 +735,7 @@ export class EngineDebugger {
     if (!saveObj) throw new Error(`Snapshot '${name}' not found. Available: ${[...this.snapshots.keys()].join(', ')}`);
     const restoredWorld = fromSave(saveObj);
     // Replace state in current game
-    (this.g as any).w = restoredWorld;
+    this.g.adopt(restoredWorld);
     (this.g as any).newsFrom = restoredWorld.log.size;
     (this.g as any).newsQ = restoredWorld.q;
     return {
@@ -741,7 +763,8 @@ export class EngineDebugger {
 
   snapshotDiff(nameA: string, nameB: string): Record<string, unknown> {
     const snapA = this.snapshots.get(nameA);
-    const snapB = this.snapshots.get(nameB);
+    // "live" (or "current", unless a snapshot has that name) compares against the game as it is now.
+    const snapB = this.snapshots.get(nameB) ?? (nameB === 'live' || nameB === 'current' ? this.g.save() : undefined);
     if (!snapA) throw new Error(`Snapshot '${nameA}' not found`);
     if (!snapB) throw new Error(`Snapshot '${nameB}' not found`);
 
@@ -770,6 +793,21 @@ export class EngineDebugger {
     const previous: Record<string, number> = {};
     const updated: Record<string, number> = {};
 
+    // Names debug_inspect shows that are not stored: say which column to write instead.
+    const derived: Record<string, string> = {
+      scandal: 'notoriety', fame: 'recognition', commercialBuzz: 'heat', criticalAcclaim: 'prestige', audienceAppeal: 'affection',
+      actingSkill: 'craft', naturalTalent: 'gift', starPower: 'heat, prestige, affection or notoriety', score: 'heat, prestige, affection or notoriety',
+      directorSkill: 'craft, gift or prestige', directorCommand: 'craft, gift or prestige', ...(table === 'people' ? { age: 'born (birth year)' } : {}),
+    };
+    for (const col of Object.keys(fields)) {
+      if (derived[col]) throw new Error(`'${col}' is calculated, not stored. Patch ${derived[col]} instead. Nothing was changed.`);
+      try {
+        targetTable.get(col, id);
+      } catch {
+        throw new Error(`'${col}' is not a numeric column of '${table}'. Nothing was changed.`);
+      }
+    }
+
     for (const [col, val] of Object.entries(fields)) {
       try {
         previous[col] = targetTable.get(col, id);
@@ -780,7 +818,7 @@ export class EngineDebugger {
       }
     }
 
-    (this.g as any).w = d.seal();
+    this.g.adopt(d.seal());
     return { table, id, previous, updated };
   }
 }

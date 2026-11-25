@@ -40,7 +40,6 @@ export interface Failure {
 
 /** Rules the engine breaks on purpose, or bugs already reported. Printed on every run; they do not fail it. */
 export const KNOWN: { rule: string; match: RegExp; why: string }[] = [
-  { rule: 'restore-stale-read', match: /after a snapshot restore/, why: 'EngineDebugger.snapshotRestore keeps the Game history cache, so reads still show the abandoned branch (src/game/debugger.ts)' },
 ];
 const knownSeen = new Map<string, number>();
 
@@ -61,11 +60,9 @@ export const EXEMPT: Record<string, string> = {
 /** Facade methods that change the game. Every other zero-argument method is a query and must change nothing. */
 const MUTATORS = new Set(['advance', 'selfFinanceFilm']);
 /** MCP tools that may change a game. Every other tool is a query. A new mutating tool fails until it is added. */
-const MUTATING_TOOLS = new Set(['new_game', 'answer', 'perform', 'advance', 'cast', 'set_shoot_style', 'set_spending', 'set_stance', 'debug_advance_until', 'debug_snapshot', 'debug_patch', 'load_game', 'close_game']);
+const MUTATING_TOOLS = new Set(['new_game', 'answer', 'perform', 'advance', 'cast', 'hire_writer', 'set_shoot_style', 'set_spending', 'set_stance', 'debug_advance_until', 'debug_snapshot', 'debug_patch', 'load_game', 'close_game']);
 /** Numeric action fields that pick a variant. All other numbers in an action are entity ids. */
 const VARIANT_NUMBERS = new Set(['spend', 'billing']);
-/** A blocked option of these inbox kinds drops the item and records a pass (Game.answer), by design. */
-const BLOCKED_ANSWER_DROPS = new Set(['offers', 'directing']);
 
 const BAD_TEXT = /\bundefined\b|\bNaN\b|\[object [A-Z]\w*\]/;
 
@@ -244,20 +241,14 @@ function checkState(g: Game, cov: Coverage): void {
 
 /** Tries one blocked choice of each new shape: it must be refused with a reason and change nothing. */
 function probeBlocked(g: Game, probed: Set<string>): void {
-  const tryOne = (m: Move, shape: string, kind: string | null) => {
+  const tryOne = (m: Move, shape: string) => {
     if (probed.has(shape)) return;
     probed.add(shape);
     const fork = forkOf(g);
-    if (kind !== null && BLOCKED_ANSWER_DROPS.has(kind)) {
-      const open = fork.inbox().length;
-      applyMove(fork, m);
-      if (fork.inbox().length !== open - 1) fail('blocked-changed-game', `blocked ${kind} answer did not just drop its item: ${JSON.stringify(m)}`);
-      return;
-    }
     if (attempt(fork, m)) fail('blocked-accepted', `a blocked choice was accepted: ${JSON.stringify(m)}`);
   };
-  for (const a of g.availableActions()) if (a.blocked !== null) tryOne({ op: 'perform', id: a.id }, `action ${shapeOf(performable(g).get(a.id)!)}`, null);
-  for (const item of g.inbox()) for (const o of item.options) if (o.blocked !== null) tryOne({ op: 'answer', item: item.id, option: o.id }, `${item.kind} ${shapeOf(actionBehind(g, { op: 'answer', item: item.id, option: o.id })!)}`, item.kind);
+  for (const a of g.availableActions()) if (a.blocked !== null) tryOne({ op: 'perform', id: a.id }, `action ${shapeOf(performable(g).get(a.id)!)}`);
+  for (const item of g.inbox()) for (const o of item.options) if (o.blocked !== null) tryOne({ op: 'answer', item: item.id, option: o.id }, `${item.kind} ${shapeOf(actionBehind(g, { op: 'answer', item: item.id, option: o.id })!)}`);
 }
 
 /** Every query on the facade and the debugger: plain data, and the game stays exactly as it was. */
@@ -430,6 +421,8 @@ function directing(g: Game, r: () => number): Move[] {
   if (polish) out.push({ op: 'call', method: 'polishScript', args: [polish.film] });
   const attach = offered.find((a) => a.key === 'attach_star');
   if (attach) out.push({ op: 'call', method: 'attachStar', args: [attach.film, (attach.person ?? attach.from)!] });
+  const writer = offered.find((a) => a.key === 'hire_writer');
+  if (writer) out.push({ op: 'call', method: 'hireWriter', args: [writer.film, writer.person!] });
   out.push({ op: 'call', method: 'developProject', args: ['micro'] }, { op: 'call', method: 'selfFinanceFilm', args: [] });
   return out;
 }
@@ -840,7 +833,6 @@ function main(argv: string[]): void {
   const total = r.cov.exists.size;
   console.log(`\ncoverage: ${total - r.cov.unreached().length} of ${total} units reached, in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   for (const [u, why] of Object.entries(EXEMPT)) console.log(`  exempt ${u}: ${why}`);
-  console.log(`  exception to "a blocked choice changes nothing": answering a blocked ${[...BLOCKED_ANSWER_DROPS].join(' or ')} option drops the item and records a pass (Game.answer)`);
   for (const k of KNOWN) if (!r.known.some((x) => x.why === k.why)) console.log(`  STALE known issue, not seen in this run (remove it from KNOWN if it is fixed): ${k.why}`);
   for (const k of r.known) console.log(`  KNOWN (${k.count}x): ${k.why}`);
   for (const u of r.stale) console.log(`  STALE exemption, it is reached now: ${u}`);
