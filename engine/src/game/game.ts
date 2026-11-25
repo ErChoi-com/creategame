@@ -8,34 +8,35 @@
 import { hashKey, Purpose, stream } from '../core/rng.ts';
 import { clamp } from '../core/util.ts';
 import type { WorldEvent } from '../core/events.ts';
-import { filmTitle, personName, studioName } from '../core/names.ts';
+import { personName, studioName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
-import { KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
+import { KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
+import { KIND_WORDS } from '../story/words.ts';
 import { SelectShootStyle } from './beats.ts';
 import type { ShootStyleKey } from '../director/shoot_style.ts';
-import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
+import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
 import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
-import { moneyWords, movementWord, quarterName } from '../story/words.ts';
+import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/words.ts';
 import { WorldDraft } from './draft.ts';
-import { setPlayer } from './inbox.ts';
+import { changeLiving, setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
-import { payWords, playerActions, type PitchScale } from './playeractions.ts';
+import { payWords, playerActions, type PitchScale, HireWriter } from './playeractions.ts';
 import { NameCast } from './market.ts';
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
-import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
+import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { WorldAction } from './actions.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
-import { clampSpending, playerNet, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
+import { canFileBankruptcy, clampSpending, playerNet, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
 import { teamCosts } from '../life/team.ts';
 
 type Col = keyof typeof PEOPLE;
@@ -60,11 +61,14 @@ export type { BackgroundKey, CustomStart };
 
 export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null }
 export interface ProjectSlot { readonly part: string; readonly person: string | null; readonly personId: number | null }
-export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly slots: readonly ProjectSlot[]; readonly parts: readonly number[] }
+export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly writer: string | null;
+  /** Jobs the studio fills itself; every other job is yours to name or leave to autofill. */
+  readonly studioPicks: readonly string[]; readonly slots: readonly ProjectSlot[]; readonly parts: readonly number[] }
 export interface PersonMatch { readonly id: number; readonly name: string; readonly role: string; readonly age: number; readonly alive: boolean; /** Their average salary, $M (their quote, §14.11). */ readonly salary: number }
+export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
 function roleWord(role: number): string {
-  return role & ROLE.director ? 'director' : role & ROLE.agent ? 'agent' : role & ROLE.producer ? 'producer' : 'actor';
+  return role & ROLE.director ? 'director' : role & ROLE.writer ? 'writer' : role & ROLE.agent ? 'agent' : role & ROLE.producer ? 'producer' : 'actor';
 }
 export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
@@ -136,7 +140,7 @@ export class Game {
     d.people.set('floor', id, SPENDING_MIN); // a new life starts at the least you can spend (§11.6 analog)
     const name = o.name?.trim() || personName(o.seed, id);
     d.set('player', newPlayerState(id, name, o.background, o.ambition));
-    d.emit('debut', [id], { role: ROLE.actor, age: b.age, player: true, background: o.background, ambition: o.ambition });
+    d.emit('debut', [id], { role: ROLE.actor, age: b.age, player: true, background: o.background, ambition: o.ambition, cash: Math.round(d.people.get('cash', id) * 1000) / 1000 });
     return new Game(d.seal());
   }
 
@@ -166,12 +170,13 @@ export class Game {
     const w = this.w;
     const pl = w.player;
     const booked = w.people.get('booked', pl.id);
+    const reasons = this.bookedQuarters(this.hist());
     const quarters = Array.from({ length: 8 }, (_, k) => {
       const q = w.q + k;
       const b = pl.bookings.find((x) => q >= x.start && q < x.start + x.quarters);
       const isBooked = b !== undefined || ((booked >> k) & 1) === 1;
-      const title = b ? filmTitle(w.seed, b.film, w.films.get('installment', b.film)) : null;
-      return { label: `${quarterName(q)} ${yearOf(q)}`, state: k === 0 ? 'now' as const : isBooked ? 'booked' as const : 'free' as const, what: title ? (b?.directing ? `Directing ${title}` : title) : isBooked ? 'Busy' : null };
+      const title = b ? titleOf(w, b.film) : null;
+      return { label: `${quarterName(q)} ${yearOf(q)}`, state: k === 0 ? 'now' as const : isBooked ? 'booked' as const : 'free' as const, what: title ? (b?.directing ? `Directing ${title}` : title) : isBooked ? (reasons.get(q) ?? 'Busy') : null };
     });
     return { year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q), age: this.age(), quarters };
   }
@@ -179,7 +184,7 @@ export class Game {
   inbox(): InboxView[] {
     const w = this.w;
     return w.player.inbox.map((item) => {
-      const t = item.film >= 0 ? filmTitle(w.seed, item.film, w.films.get('installment', item.film)) : '';
+      const t = item.film >= 0 ? titleOf(w, item.film) : '';
       const text = itemText(w.seed, item.kind, item.about, t);
       return { id: item.id, kind: item.kind, about: item.about, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
     });
@@ -234,7 +239,7 @@ export class Game {
       name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
       meters: { heat: Math.round(st.heat), prestige: Math.round(st.prestige), affection: Math.round(st.affection), notoriety: Math.round(st.notoriety) },
-      money: moneyWords(p.get('cash', i), p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000, spendingThousands: Math.round(p.get('floor', i) * 1000),
+      money: moneyWords(p.get('cash', i), p.get('floor', i)) + (canFileBankruptcy(p.get('cash', i), p.get('floor', i)) ? ' You can file for bankruptcy.' : ''), lifestyle: lifestyleWord(p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000, spendingThousands: Math.round(p.get('floor', i) * 1000),
       persona: credits === 0 && leg <= 35 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
       saysYesTo: credits >= 3 && (kv[topKind] as number) >= 35 ? `They think you mostly do ${KIND_WORDS[KINDS[topKind] ?? 'studio']}s.` : null,
       legibility: legibilityBand(leg),
@@ -303,7 +308,7 @@ export class Game {
   person(id: number) {
     const w = this.w;
     if (id < 0 || id >= w.people.count) throw new Error(`no such person: ${id}`);
-    const h = history(w.log, w.seed, id, w.people.get('born', id));
+    const h = history(w.log, w.seed, id, w.people.get('born', id), this.titler);
     return { name: personName(w.seed, id), age: yearOf(w.q) - w.people.get('born', id), alive: (w.people.get('flags', id) & FLAG.alive) !== 0, films: filmography(h), withYou: together(this.hist(), id) };
   }
 
@@ -312,15 +317,15 @@ export class Game {
   }
 
   trades(year = yearOf(this.w.q) - 1): string[] {
-    return trades(this.w.log, this.w.seed, year, { edges: this.w.edges, people: this.w.people, films: this.w.films });
+    return trades(this.w.log, this.w.seed, year, this.tradeTables());
   }
 
   tradeArticles(year = yearOf(this.w.q) - 1, limit = 12): TradeArticle[] {
-    return tradeArticles(this.w.log, this.w.seed, year, { edges: this.w.edges, people: this.w.people, films: this.w.films }, limit);
+    return tradeArticles(this.w.log, this.w.seed, year, this.tradeTables(), limit);
   }
 
   filmReviews(filmId: number): RottenTomatoesSummary | null {
-    return filmReviews(this.w.log, this.w.seed, filmId, { edges: this.w.edges, people: this.w.people, films: this.w.films });
+    return filmReviews(this.w.log, this.w.seed, filmId, this.tradeTables());
   }
 
   // ---- writes ------------------------------------------------------------------------------
@@ -348,17 +353,8 @@ export class Game {
     const a = item.options.find((x) => x.id === optionId) as WorldAction | undefined;
     if (!a) throw new Error(`no such option: ${optionId}`);
     const why = a.blocked(this.w);
-    if (why) {
-      if (item.kind === 'offers' || item.kind === 'directing') {
-        const d = new WorldDraft(this.w);
-        setPlayer(d, (p) => ({ inbox: p.inbox.filter((x) => x.id !== itemId) }));
-        const filmId = (item as unknown as { film?: number }).film ?? -1;
-        d.emit('passed_role', [this.w.player.id], { film: filmId, reason: why });
-        this.w = d.seal();
-        return [{ when: quarterName(this.w.q), kind: 'work', text: `Offer passed: ${why}`, lines: [] }];
-      }
-      throw new Error(why);
-    }
+    // A blocked choice changes nothing: the item stays, so a "take" never turns into a pass.
+    if (why) throw new Error(why);
     const d = new WorldDraft(this.w);
     setPlayer(d, (p) => ({ inbox: p.inbox.filter((x) => x.id !== itemId) }));
     d.emit('answered', [this.w.player.id], { item: itemId, kind: item.kind, choice: a.key, option: optionId, default: optionId === item.options[item.defaultIndex]?.id }, [item.event]);
@@ -391,7 +387,8 @@ export class Game {
         const billing = w.cast.get('billing', row);
         slots.push({ part: BILLING_WORDS[billing] ?? 'bit', person: person >= 0 ? nameOf(w, person) : null, personId: person >= 0 ? person : null });
       }
-      out.push({ film, title: filmTitle(w.seed, film, 0), kind, budget: money(f.get('budget', film)), slots, parts: [nl, ns, nb] });
+      const writer = f.get('writer', film);
+      out.push({ film, title: titleOf(w, film), kind, budget: money(f.get('budget', film)), writer: writer >= 0 ? nameOf(w, writer) : null, studioPicks: Object.entries(JOBS).filter(([, bit]) => f.get('studioPicks', film) & bit).map(([job]) => job), slots, parts: [nl, ns, nb] });
     }
     return out;
   }
@@ -426,7 +423,7 @@ export class Game {
       const pGreen = greenlightProbability(pkg, diff, mom);
       out.push({
         film,
-        title: filmTitle(w.seed, film, 0),
+        title: titleOf(w, film),
         momentum: momentumWords(mom),
         momentumValue: Math.round(mom * 100) / 100,
         budget: money(budget),
@@ -558,7 +555,7 @@ export class Game {
   }
 
   /** Everyone whose name contains `name` (names repeat, so every match is returned). */
-  findPeople(name: string, limit = 25): PersonMatch[] {
+  findPeople(name: string, limit = 25, only: PersonFilter = {}): PersonMatch[] {
     const w = this.w;
     const q = name.trim().toLowerCase();
     const out: PersonMatch[] = [];
@@ -568,9 +565,22 @@ export class Game {
       if (!pn.toLowerCase().includes(q)) continue;
       const alive = (w.people.get('flags', i) & FLAG.alive) !== 0;
       const st = { heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) };
-      out.push({ id: i, name: pn, role: roleWord(w.people.get('role', i)), age: yearOf(w.q) - w.people.get('born', i), alive, salary: quote(st, 50) });
+      const role = roleWord(w.people.get('role', i));
+      const age = yearOf(w.q) - w.people.get('born', i);
+      // A person can hold several roles: filter on the role itself, not on the one word shown.
+      if ((only.role && !(w.people.get('role', i) & ROLE[only.role])) || (only.alive && !alive) || age < (only.minAge ?? -Infinity) || age > (only.maxAge ?? Infinity)) continue;
+      out.push({ id: i, name: pn, role, age, alive, salary: quote(st, 50) });
     }
     return out;
+  }
+
+  /** Bring any writer to your film, or yourself, for a new draft (§7.4). */
+  hireWriter(film: number, person: number): NewsView[] {
+    const a = new HireWriter(film, person);
+    const why = a.blocked(this.w);
+    if (why) throw new Error(why);
+    this.w = a.perform(this.w, this.rngFor(a.id)).state;
+    return this.freshNews();
   }
 
   /** Name anyone alive for a part in one of your films while it is still casting (§14.3). */
@@ -612,8 +622,8 @@ export class Game {
     // Stored as f32, so compare with a small tolerance: setting the same amount is not a raise.
     if (amount > current + 1e-6 && this.w.people.get('cash', pl.id) < 0) throw new Error('You owe money. Pay it down before you spend more.');
     const d = new WorldDraft(this.w);
-    d.people.set('floor', pl.id, amount);
-    d.emit('spending', [pl.id], { floor: Math.round(amount * 1000) / 1000 });
+    changeLiving(d, amount);
+    d.emit('spending', [pl.id], { floor: Math.round(amount * 1000) / 1000, asked: Math.round(thousands) / 1000 });
     this.w = d.seal();
     return this.freshNews();
   }
@@ -639,17 +649,20 @@ export class Game {
     const i = pl.id;
     const h = this.hist();
     const v = viewAt(h);
+    // Milestones read year-end money. The peak shown also counts your start and today.
+    const born = h.events.find((e) => e.kind === 'debut')?.data.cash;
+    const peak = Math.max(v.peakCash, p.get('cash', i), typeof born === 'number' ? born : 0);
     const main = pl.ambition;
     const score = (a: Ambition): number => MILESTONES[a].filter((m) => m.reached(v)).length / 4;
     const hidden = [...h.credits].filter((c) => c.acting).sort((a, b) => (b.performance - b.notices) - (a.performance - a.notices))[0];
     return {
       name: pl.name, born: p.get('born', i), age: this.age(), ended: pl.endReason ?? 'still working',
-      ambition: { key: main, name: AMBITION_NAMES[main], measure: measureWords(v, main), verdict: verdict(score(main)), reached: milestones(h, main).map((m) => m.text), refocusedAt: pl.refocusedAt !== null ? yearOf(pl.refocusedAt) : null },
+      ambition: { key: main, name: AMBITION_NAMES[main], measure: measureWords({ ...v, peakCash: peak }, main), verdict: verdict(score(main)), reached: milestones(h, main).map((m) => m.text), refocusedAt: pl.refocusedAt !== null ? yearOf(pl.refocusedAt) : null },
       others: AMBITIONS.filter((a) => a !== main && score(a) >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(v, a)}`),
-      credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
+      credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, roles: f.roles, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
       bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
       honours: { nominations: v.noms, wins: v.wins },
-      money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(v.peakCash * 10) / 10,
+      money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(peak * 10) / 10,
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
       workingYears: new Set(h.credits.map((c) => c.year)).size, eras: eras(h),
     };
@@ -676,9 +689,23 @@ export class Game {
 
   // ---- internals ---------------------------------------------------------------------------
 
+  /** Reads the live world, so a cached history names films the same way every screen does. */
+  private readonly titler = (film: number): string => titleOf(this.w, film);
+
+  private tradeTables() {
+    return { edges: this.w.edges, people: this.w.people, films: this.w.films, titleOf: this.titler };
+  }
+
+  /** For the debugger: put in a state that did not come from a move. Anything read from the old one is dropped. */
+  adopt(world: World): void {
+    this.w = world;
+    // The history cache only reads new log records, so it cannot follow a restore or a patched column.
+    this.cache = null;
+  }
+
   private hist(): History {
     if (this.cache?.seen === this.w.log.size) return this.cache;
-    this.cache = extendHistory(this.cache ?? { seed: this.w.seed, person: this.w.player.id, born: this.w.people.get('born', this.w.player.id), events: [], credits: [], years: [], awards: new Map(), seen: 0 }, this.w.log);
+    this.cache = extendHistory(this.cache ?? { seed: this.w.seed, titleOf: this.titler, person: this.w.player.id, born: this.w.people.get('born', this.w.player.id), events: [], credits: [], years: [], awards: new Map(), seen: 0 }, this.w.log);
     return this.cache;
   }
 
@@ -696,24 +723,40 @@ export class Game {
     return stream(this.w.seed, Purpose.player, hashKey(x), this.w.q, this.w.player.itemSeq);
   }
 
-  /** Quarters the player was booked, from the log (offers taken, films pitched, small work). */
-  private busyQuarters(h: History): Set<number> {
-    const busy = new Set<number>();
+  /**
+   * The quarters the player was booked, and why, read from the log. The calendar shows the reason
+   * (a film's title wins over it); the news treats every key as a quarter that was not quiet.
+   */
+  private bookedQuarters(h: History): Map<number, string> {
+    const out = new Map<number, string>();
+    const mark = (from: number, n: number, text: string): void => { for (let k = 0; k < n; k++) out.set(from + k, text); };
+    const small: Record<string, string> = { theatre: 'A theatre run', student: 'A student film', commercial: 'A commercial', background: 'Background work' };
     for (const e of h.events) {
       if (e.kind === 'took_role') {
         const offer = this.w.log.get(e.causes[0] ?? -1);
-        if (offer) for (let k = 0; k < Number(offer.data.quarters); k++) busy.add(Number(offer.data.start) + k);
+        if (offer) mark(Number(offer.data.start), Number(offer.data.quarters), 'On a film');
       }
-      if (e.kind === 'pitched' && e.data.success) for (let k = 0; k < Number(e.data.quarters); k++) busy.add(Number(e.data.start) + k);
-      if (e.kind === 'small_work' || e.kind === 'short' || e.kind === 'agent_search') for (let k = 0; k < Number(e.data.quarters ?? 1); k++) busy.add(e.t + k);
-      if (e.kind === 'disappeared') for (let k = 0; k < 4; k++) busy.add(e.t + k);
+      if (e.kind === 'small_work') mark(e.t, Number(e.data.quarters ?? 1), small[String(e.data.kind)] ?? 'Small work');
+      if (e.kind === 'short') mark(e.t, Number(e.data.quarters ?? 1), 'Making your short');
+      if (e.kind === 'agent_search') mark(e.t, Number(e.data.quarters ?? 1), 'Meeting agents');
+      if (e.kind === 'pitched') {
+        // A green light ('development' scale) is not your quarter's work, and director jail books nothing.
+        if (e.data.scale !== 'development' && e.data.reason !== 'director_jail') mark(e.t, 1, e.data.stage === 'development' ? 'Developing a script' : 'Pitching');
+        if (e.data.success && e.data.quarters !== undefined) mark(Number(e.data.start), Number(e.data.quarters), 'On a film');
+      }
+      if (e.kind === 'script_note' && e.data.choice === 'polish') mark(e.t, 1, 'Polishing a script');
+      if (e.kind === 'disappeared') mark(e.t, 4, 'Away from it all');
+      if (e.kind === 'prep' && e.data.choice === 'transform') {
+        const film = Number(e.data.film);
+        mark(this.w.films.get('start', film) + this.w.films.get('quarters', film), 1, 'Recovering from the transformation');
+      }
     }
-    return busy;
+    return out;
   }
 
   private freshNews(): NewsView[] {
     const h = this.hist();
-    const out = news(h, this.newsFrom, this.w.log.size, this.newsQ, this.w.q, this.w.player.stance, this.busyQuarters(h));
+    const out = news(h, this.newsFrom, this.w.log.size, this.newsQ, this.w.q, this.w.player.stance, new Set(this.bookedQuarters(h).keys()));
     this.newsFrom = this.w.log.size;
     this.newsQ = this.w.q;
     return out;

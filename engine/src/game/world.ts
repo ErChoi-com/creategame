@@ -3,6 +3,7 @@
  * People, relationship slots, films, cast rows, studios and franchises are column tables
  * (core/store); the player's full-grain detail (world-sim §3.2 L0) is plain frozen data.
  */
+import { filmTitle } from '../core/names.ts';
 import { Table, type Schema, type TableDraft } from '../core/store.ts';
 import type { EventLog } from '../core/events.ts';
 import type { Standing } from '../actor/standing.ts';
@@ -14,7 +15,7 @@ export { SLOTS };
 export const START_YEAR = 2026;
 export const MAX_AGE = 90;
 
-export const ROLE = { actor: 1, director: 2, agent: 4, producer: 8, critic: 16 } as const;
+export const ROLE = { actor: 1, director: 2, agent: 4, producer: 8, critic: 16, writer: 32 } as const;
 export const FLAG = { alive: 1, retired: 2, player: 4 } as const;
 
 export const PEOPLE = {
@@ -41,6 +42,12 @@ export const FILMS = {
   quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
   cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
   momentum: 'f32', shootStyle: 'u8', dirFee: 'f32', dirPoints: 'f32',
+  /** Who wrote the script (§7.4); -1 for nobody we know. */
+  writer: 'i32',
+  /** The quarter after the last new draft was ordered (0 = never): one new draft a year. */
+  draftQ: 'i32',
+  /** The jobs the studio fills itself on your film (bits, studio/tendencies JOBS); set when you take the film. */
+  studioPicks: 'u8',
 } as const satisfies Schema;
 
 export const CAST = {
@@ -55,7 +62,20 @@ export const FRANCHISES = {
   playerOwned: 'u8',
   /** Recency-weighted gross per installment, the base of a buyout price (part-09 §9, v34). */
   trailing: 'f32',
+  /** The last main-line film released, plus one (0 = unknown, as in old saves): its characters come back. */
+  last: 'i32',
 } as const satisfies Schema;
+
+/** A film's title. A sequel carries the series' first title with its number; a spin-off has its own name. */
+export function titleOf(w: { readonly seed: number; readonly films: { get(c: 'franchise' | 'installment' | 'honours', i: number): number }; readonly franchises: { get(c: 'first', i: number): number } }, film: number): string {
+  const series = w.films.get('franchise', film);
+  if (w.films.get('honours', film) & FILM_FLAGS.spinoff) {
+    // Titles come round again after every combination is used: a spin-off never lands on its own series' name.
+    const own = filmTitle(w.seed, film, 0);
+    return series >= 0 && own === filmTitle(w.seed, w.franchises.get('first', series), 0) ? filmTitle(w.seed, film + 1, 0) : own;
+  }
+  return filmTitle(w.seed, series >= 0 ? w.franchises.get('first', series) : film, w.films.get('installment', film));
+}
 
 export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5, development: 6 } as const;
 export const BILLING = ['lead', 'supporting', 'bit'] as const;
@@ -68,13 +88,22 @@ export const FILM_FLAGS = {
   finalCut: 8,
   grossPoints: 16,
   commercialCut: 32,
+  /** A sequel with its own name (part-09 §9.5). Only the title differs. */
+  spinoff: 64,
 } as const;
+
+/** You paid for this film (§7.10): no studio's money is in it, so no studio rules apply to it. */
+export function paidYourself(honours: number): boolean {
+  return (honours & FILM_FLAGS.selfFinanced) !== 0;
+}
 
 export const CAST_FLAGS = {
   breakingType: 2,
   transcendent: 4,
   scriptApproval: 8,
   grossPoints: 16,
+  /** You are asked back to play a character of yours (part-09 §9.5). */
+  returning: 32,
 } as const;
 
 export interface World {
@@ -98,7 +127,7 @@ export interface World {
   /** Which stage of the current quarter or year has run (resumable pipeline position). */
   readonly cursor: { readonly cadence: 'quarterly' | 'yearly'; readonly next: number } | null;
   /** How many working actors and directors the world keeps (debuts replace the retired and dead). */
-  readonly targets: { readonly actors: number; readonly directors: number };
+  readonly targets: { readonly actors: number; readonly directors: number; readonly writers: number };
 }
 
 export type People = Table<typeof PEOPLE>;

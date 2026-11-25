@@ -33,6 +33,8 @@ The single most important thing a studio does is choose a *portfolio*, and the n
 
 \* *Micro's 80% is before the distribution gate — see §10.3. Roughly 30% of micro-budget films never find a distributor and return zero, bringing effective profitability to ~56%.*
 
+*TypeScript engine:* nothing limits what a film of any kind may cost. A studio's budget range is shared by all its film kinds, so a streamer can slate a $70M indie. The town names it by its size: an indie whose budget sits nearest the Mid tier or higher is "a mid-budget", "a big-budget" or "a tentpole-sized picture" (`filmWord`, nearest tier above on a ratio scale). The name changes nothing else.
+
 **Slate outcomes** (4,000 simulated studio-years):
 
 | Strategy | Capital at risk | Median year | P(profitable year) | p10 | p90 |

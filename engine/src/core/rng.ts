@@ -30,8 +30,10 @@ export const Purpose = {
   director: 17,
   /** Display-only revenue splits (story/history.ts): domestic share and TV licensing share. */
   split: 18,
+  /** Whether a studio's sequel is a spin-off. Its own stream, so sequel draws don't move. */
+  spinoff: 19,
   /** Whether the player is considered for a part they did not apply for (§4.4 direct offers). */
-  directOffer: 19,
+  directOffer: 26,
   /** Momentum decay and greenlight checks for projects in development (§14.2). */
   development: 20,
   /** Studio script notes during development and shooting (§15.7). */
@@ -42,6 +44,8 @@ export const Purpose = {
   negotiate: 23,
   /** Creative input and on-set improvisation choices (§15.7). */
   creative: 24,
+  /** Screenwriters: who exists, who writes each film, and each new draft (§7.4). */
+  writer: 25,
 } as const;
 
 function fmix32(h: number): number {

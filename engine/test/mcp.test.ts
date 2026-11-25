@@ -33,9 +33,9 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     }
   });
 
-  it('MCP server registers exactly the 25 essential tools with zero redundant bloat', async () => {
+  it('MCP server registers exactly the 26 essential tools with zero redundant bloat', async () => {
     const { TOOLS } = await import('../mcp/server.ts');
-    expect(TOOLS.length).toBe(25); // codebase tools live in mcp/dev/, a separate server (test/mcp_dev.test.ts)
+    expect(TOOLS.length).toBe(26); // codebase tools live in mcp/dev/, a separate server (test/mcp_dev.test.ts)
     const names = TOOLS.map((t) => t.name).sort();
     expect(names).toEqual([
       'advance',
@@ -49,6 +49,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       'debug_snapshot',
       'development_slate',
       'find_person',
+      'hire_writer',
       'history',
       'list_games',
       'load_game',
@@ -445,13 +446,15 @@ describe('lean replies over stdio', () => {
   it('a move sends only what changed: no name, persona or action list after the first look', async () => {
     const s = await playSession();
     try {
-      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
+      const born = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json;
+      const id = born.game_id;
+      const firstSeason = born.status.season;
+      expect(firstSeason).toMatch(/^Q[1-4]$/);
       const adv = (await s.call('advance', { game_id: id })).json;
       expect(adv.actions).toBeUndefined();
       expect(adv.calendar).toBeUndefined();
       expect(adv.status?.name).toBeUndefined();
       expect(adv.status?.persona).toBeUndefined();
-      expect(adv.status?.season).toMatch(/^Q[1-4]$/); // the one thing that changed (which quarter depends on the seed's events)
       // Taking the offer: the news says what happened, and nothing else is repeated.
       // Any offer will do: which kind arrives first depends on the seed's events. What must hold is that
       // answering sends the news and nothing that did not change (no actions, no calendar, no persona).
@@ -464,6 +467,15 @@ describe('lean replies over stdio', () => {
       expect(took.calendar).toBeUndefined();
       expect(took.status?.persona).toBeUndefined();
       expect(JSON.stringify(took).length).toBeLessThan(400);
+      // Time moving on must be sent: within a few moves a reply carries a different season.
+      let reply: any = took;
+      let season = adv.status?.season ?? took.status?.season ?? firstSeason;
+      for (let i = 0; season === firstSeason && i < 12; i++) {
+        for (const item of reply.inbox ?? []) reply = (await s.call('answer', { game_id: id, item_id: item.id, option_id: item.defaultOption })).json;
+        reply = (await s.call('advance', { game_id: id })).json;
+        season = reply.status?.season ?? season;
+      }
+      expect(season).not.toBe(firstSeason);
     } finally { s.close(); }
   }, 60_000);
 
@@ -487,7 +499,7 @@ describe('lean replies over stdio', () => {
       expect(options.length).toBeGreaterThan(1);
       for (const o of options) { expect(o.group).toBeUndefined(); expect(o.cost).not.toBe('free'); expect(o.id).toBeTruthy(); expect(o.label).toBeTruthy(); }
       const pass = options.find((o: any) => o.id.startsWith('pass')); // not every inbox item has a Pass; check the shape when one does
-      if (pass) expect(pass).toEqual({ id: pass.id, label: 'Pass' });
+      if (pass) expect(pass).toEqual({ id: pass.id, label: expect.stringMatching(/^Pass( on all of them)?$/) });
       expect(reply.inbox[0].defaultOption).toBeTruthy(); // the default still names an option that exists
       expect(options.some((o: any) => o.id === reply.inbox[0].defaultOption)).toBe(true);
     } finally { s.close(); }

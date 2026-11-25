@@ -160,7 +160,7 @@ export const AREAS: Area[] = [
     keywords: ['game', 'loop', 'calendar', 'action', 'inbox', 'yearly', 'save', 'debugger', 'advance', 'quarter', 'facade'],
     paths: ['engine/src/game/', 'engine/DESIGN.md', 'engine/scripts/play.ts', 'engine/scripts/trace.ts'],
     design: [],
-    testWords: ['game.test', 'headless', 'interactions', 'stress', 'debugger', 'budget.test'],
+    testWords: ['game.test', 'headless', 'interactions', 'stress', 'debugger', 'budget.test', 'playtest_fixes', 'playtest_review', 'calendar_and_series', 'playtest_haiku', 'spinoff', 'design_calls'],
     check: [
       { kind: 'play-mcp', use: 'debug_snapshot {action:"save"|"restore"|"diff"}', for: 'branch a game, try something, compare, roll back' },
       { kind: 'play-mcp', use: 'debug_advance_until {condition:"offer"|"inbox"|"metric"|...}', for: 'fast-forward to a condition' },

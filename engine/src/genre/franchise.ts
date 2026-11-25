@@ -20,6 +20,9 @@ export function franchiseChance(audience: number, roi: number): number {
   return clamp(0.6 * fade(audience, 60, 8) * fade(roi, 1.3, 0.25), 0, 0.6);
 }
 
+/** The share of studio sequels that go out under their own name (part-09 §9.5, spin-off). */
+export const SPINOFF_SHARE = 0.2;
+
 /**
  * How hard the studio holds onto a property it owns (part-09 §9, v33; the Python engine's
  * studio_protectiveness). It grows with proven installments and with audience love, capped at 100.

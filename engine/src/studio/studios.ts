@@ -25,13 +25,10 @@ export const STUDIO_KINDS: readonly StudioKind[] = [
   { key: 'streamer', name: 'streamer', count: 15, filmsPerYear: 10, budget: [5, 90], mix: { tv: 0.5, studio: 0.3, indie: 0.1, prestige: 0.1 }, startCash: 800 },
 ];
 
+
 /** Who is casting a film of each kind (§4.3's gatekeeper table). */
 export const KIND_GATEKEEPER: Record<FilmKind, Gatekeeper> = {
   indie: 'indie', studio: 'streamer', tentpole: 'tentpole', sequel: 'franchise', prestige: 'auteur', tv: 'network',
-};
-
-export const KIND_WORDS: Record<FilmKind, string> = {
-  indie: 'an indie', studio: 'a studio picture', tentpole: 'a tentpole', sequel: 'a sequel', prestige: 'a prestige drama', tv: 'a TV season',
 };
 
 /** Cast slots per kind: [leads, supporting, bit]. */

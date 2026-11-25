@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { downloadLog, Game, nextFrame, saveGame, type NewsView, type YearCard } from '../engine';
 import { Attribution, ErrorNote, Ledger, Tag } from '../components/Data';
-import { Button, Segmented } from '../components/Inputs';
+import { Button, Segmented, TextField } from '../components/Inputs';
 import { Card, CardGrid, Section } from '../components/Layout';
 import { Career } from './Career';
 import { Decision } from './Decision';
@@ -17,6 +17,7 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [spend, setSpend] = useState('');
 
   const s = game.status();
   const cal = game.calendar();
@@ -37,7 +38,7 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
   const advance = () => run(() => {
     const out = game.advance();
     add([...out.news]);
-    if (out.reckoning) { setReckoning(out.reckoning); void saveGame(game); }
+    if (out.recap) { setReckoning(out.recap); void saveGame(game); }
   });
 
   const groups = [...new Set(actions.map((a) => a.group))];
@@ -76,6 +77,17 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
         </div>
         <Segmented label="Stance" value={s.stance} onChange={(k) => run(() => game.setStance(k as typeof s.stance))}
           items={stances.map((x) => ({ value: x.key, label: x.label }))} />
+      </section>
+
+      <section className="spread rise" style={{ padding: '22px 0', borderBottom: '1px solid var(--line)' }}>
+        <div>
+          <span className="eyebrow">What you live on</span>
+          <p className="dim" style={{ marginTop: 6 }}>${s.spendingThousands}K a year, {s.lifestyle}. Any amount from $60K up. Spending more helps a little, less each time. Cutting back costs Affection.</p>
+        </div>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); if (spend) void run(() => { add(game.setSpending(Number(spend))); setSpend(''); }); }}>
+          <TextField label="$K a year" value={spend} onChange={setSpend} placeholder={String(s.spendingThousands)} numeric />
+          <Button type="submit" disabled={busy || !spend}>Set</Button>
+        </form>
       </section>
 
       <section className="card rise" style={{ marginTop: 32, padding: 'clamp(24px, 4vw, 44px)' }}>

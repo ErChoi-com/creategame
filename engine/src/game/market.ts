@@ -16,19 +16,19 @@ import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
-import { affinity, hasClash, slotsOf } from '../contacts/edges.ts';
-import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
-import { sequelChance } from '../genre/franchise.ts';
+import { affinity, ensure, hasClash, slotsOf } from '../contacts/edges.ts';
+import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
+import { sequelChance, SPINOFF_SHARE } from '../genre/franchise.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
-import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
-import { filmTitle, personName, studioName } from '../core/names.ts';
-import { quarterWords } from '../story/words.ts';
+import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
+import { personName, studioName } from '../core/names.ts';
+import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { isPlayer, player, pushItem, setPlayer } from './inbox.ts';
-import { bookingMask, BILLING, FILM_FLAGS, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
+import { changeBudget, isPlayer, player, pushItem, setPlayer } from './inbox.ts';
+import { bookingMask, BILLING, CAST_FLAGS, FILM_FLAGS, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { TableDraft } from '../core/store.ts';
-import { onBooked } from './beats.ts';
+import { clashAt, firstFreeStart, onBooked, playerClash } from './beats.ts';
 
 /** Affinity a director needs before handing you a part outright (§4.4). */
 const DIRECTOR_AFFINITY_OFFER = 70;
@@ -149,7 +149,31 @@ function pickWeighted(r: Rng, items: readonly [string, number][]): string {
 
 // ---- the slate ---------------------------------------------------------------------------
 
-export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0): number {
+/**
+ * The number the next film in a series takes. `installments` only counts films already out, so films
+ * still being made count too: without them two sequels get the same number.
+ */
+// shortcut: if a numbered sequel dies after a later one is made, its number stays skipped.
+export function nextInstallment(w: { readonly franchises: { get(c: 'installments', i: number): number }; readonly films: { get(c: 'franchise' | 'installment' | 'stage', i: number): number } }, live: readonly number[], k: number): number {
+  let last = w.franchises.get('installments', k);
+  for (const film of live) if (w.films.get('franchise', film) === k && w.films.get('stage', film) !== STAGE.dead) last = Math.max(last, w.films.get('installment', film));
+  return last + 1;
+}
+
+function pickWriter(d: WorldDraft, film: number): number {
+  const p = d.people;
+  const writers: number[] = [];
+  // You write only when you choose to. A writer takes one script a quarter, on the same calendar as everyone (§7.4).
+  const you = player(d).id;
+  for (let i = 0; i < p.size; i++) if (i !== you && (p.get('role', i) & ROLE.writer) && !busy(p, i, 1) && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) writers.push(i);
+  if (!writers.length) return -1;
+  const writer = stream(d.field('seed'), Purpose.writer, film, 1).pick(writers);
+  p.set('booked', writer, p.get('booked', writer) | 1);
+  return writer;
+}
+
+/** `studioWriter` is false on a film you pay for or write: only you put people on it. */
+export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0, studioWriter = true): number {
   const f = d.films;
   const q = d.field('q');
   const id = f.add();
@@ -160,7 +184,17 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('genre', id, genre);
   f.set('kind', id, KINDS.indexOf(kind));
   f.set('budget', id, budget);
-  f.set('script', id, clamp(r.gauss(60 + KIND_SCRIPT[kind], 14), 5, 98));
+  // Who wrote it is drawn on its own stream. The script is their craft on the day (§7.4).
+  const writer = studioWriter ? pickWriter(d, id) : -1;
+  f.set('writer', id, writer);
+  const off = r.gauss(0, 1);
+  f.set('script', id, clamp(KIND_SCRIPT[kind] + (writer >= 0 ? d.people.get('craft', writer) + 7 * off : 60 + 14 * off), 5, 98));
+  // The studio pays the writer it hires, like anyone else on the film.
+  if (writer >= 0) {
+    const fee = writerFee(d.people.get('craft', writer), budget);
+    f.set('budget', id, budget + fee);
+    d.people.set('cash', writer, d.people.get('cash', writer) + fee);
+  }
   f.set('stage', id, STAGE.casting);
   f.set('start', id, start);
   f.set('quarters', id, quarters);
@@ -175,6 +209,67 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('shootStyle', id, 0);
   d.set('live', [...d.field('live'), id]);
   return id;
+}
+
+/** A writer's fee in $M: about 2% of the budget, more for a better writer (part-07 §7.4). */
+export function writerFee(craft: number, budget: number): number {
+  return Math.round(Math.max(0.01, 0.02 * budget * Math.exp((craft - 60) / 25)) * 1000) / 1000;
+}
+
+/** A writer refuses a director this far below their own Prestige. */
+export const WRITER_REACH = 35;
+/** Part-07 §7.4, the Rewrite row. */
+const REWRITE_MOMENTUM = 0.2;
+
+/** Writers who would take your call this quarter and have not just written this draft. */
+export function willingWriters(w: { readonly people: Reader; readonly films: { get(c: 'writer', i: number): number } }, people: number, me: number, film: number): number[] {
+  const p = w.people;
+  const reach = p.get('prestige', me) + WRITER_REACH;
+  const out: number[] = [];
+  for (let i = 0; i < people; i++) {
+    if ((p.get('role', i) & ROLE.writer) && living(p, i) && !(p.get('booked', i) & 1) && p.get('prestige', i) <= reach && i !== me && w.films.get('writer', film) !== i) out.push(i);
+  }
+  return out;
+}
+
+/** The one way a new draft is ordered, by you or on your behalf: their fee, their quarter, their craft. */
+export function commissionDraft(d: WorldDraft, r: Rng, film: number, writer: number): void {
+  const f = d.films;
+  const p = d.people;
+  const pid = player(d).id;
+  const self = writer === pid;
+  if (f.get('stage', film) === STAGE.development) f.set('momentum', film, clamp(f.get('momentum', film) + REWRITE_MOMENTUM, 0.1, 0.98));
+  f.set('draftQ', film, d.field('q') + 1);
+  if (!self) p.set('booked', writer, p.get('booked', writer) | 1);
+  const kind = KINDS[f.get('kind', film)] as FilmKind;
+  const craft = p.get('craft', writer);
+  const draft = self ? 55 + 0.3 * craft + r.gauss(0, 8) : craft + KIND_SCRIPT[kind] + r.gauss(0, 7);
+  const fee = self ? 0 : writerFee(craft, f.get('budget', film));
+  f.set('writer', film, writer);
+  f.set('script', film, clamp(draft, 5, 98));
+  if (self) p.set('role', pid, p.get('role', pid) | ROLE.writer);
+  if (fee > 0) {
+    changeBudget(d, film, f.get('budget', film) + fee);
+    p.set('cash', writer, p.get('cash', writer) + fee);
+    ensure(d.edges, writer, pid, yearOf(d.field('q')));
+  }
+  d.emit('writer_hired', [pid, ...(self ? [] : [writer])], { film, writer, fee, script: Math.round(f.get('script', film)) });
+}
+
+/** A writer picked for you, on its own stream, from those who would say yes; -1 when none would. */
+export function autoWriter(d: WorldDraft, film: number): void {
+  const willing = willingWriters(d, d.people.size, player(d).id, film);
+  if (!willing.length) return;
+  const r = stream(d.field('seed'), Purpose.writer, film, 2);
+  commissionDraft(d, r, film, r.pick(willing));
+}
+
+/** The one way a series gets its next film, studio or owner. A spin-off differs only in its name. */
+export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, spinoff: boolean, studioWriter = true): number {
+  const fr = d.franchises;
+  const film = newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter);
+  if (spinoff) d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.spinoff);
+  return film;
 }
 
 /** Steps projects in development: momentum decay, difficulty, package strength, greenlight odds (§14.2). */
@@ -221,15 +316,24 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     f.set('momentum', film, newMom);
     if (newMom < MOMENTUM_DEATH_FLOOR) {
       f.set('stage', film, STAGE.dead);
-      if (dir === pid) d.emit('collapsed', [dir], { film });
     } else {
       const pGreen = greenlightProbability(pkg, diff, newMom);
       if (r.chance(pGreen)) {
+        let start = q + 1 + r.int(0, 1);
+        // Your own film waits for your calendar: it shoots in your first free quarters (§14.9).
+        if (dir === pid) {
+          start = firstFreeStart(q, p.get('booked', pid), player(d).bookings, start, f.get('quarters', film));
+          if (start < 0) continue;
+        }
         f.set('stage', film, STAGE.casting);
-        const start = q + 1 + r.int(0, 1);
         f.set('start', film, start);
         f.set('release', film, start + f.get('quarters', film) + 1);
-        if (dir === pid) d.emit('pitched', [dir], { scale: 'development', success: true, film });
+        if (dir === pid) {
+          const ev = d.emit('pitched', [dir], { scale: 'development', success: true, film, start, quarters: f.get('quarters', film) });
+          onBooked(d, -1, film, true, ev);
+          // Casting runs right after the slate: wait here so you can name your cast first (§7).
+          pushItem(d, { kind: 'casting', film, about: 'casting', options: [new OpenCasting(film)], defaultIndex: 0, deadline: q }, [ev]);
+        }
       }
     }
   }
@@ -268,7 +372,7 @@ export function slate(d: WorldDraft, seed: number): void {
       const kind = STUDIO_KINDS[s.get('kind', fr.get('studio', k))];
       const [lo, hi] = kind?.budget ?? [20, 150];
       const budget = Math.exp(r.uniform(Math.log(Math.max(lo, 20)), Math.log(Math.max(hi, 60)))) * (1 + 0.08 * fr.get('installments', k));
-      newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, fr.get('installments', k) + 1);
+      newSequel(d, r, k, budget, stream(seed, Purpose.spinoff, k, year).chance(SPINOFF_SHARE));
       fr.set('lastYear', k, year);
     }
   }
@@ -330,6 +434,10 @@ export interface OfferFacts {
   readonly directorPrestige: number;
   readonly studio: string;
   readonly franchise: boolean;
+  /** You are asked back to play a character of yours (§9.5). */
+  readonly returning: boolean;
+  /** The series' first title, when this film is a spin-off. */
+  readonly spinoffOf: string | null;
   readonly budget: number;
   readonly clash: string | null;
   readonly breaksType: boolean;
@@ -342,7 +450,9 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   const start = w.films.get('start', film);
   const n = w.films.get('quarters', film);
   const mask = bookingMask(w.q, start, n);
-  const clashWith = w.player.bookings.find((b) => (bookingMask(w.q, b.start, b.quarters) & mask) !== 0);
+  // One rule decides a clash; the film's name is added when another film is what holds the quarter.
+  const why = playerClash(w, start, n, film);
+  const clashWith = why === null ? undefined : w.player.bookings.find((b) => b.film !== film && (bookingMask(w.q, b.start, b.quarters) & mask) !== 0);
   const dir = w.films.get('director', film);
   const craft = w.people.get('craft', pid);
   const knows = dir >= 0 && affinity(w.edges, pid, dir) > 10;
@@ -353,12 +463,14 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   const g = w.people.get(`g${w.films.get('genre', film)}` as Col, pid);
   const t = w.people.get(`t${w.cast.get('type', castRow)}` as Col, pid);
   return {
-    castRow, film, title: filmTitle(w.seed, film, w.films.get('installment', film)), billing: BILLING[w.cast.get('billing', castRow)] ?? 'bit', kind,
+    castRow, film, title: titleOf(w, film), billing: BILLING[w.cast.get('billing', castRow)] ?? 'bit', kind,
     genre: GENRE_WORDS[GENRES[w.films.get('genre', film)] ?? 'drama'], type: TYPE_WORDS[TYPES[w.cast.get('type', castRow)] ?? 'everyman'],
     fee: w.cast.get('fee', castRow), start, quarters: n, scriptRead: read, scriptWords,
     director: dir >= 0 ? personName(w.seed, dir) : 'a director not yet attached', directorPrestige: dir >= 0 ? w.people.get('prestige', dir) : 0,
+    returning: (w.cast.get('flags', castRow) & CAST_FLAGS.returning) !== 0,
+    spinoffOf: w.films.get('honours', film) & FILM_FLAGS.spinoff ? titleOf(w, w.franchises.get('first', w.films.get('franchise', film))) : null,
     studio: studioName(w.seed, w.films.get('studio', film)), franchise: w.films.get('franchise', film) >= 0, budget: w.films.get('budget', film),
-    clash: clashWith ? `Clashes with ${filmTitle(w.seed, clashWith.film, w.films.get('installment', clashWith.film))}` : null,
+    clash: clashWith ? `Clashes with ${titleOf(w, clashWith.film)}` : why?.replace(/\.$/, '') ?? null,
     breaksType: typecastingPenalty(g, t, 0.6) >= BREAKING_TYPE_THRESHOLD,
   };
 }
@@ -385,7 +497,7 @@ export class TakeRole extends WorldAction {
     return {
       id: this.id, group: 'offer', cost: `${costWords({ quarters: o.quarters, money: 0 })} from ${quarterWords(o.start, w.q)}, pays ${money(o.fee)}`,
       label: `${o.title} — ${o.billing === 'lead' ? 'the lead' : o.billing === 'supporting' ? 'a supporting part' : 'a small part'}`,
-      detail: `${KIND_WORDS[o.kind]}, ${o.genre}, ${money(o.budget)} budget${o.franchise ? ', part of a franchise' : ''}: you'd play ${o.type}. ${o.scriptWords}. Directed by ${o.director}${o.directorPrestige >= 55 ? ', who the critics take seriously' : ''}, for ${o.studio}.${o.breaksType ? ' Against type.' : ''}${o.clash ? ` ${o.clash}.` : ''}`,
+      detail: `${o.returning ? (o.spinoffOf ? 'Your character gets a film of their own. ' : 'They want you back as your character. ') : ''}${filmWord(o.kind, o.budget)}, ${o.genre}, ${money(o.budget)} budget${o.spinoffOf ? `, a spin-off of ${o.spinoffOf}` : o.franchise ? ', part of a franchise' : ''}: you'd play ${o.type}. ${o.scriptWords}. Directed by ${o.director}${o.directorPrestige >= 55 ? ', who the critics take seriously' : ''}, for ${o.studio}.${o.breaksType ? ' Against type.' : ''}${o.clash ? ` ${o.clash}.` : ''}`,
     };
   }
 
@@ -409,8 +521,15 @@ export class TakeRole extends WorldAction {
 }
 
 /** Alive or retired-but-working: the people a film can still cast. */
-function living(p: Reader, i: number): boolean {
+export function living(p: Reader, i: number): boolean {
   return i >= 0 && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive;
+}
+
+/** Why a job on your film is not yours to fill; null when it is. */
+export function studioSays(w: World, film: number, job: keyof typeof JOBS): string | null {
+  if (!(w.films.get('studioPicks', film) & JOBS[job])) return null;
+  const what = job === 'writer' ? 'the writer' : job === 'bit' ? 'the small parts' : `the ${job === 'lead' ? 'lead' : 'supporting parts'}`;
+  return `The studio is picking ${what} on this one. More Standing, a smaller budget, final cut or your own money would give you the say.`;
 }
 
 /**
@@ -430,8 +549,12 @@ export class NameCast extends WorldAction {
     const [nl, ns, nb] = KIND_SLOTS[KINDS[f.get('kind', this.film)] as FilmKind];
     const slots = [nl, ns, nb][this.billing] ?? 0;
     if (slots <= 0) return 'This film has no part like that.';
+    const held = studioSays(w, this.film, BILLING[this.billing]!);
+    if (held) return held;
     if (this.salary !== undefined && !(this.salary >= 0)) return 'A salary cannot be negative.';
-    return living(w.people, this.person) ? null : 'They are not working.';
+    if (!(this.person >= 0 && this.person < w.people.count)) return 'No such person.';
+    const mine = this.person === w.player.id ? filmClash(w, this.film) : null;
+    return mine ?? (living(w.people, this.person) ? null : 'They are not working.');
   }
   describe(w: World): ActionView {
     const isSelf = this.person === w.player.id;
@@ -461,6 +584,56 @@ export class NameCast extends WorldAction {
   }
 }
 
+export type AutofillJob = 'all' | 'writer' | 'lead' | 'supporting' | 'bit';
+
+/** Leave a job to be filled for you: hand back a part you named, get a writer picked, or both for every job. */
+export class Autofill extends WorldAction {
+  readonly key = 'autofill';
+  readonly id: string;
+  constructor(readonly film: number, readonly job: AutofillJob) { super(); this.id = `autofill:${film}:${job}`; }
+  private handsBack(w: { readonly player: World['player'] }): boolean {
+    return w.player.named.some((n) => n.film === this.film && (this.job === 'all' || BILLING[n.billing] === this.job));
+  }
+  private needsWriter(w: World): boolean {
+    return (this.job === 'all' || this.job === 'writer') && w.films.get('writer', this.film) < 0;
+  }
+  override blocked(w: World): string | null {
+    const stage = w.films.get('stage', this.film);
+    if (w.films.get('director', this.film) !== w.player.id || (stage !== STAGE.casting && stage !== STAGE.development)) return 'You can only fill jobs on your own film before it shoots.';
+    if (this.job !== 'all' && this.job !== 'writer') return this.handsBack(w) ? null : 'That part is already left to the casting director.';
+    if (this.job === 'writer' && !this.needsWriter(w)) return 'It already has a writer. Hire another one if you want a new draft.';
+    if (this.needsWriter(w) && !willingWriters(w, w.people.count, w.player.id, this.film).length) return this.handsBack(w) ? null : 'No writer is free to take it this quarter.';
+    return this.handsBack(w) || this.needsWriter(w) ? null : 'Every job is already filled or left open.';
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    const label = this.job === 'all' ? `Autofill every job on ${title}` : this.job === 'writer' ? `Have a writer picked for ${title}` : `Leave the ${this.job} part to the casting director`;
+    const writer = this.needsWriter(w) ? ' A writer is picked now and their fee goes on the budget; you pay it if the film is your money.' : '';
+    const parts = this.job === 'writer' ? '' : ' The casting director fills the open parts when casting runs.';
+    return { id: this.id, group: 'directing', label, detail: `${parts}${writer}`.trim(), cost: this.needsWriter(w) ? 'their fee, on the budget' : 'free' };
+  }
+  apply(d: WorldDraft): void {
+    setPlayer(d, (p) => ({ named: p.named.filter((n) => !(n.film === this.film && (this.job === 'all' || BILLING[n.billing] === this.job))) }));
+    if ((this.job === 'all' || this.job === 'writer') && d.films.get('writer', this.film) < 0) autoWriter(d, this.film);
+  }
+}
+
+/** Your film got its green light: casting starts when you say so. Parts you named stay yours. */
+export class OpenCasting extends WorldAction {
+  readonly key = 'open_casting';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `casting:open:${film}`; }
+  describe(): ActionView {
+    return { id: this.id, group: 'directing', label: 'Start casting', detail: 'Name anyone you want first. Whatever you leave open is filled for you.', cost: 'free' };
+  }
+  apply(): void {}
+}
+
+/** Why you cannot work on this film's quarters; your own other job on the same film is fine. */
+function filmClash(w: World, film: number): string | null {
+  return playerClash(w, w.films.get('start', film), w.films.get('quarters', film), film);
+}
+
 /** Take the studio's offer to direct the film (§14.7). Same booking as a pitch that lands. */
 export class AcceptDirecting extends WorldAction {
   readonly key = 'accept_directing';
@@ -468,8 +641,7 @@ export class AcceptDirecting extends WorldAction {
   constructor(readonly film: number) { super(); this.id = `direct:yes:${film}`; }
   override blocked(w: World): string | null {
     // The same booking rule as every other job: you cannot direct while you are booked on those quarters.
-    const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
-    return (w.people.get('booked', w.player.id) & mask) !== 0 ? 'You’re booked for those quarters.' : null;
+    return filmClash(w, this.film);
   }
   describe(): ActionView {
     return { id: this.id, group: 'directing', label: 'Direct it', detail: 'Take the studio offer. You skip development, and the studio holds final cut.', cost: 'free' };
@@ -481,7 +653,6 @@ export class AcceptDirecting extends WorldAction {
     setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'accepted' as const } : e)) }));
     f.set('director', this.film, i);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
     const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted' });
     onBooked(d, -1, this.film, true, ev);
   }
@@ -492,8 +663,7 @@ export class CounterDirectingDeal extends WorldAction {
   readonly id: string;
   constructor(readonly film: number) { super(); this.id = `direct:counter:${film}`; }
   override blocked(w: World): string | null {
-    const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
-    return (w.people.get('booked', w.player.id) & mask) !== 0 ? 'You’re booked for those quarters.' : null;
+    return filmClash(w, this.film);
   }
   describe(w: World): ActionView {
     const budget = w.films.get('budget', this.film);
@@ -525,7 +695,6 @@ export class CounterDirectingDeal extends WorldAction {
     f.set('dirFee', this.film, result.revisedTerms.fee);
     f.set('dirPoints', this.film, 0.05);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
     if (result.goodwillDelta !== 0) {
       setPlayer(d, (x) => ({
         goodwill: { ...x.goodwill, [studio]: clamp((x.goodwill[studio] ?? 0) + result.goodwillDelta, -50, 50) },
@@ -541,8 +710,8 @@ export class NegotiateFinalCut extends WorldAction {
   readonly id: string;
   constructor(readonly film: number) { super(); this.id = `direct:final_cut:${film}`; }
   override blocked(w: World): string | null {
-    const mask = bookingMask(w.q, w.films.get('start', this.film), w.films.get('quarters', this.film));
-    if ((w.people.get('booked', w.player.id) & mask) !== 0) return 'You’re booked for those quarters.';
+    const clash = filmClash(w, this.film);
+    if (clash) return clash;
     const studio = w.films.get('studio', this.film);
     const rawTrust = w.player.goodwill[studio] ?? 0;
     const kindIdx = w.studios.get('kind', studio);
@@ -582,7 +751,6 @@ export class NegotiateFinalCut extends WorldAction {
     f.set('dirFee', this.film, cutFee);
     f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.finalCut);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), f.get('start', this.film), f.get('quarters', this.film)));
     const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted', fee: cutFee, finalCut: true });
     onBooked(d, -1, this.film, true, ev);
   }
@@ -657,6 +825,40 @@ function directorScore(p: Reader, films: { get(c: keyof typeof FILMS, i: number)
   return directorSkill(p.get('craft', dI), p.get('gift', dI), p.get('prestige', dI)) + 0.3 * p.get('heat', dI) + 6 * wants + 6 * r.gumbel();
 }
 
+/** The previous film's cast rows whose characters this one brings back, by the billing they get now. */
+function returningRows(d: WorldDraft, film: number): { row: number; billing: number }[] {
+  const series = d.films.get('franchise', film);
+  const last = series >= 0 ? d.franchises.get('last', series) - 1 : -1;
+  if (last < 0) return [];
+  const c = d.cast;
+  const c0 = d.films.get('cast0', last);
+  const rows = Array.from({ length: d.films.get('castN', last) }, (_, k) => c0 + k).filter((row) => c.get('person', row) >= 0 && c.get('billing', row) <= 1);
+  if (!(d.films.get('honours', film) & FILM_FLAGS.spinoff)) return rows.map((row) => ({ row, billing: c.get('billing', row) }));
+  const supporting = rows.filter((row) => c.get('billing', row) === 1).sort((a, b) => c.get('notices', b) - c.get('notices', a));
+  return supporting.length ? [{ row: supporting[0]!, billing: 0 }] : [];
+}
+
+/**
+ * Before a studio staffs a sequel it looks at its lead's calendar (§9.5). The more the series needs them
+ * (Indispensability, part-06 §6.4), the further it moves the dates: 2 quarters, up to 6. A spin-off's lead
+ * has no hold on anything yet.
+ */
+function waitForLead(d: WorldDraft, film: number, back: readonly { row: number; billing: number }[]): void {
+  const lead = back.find((x) => x.billing === 0);
+  if (!lead) return;
+  const who = d.cast.get('person', lead.row);
+  if (!living(d.people, who)) return;
+  const f = d.films;
+  const start = f.get('start', film);
+  const mine = player(d).id === who ? player(d).bookings : [];
+  const free = firstFreeStart(d.field('q'), d.people.get('booked', who), mine, start, f.get('quarters', film));
+  const spinoff = (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0;
+  const wait = 2 + (spinoff ? 0 : Math.round(d.franchises.get('indisp', f.get('franchise', film)) / 25));
+  if (free <= start || free - start > wait) return;
+  f.set('start', film, free);
+  f.set('release', film, free + f.get('quarters', film) + 1);
+}
+
 export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, directors: readonly number[], applied: ReadonlySet<string> = new Set()): number[] {
   const f = d.films;
   const c = d.cast;
@@ -666,7 +868,6 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const kindIdx = f.get('kind', film);
   const kind = KINDS[kindIdx] as FilmKind;
   const budget = f.get('budget', film);
-  const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
   const playerId = player(d).id;
   const offered: number[] = [];
 
@@ -674,6 +875,11 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   // offers them by their own weights.
   // A studio's offer to you waits for your answer: the film holds in casting until then (§14.7).
   if (player(d).directing.some((x) => x.film === film && x.state === 'asked')) return offered;
+  // A sequel carries its characters on; a spin-off gives the best-reviewed supporting character the lead (§9.5).
+  const back = returningRows(d, film);
+  const yearsOn = back.length ? yearOf(q) - yearOf(f.get('release', c.get('film', back[0]!.row))) : 0;
+  if (f.get('director', film) < 0) waitForLead(d, film, back);
+  const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
   if (f.get('director', film) < 0) {
     let best = -1;
     let bestScore = -Infinity;
@@ -750,22 +956,34 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const fr = f.get('franchise', film);
   const franchiseLead = fr >= 0 ? d.franchises.get('lead', fr) : -1;
 
+  const spinoff = (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0;
+
   f.set('cast0', film, c.size);
   const playerDirects = f.get('director', film) === playerId;
-  let openParts = 0;
+  const openRows: number[] = []; // parts you left to the casting director
   const usedNamed = new Set<number>();
   for (const billing of slots) {
-    const type = pickType(r, kind, billing);
+    let type = pickType(r, kind, billing);
+    const [lo, hi] = TYPE_AGES[TYPES[type] ?? 'everyman'] ?? [25, 60];
+    let charAge = r.int(lo, hi);
+    const at = back.findIndex((x) => x.billing === billing);
+    const was = at >= 0 ? back.splice(at, 1)[0]! : undefined;
+    if (was) {
+      type = c.get('type', was.row);
+      charAge = Math.min(90, c.get('charAge', was.row) + Math.max(0, yearsOn));
+    }
     const typeName = TYPES[type] ?? 'everyman';
-    const [lo, hi] = TYPE_AGES[typeName] ?? [25, 60];
-    const charAge = r.int(lo, hi);
     const strictness = r.uniform(0.15, 0.7);
     const difficulty = clamp(27 + 20.5 * Math.log10(budget + 1) + r.gauss(0, 15) - (billing === 1 ? 10 : billing === 2 ? 24 : 0), 5, 95);
     const feeCeiling = budget * (billing === 0 ? 0.3 : billing === 1 ? 0.09 : 0.02);
     const candidates = new Set<number>();
     const reserved = billing === 0 ? f.get('reserved', film) : -1;
     if (reserved >= 0) candidates.add(reserved);
-    if (billing === 0 && franchiseLead >= 0) candidates.add(franchiseLead);
+    // A spin-off is someone else's film: the series lead doesn't compete for it.
+    if (billing === 0 && franchiseLead >= 0 && !spinoff) candidates.add(franchiseLead);
+    // Whoever played the character is asked back first (§9.5). A no, a clash or a booked calendar means a recast.
+    const returner = was ? c.get('person', was.row) : -1;
+    if (returner >= 0) candidates.add(returner);
     for (const k of known) if (r.chance(0.35)) candidates.add(k);
     // The player applies to parts near their age (§4.4: the age in a breakdown is public).
     if (playerId >= 0 && applied.has(`${film}:${billing}`) && (!AGE_GATES || Math.abs(charAge - age(p, playerId, q)) <= 9)) candidates.add(playerId);
@@ -808,7 +1026,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
         * (AGE_GATES ? roleVolume(a, LANE_OF[typeName] ?? 'lead') ** 0.3 : 1);
       // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
       const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;
-      scored.push({ id: cand, u: cand === reserved ? 1e6 : u + noise * r.gumbel() });
+      scored.push({ id: cand, u: cand === reserved ? 1e6 : cand === returner ? 5e5 : u + noise * r.gumbel() });
     }
     scored.sort((x, y) => y.u - x.u);
     const row = c.add();
@@ -831,8 +1049,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       }
     }
     const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
-    if (!named && playerDirects) openParts += 1; // a part you left open: the casting director fills it
-    if (named && living(p, named.person)) {
+    // You can book something else after naming yourself: check your calendar again when casting runs.
+    const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), f.get('quarters', film), film) !== null;
+    if ((!named || selfBusy) && playerDirects) openRows.push(row);
+    if (named && !selfBusy && living(p, named.person)) {
       const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, named.person)) / 100, r.gauss());
       // A salary you offer replaces the standard fee (§14.11). The budget takes the difference, so it is not counted twice.
       const offer = named.salary ?? theFee;
@@ -840,7 +1060,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       // You are always a yes. Anyone else reads the offer as any NPC would, and a busy person cannot take it.
       const says = named.person === playerId || (!busy(p, named.person, mask) && roleAppeal(d, named.person, film, billing, offer, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel());
       if (says) {
-        if (offer !== theFee) f.set('budget', film, Math.max(0, f.get('budget', film) + offer - theFee));
+        if (offer !== theFee) changeBudget(d, film, Math.max(0, f.get('budget', film) + offer - theFee));
         new TakeRole(row, named.person).apply(d);
         continue;
       }
@@ -859,6 +1079,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
           c.set('person', row, cand);
           c.set('pending', row, 1);
           if (directOnly) c.set('flags', row, c.get('flags', row) | DIRECT_FLAG);
+          if (cand === returner) c.set('flags', row, c.get('flags', row) | CAST_FLAGS.returning);
           offered.push(row);
           continue; // keep looking for the person next in line
         }
@@ -893,7 +1114,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       return offered.filter((x) => c.get('film', x) !== film);
     }
   }
-  if (playerDirects && openParts > 0 && f.get('stage', film) !== STAGE.dead) d.emit('cast_filled', [playerId], { film, open: openParts });
+  const filled = openRows.filter((row) => c.get('person', row) >= 0).length;
+  if (filled > 0 && f.get('stage', film) !== STAGE.dead) d.emit('cast_filled', [playerId], { film, open: filled });
+  // Any job you left open is filled when casting runs, the writer included (§7.5).
+  if (playerDirects && f.get('stage', film) !== STAGE.dead && f.get('writer', film) < 0) autoWriter(d, film);
   if (f.get('stage', film) === STAGE.casting) f.set('stage', film, STAGE.booked);
   return offered;
 }

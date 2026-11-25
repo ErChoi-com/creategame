@@ -24,6 +24,7 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       const rank = Number(about);
       return { title: 'Awards season', body: `People are talking about you in ${title}. ${rank <= 2 ? 'You’re one of the favourites.' : 'You’re on the long list.'} A campaign costs money and lunches.` };
     }
+    case 'casting': return { title: `Green light: ${title}`, body: 'Your film is going ahead. Name your cast now if you want a say; the casting director fills whatever you leave open.' };
     case 'directing': return { title: 'A studio wants you to direct', body: 'They have the money and the script. They want your name on it.' };
     case 'script_note': return {
       title: `Studio script note: ${title}`,

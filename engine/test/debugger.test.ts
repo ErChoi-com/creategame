@@ -91,10 +91,10 @@ describe('Engine Debugger & Introspection Suite', () => {
 
     // Advance until an offer is received or inbox item is pending
     const res = dbg.advanceUntil({ type: 'inbox' }, 12);
-    expect(res.quartersAdvanced).toBeGreaterThan(0);
-    if (res.hitBreakpoint) {
-      expect(res.reason).toContain('Inbox item pending');
-    }
+    // A question can arrive inside the first quarter, before any quarter finishes: the count of finished quarters may be 0 (seed 303: two offers arrive in the first).
+    expect(res.hitBreakpoint).toBe(true);
+    expect(res.reason).toContain('Inbox item pending');
+    expect(g.inbox().length).toBeGreaterThan(0);
   });
 
   it('MCP server exposes all debug tools properly', () => {

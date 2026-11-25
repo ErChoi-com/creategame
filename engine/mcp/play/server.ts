@@ -93,10 +93,11 @@ function filmPage(all: any[], a: Record<string, any>) {
   const rows = all.filter((f) => (year === null || f.year === year)
     && (from === null || f.year >= from)
     && (to === null || f.year <= to)
+    && (a.role == null || (a.role === 'acting' ? f.roles.acting.length > 0 : f.roles[String(a.role)] === true))
     && (q === null || JSON.stringify([f.title, f.part, f.genre, f.kind, f.director, f.costars]).toLowerCase().includes(q)));
   const project = (f: any) => {
     if (detail === 'full') return f;
-    const brief = { film: f.film, title: f.title, year: f.year, part: f.part, genre: f.genre, boxOffice: f.boxOffice, awards: f.awards };
+    const brief = { film: f.film, title: f.title, year: f.year, part: f.part, roles: f.roles, genre: f.genre, boxOffice: f.boxOffice, awards: f.awards };
     return detail === 'brief' ? brief : { ...brief, kind: f.kind, director: f.director, reviews: f.reviews, audience: f.audience, costars: f.costars, whatItDid: f.whatItDid };
   };
   return pageItems(rows.map(project), a, 20);
@@ -275,7 +276,7 @@ function mergeActions(rows: ActionRow[]): string[] {
 }
 
 /** Tools that return the hub also take `compact` and `full` (see View). */
-const HUB_TOOLS = new Set(['new_game', 'look', 'answer', 'perform', 'cast', 'set_shoot_style', 'set_spending', 'advance', 'load_game']);
+const HUB_TOOLS = new Set(['new_game', 'look', 'answer', 'perform', 'cast', 'hire_writer', 'set_shoot_style', 'set_spending', 'advance', 'load_game']);
 
 const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: 'string', description, ...extra });
 const opts = Game.options();
@@ -331,7 +332,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'answer',
-    description: 'Answer an inbox item with one of its options. Returns what happened and the updated hub.',
+    description: 'Answer an inbox item with one of its options. Returns what happened and the updated hub. A blocked option is refused with the reason, and the item stays.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), item_id: str('Inbox item id.'), option_id: str('Option id from that item.') }, required: ['game_id', 'item_id', 'option_id'] },
     run: (a) => { const g = game(a.game_id); const news = g.answer(a.item_id, a.option_id); return { news, ...hub(g, a) }; },
   },
@@ -343,9 +344,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'find_person',
-    description: 'Find people by name. Names repeat, so every match comes back with its id, role, age and whether they are alive. Use an id with cast().',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id', 'name'] },
-    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name)) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
+    description: 'Find people by name, optionally filtered by role, age or being alive. Names repeat, so every match comes back with its id, role, age and whether they are alive. Use an id with cast().',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), role: str('Only this role.', { enum: ['actor', 'director', 'writer', 'agent', 'producer'] }), alive: { type: 'boolean', description: 'Only people who are alive.' }, min_age: { type: 'integer' }, max_age: { type: 'integer' }, limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id', 'name'] },
+    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name), Infinity, { role: a.role, alive: a.alive, minAge: a.min_age, maxAge: a.max_age }) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'my_projects',
@@ -358,6 +359,12 @@ const TOOLS: Tool[] = [
     description: 'Name anyone alive for a part in a film you direct while it is casting. billing: 0 lead, 1 supporting, 2 small part. You can name yourself. The named person decides for themselves when casting runs; you always say yes.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a) }; },
+  },
+  {
+    name: 'hire_writer',
+    description: 'Bring a writer to a film you direct while it is in development or casting, or write it yourself. The new draft can be better or worse, and a script takes one a year. The fee goes on the budget (you pay it if the film is your money). Writers with far more Prestige than you refuse.',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, person: { type: 'integer', description: 'A writer id from find_person with role "writer", or your own id.' } }, required: ['game_id', 'film', 'person'] },
+    run: (a) => { const g = game(a.game_id); const news = g.hireWriter(Number(a.film), Number(a.person)); return { news, ...hub(g, a) }; },
   },
   {
     name: 'set_shoot_style',
@@ -373,7 +380,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'set_spending',
-    description: 'Set how much you spend a year, in thousands of dollars: from $60K up to $1,000K. The amount is fixed until you change it, and a higher spend gives a small bonus to heat, prestige and notoriety. You cannot raise it while you owe money.',
+    description: 'Set how much you spend a year, in thousands of dollars: any amount from $60K up. The amount is fixed until you change it. A higher spend gives a yearly bonus to heat, prestige and notoriety (+1 at $150K, +2 at $300K, levelling off toward +3), paid only for what you can really cover. Cutting it costs Affection, more for a deeper cut. You cannot raise it while you owe money.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), thousands: { type: 'number', description: 'Yearly spending, in thousands of dollars.' } }, required: ['game_id', 'thousands'] },
     run: (a) => { const g = game(a.game_id); const news = g.setSpending(a.thousands); return { news, ...hub(g, a) }; },
   },
@@ -414,8 +421,9 @@ const TOOLS: Tool[] = [
         year: { type: 'integer', description: 'Optional calendar year. Trades: that year. Films: only films from that year.' },
         from: { type: 'integer', description: 'Films: first year to include.' },
         to: { type: 'integer', description: 'Films: last year to include.' },
+        role: str('Films: only credits in this department.', { enum: ['acting', 'directing', 'writing'] }),
         query: str('Films and people: keep rows whose text contains this (case-insensitive), e.g. a title, a genre, a costar.'),
-        detail: str('Films: "brief" (default: title, year, part, genre, box office, awards), "normal" (adds kind, director, reviews, audience, costars, what it did), or "full" (everything).', { enum: ['brief', 'normal', 'full'] }),
+        detail: str('Films: "brief" (default: title, year, part, roles, genre, box office, awards), "normal" (adds kind, director, reviews, audience, costars, what it did), or "full" (everything).', { enum: ['brief', 'normal', 'full'] }),
         limit: { type: 'integer', description: 'Rows per page (default 20 for films and people, 50 for events, max 200).' },
         offset: { type: 'integer', description: 'Rows to skip. Pass the previous reply\'s next_offset to get the next page.' },
         format: str('Optional format for trades: "headlines" (default) or "articles" (rich trade press pieces with review digests, feuds, and rumors).', { enum: ['headlines', 'articles'] }),
@@ -502,7 +510,7 @@ const TOOLS: Tool[] = [
         kind: str('Event kind for event breakpoint (e.g. won, nominated, festival_premiere, studio_expectation).'),
         film: { type: 'integer', description: 'Film id for film_stage breakpoint.' },
         stage: str('Target stage name for film_stage breakpoint (casting, booked, shooting, post, released, dead, development).'),
-        metric: str('Metric name for metric breakpoint (cash, heat, prestige, craft).'),
+        metric: str('Metric name for metric breakpoint (cash, heat, prestige, affection, notoriety, craft, drive).'),
         op: str('Comparison operator for metric breakpoint.', { enum: ['<', '<=', '>', '>=', '=='] }),
         value: { type: 'number', description: 'Target metric value.' },
         max_quarters: { type: 'integer', description: 'Maximum quarters to run (default 24, max 120).' },
@@ -526,7 +534,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'debug_snapshot',
-    description: 'Debugger time-travel machine: save, restore, list, or diff named in-memory game state snapshots to explore divergent branches or test changes.',
+    description: 'Debugger time-travel machine: save, restore, list, or diff named in-memory game state snapshots to explore divergent branches or test changes. In diff, the name "live" means the current game.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -558,7 +566,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'debug_patch',
-    description: 'Debugger surgical mutator: patch arbitrary fields on any entity in people, films, studios, or edges tables.',
+    description: 'Debugger surgical mutator: patch numeric columns on a row in people, films, studios, or edges. Calculated values (heat on screen, starPower, age and the like) are refused with the column to patch instead; an unknown column changes nothing.',
     inputSchema: {
       type: 'object',
       properties: {

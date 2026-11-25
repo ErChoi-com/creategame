@@ -17,7 +17,7 @@ export const GENRE_WORDS: Record<Genre, string> = {
   romance: 'romance', scifi: 'science fiction', period: 'period piece', family: 'family film', crime: 'crime',
 };
 export const TYPE_WORDS: Record<RoleType, string> = {
-  hero: 'the hero', romantic: 'the romantic lead', villain: 'the villain', everyman: 'the everyman',
+  hero: 'the hero', romantic: 'the love interest', villain: 'the villain', everyman: 'the everyman',
   character: 'a character actor', authority: 'an authority figure',
 };
 

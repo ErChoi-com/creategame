@@ -106,6 +106,8 @@ momentum < 0.22        "dead"           (already the death floor — this band i
 
 Each costs a quarter, money, or a favour. *(v10, fix — the five original rows below still carry their v8 flat numbers; the three v10 rows carry ranges. Left as-is rather than silently rewritten: those five are already simulation-verified against §14's pipeline table at their flat values, and re-deriving them as ranges is a real re-tuning pass this document hasn't run, not a two-line edit. The inconsistency is real and visible on purpose — better than quietly implying five untested numbers just got the same treatment as the tested ones.)*
 
+*TypeScript engine, writers:* every film has a writer who is a person in the world, and their craft sets the script (plus the film kind and luck). A writer takes one script a quarter. Studios put writers on their own films. A film you pay for or develop yourself gets nobody you did not choose. On a film you direct, in development or casting, you can hire one or write it yourself. This is the Rewrite row, with your own pen or an outside voice: the new draft replaces the old one, better or worse, and in development it adds the +0.20 momentum. A script takes one new draft a year. The fee is about 2% of the budget, more for a better writer, and it goes on the budget. Writers with Prestige more than 35 above yours refuse. Your own draft takes your quarter in development; during casting it is part of pre-production. You never write a film unless you choose to. A writer earns Prestige and a credit when the film is released. Not applied yet: Polish and Attach do not count against the one-per-year limit.
+
 | Action | Momentum | Other effect |
 |---|---|---|
 | Rewrite (hire a writer) | +0.20 | ScriptQuality ±, costs money |
@@ -220,6 +222,14 @@ So casting is *literally* how films get financed, which ties the two careers tog
 
 *(v10, new — Casting, the Shoot (§7.6), and the Edit (§7.7) all resolve within the same turn a greenlight actually lands, not a new calendar block each. A greenlight is already rare by construction — §7.4's own verified table puts a newcomer at ~2 films in 30 years — so these three real decisions arrive together, once, on an event that's already earned, the same way Part 5's three pushed on-set moments only arrive when a role is actually landed. §0.2's decision budget already prices directing's dev slate at 3/year; this doesn't add to that average, it makes what happens on the rare year a greenlight lands worth the wait instead of one silent dice roll.)*
 
+*TypeScript engine:* casting runs right after the slate in the same quarter. A developed film that gets its green light used to be cast before you could choose. The game now pauses there with a `casting` inbox item. Name anyone first; answering it (or leaving the default) lets the casting director fill the open parts. A pitch or a studio offer you accept says the same in its news line.
+
+*TypeScript engine, who picks (autofill and the studio's say):* any job you leave open is filled for you. When casting runs, the casting director fills the open parts, and a film with no writer gets one whose fee goes on the budget. You can ask for that early, for one job or for all of them, and you can hand back a part you named. On a studio film, the studio casts or hires some jobs itself depending on your Standing. It decides once, when you take the film. Up to $15M every job is yours. From $15M to $45M it casts the lead below Standing 65 and the supporting parts and writer below 50. Above $45M it casts the lead and supporting parts and hires the writer below 70, and casts the small parts below 40. These bars follow part-06 §6.3 (director approval 65, co-star approval 70, and script approval: Prestige 60 makes the writer yours). A studio that has gone cold on you (§14.8, effective trust −5 or less) raises every bar by 15. A studio that comes to you with its own film brings its writer unless you have script approval. Your own money, final cut (§14.4) or Prestige over 70 leave every choice to you, and a script you wrote stays yours. Studio-hired writers are paid like anyone else, on the budget.
+
+*TypeScript engine, your calendar:* every film you work on is booked and unbooked through one set of helpers (`src/game/beats.ts`), and one rule decides a clash. Your own directing job never blocks you from acting in the same film. A film of yours (a pitch, a self-financed film or sequel, or a developed film that gets the green light) shoots in your first free quarters. Casting yourself, taking an offer and a transformation's recovery quarter all follow the same rule. Films you pay for get no studio script notes.
+
+*TypeScript engine, names:* a sequel carries the first film's title with its number. A new sequel's number counts films still being made. Titles walk all 400 combinations, so films made close together never share one.
+
 ## 7.6 The shoot — style as a real choice
 
 Pick a shooting approach before principal photography. Each is a genuine trade, none dominates.
@@ -325,6 +335,12 @@ student film → short → micro-budget indie → FESTIVAL BREAKOUT
 ```
 
 **The sellout decision** is the director's version of the actor's typecasting problem, and it should arrive at the moment of maximum temptation: right after your festival breakout, when you have Prestige and no money, and a studio offers you a $90M franchise entry. Taking it is *not* wrong — it buys final cut leverage and a Rolodex you can't otherwise get. Taking it twice in a row is usually fatal to the auteur path.
+
+*TypeScript engine, films you pay for:* you are charged the budget, and any change to it later (an overrun, a salary you offer a cast member) comes out of your cash. At release the distributor takes its marketing back out of the rentals first. The rest is yours: your stake returns untaxed, anything above it is income, and the most you can lose is what you put in. The studio's cash does not move, and you draw no director fee or points from your own film. When you also act in it, your credit reads "director, and the lead". Because it is your money, no studio has expectations of the film (no change to trust, no director jail), nobody offers you a deal on your own acting part, and your own part carries no back end on top of the profit. You hear about each extra payment when the budget moves. If the film falls apart before cameras roll, your stake comes back and the news says how much.
+
+*TypeScript engine, several parts in one film:* you may play more than one part. Each part has its own notices and fee, and the credit lists them all. Your career counts the film once, on the biggest part: Heat, Prestige, Affection, recognition, persona, the credit count and your working relationships.
+
+*TypeScript engine, back-end pay:* every back-end share (cast and director) comes out of the studio's money, and the film's profit line is shown after those shares.
 
 ## 7.11 Playing both — the actor-director
 

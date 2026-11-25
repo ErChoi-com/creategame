@@ -7,7 +7,8 @@ declare module 'node:fs' {
   export function readFileSync(path: string | URL, encoding: 'utf-8'): string;
   export function writeFileSync(path: string | URL, data: string, encoding?: 'utf-8'): void;
   export function readdirSync(path: string): string[];
-  export function statSync(path: string): { isDirectory(): boolean; mtimeMs: number; size: number };
+  export function statSync(path: string): { isDirectory(): boolean; isFile(): boolean; mtimeMs: number; size: number };
+  export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
   export function mkdirSync(path: string | URL, options?: { recursive?: boolean }): void;
   export function existsSync(path: string | URL): boolean;
 }
@@ -15,6 +16,9 @@ declare module 'node:path' {
   export function join(...parts: string[]): string;
   export function relative(from: string, to: string): string;
   export function resolve(...parts: string[]): string;
+  export function dirname(path: string): string;
+  export function isAbsolute(path: string): boolean;
+  export const posix: { join(...parts: string[]): string; relative(from: string, to: string): string; dirname(path: string): string; normalize(path: string): string };
   export const sep: string;
 }
 declare module 'node:module' {
@@ -28,7 +32,11 @@ declare module 'node:readline' {
   export function createInterface(options: { input: any; terminal?: boolean }): Interface;
 }
 declare module 'node:child_process' {
-  interface Child { stdout: { on(e: 'data', f: (b: { toString(): string }) => void): void }; on(e: 'close', f: (code: number) => void): void }
+  interface Output { on(e: 'data', f: (b: { toString(): string }) => void): void }
+  interface Child { stdin: { write(s: string): boolean; end(): void }; stdout: Output; stderr: Output; kill(): void; on(e: 'close', f: (code: number) => void): void }
+  interface Run { encoding?: 'utf-8'; cwd?: string; shell?: boolean; input?: string; timeout?: number; maxBuffer?: number; stdio?: any; env?: Record<string, string | undefined>; windowsHide?: boolean }
+  export function execFileSync(cmd: string, args: string[], opts?: Run): string;
+  export function spawnSync(cmd: string, args: string[], opts?: Run): { status: number | null; stdout: string; stderr: string; error?: Error };
   export function spawn(cmd: string, args: string[], opts?: { shell?: boolean; cwd?: string }): Child;
 }
 declare module 'node:os' {
@@ -39,6 +47,7 @@ declare module 'node:url' {
 }
 interface ImportMeta {
   readonly url: string;
+  readonly dirname: string;
 }
 declare const process: {
   argv: string[];

@@ -132,6 +132,8 @@ So the first sequel is usually the most profitable film in a franchise, the well
 
 *(v9 — "recast" in the Prequel row, and the recast that follows when Legacy sequel talent prices itself out, both resolve through §10.0's `CastingResolution` — the same `Utility`-weighted pipeline that fills any role you decline, not a separate unspecified process for franchise roles.)*
 
+> **TS note.** A spin-off is a sequel with its own name. It takes the next number in the series and follows every sequel rule: odds, budget, lead, holdout, ownership and sales. Only the title differs, so the next numbered sequel skips the number the spin-off took. Studios release 1 in 5 of their sequels this way. A player who owns a series can make either. A sequel keeps its characters: the last main-line film's lead and supporting parts return with the same type, older by the years between, and whoever played each is asked first. A studio looks at the returning lead's calendar first and pushes the dates to fit them: up to 2 quarters, plus 1 for every 25 points of Indispensability (part-06 §6.4). A spin-off's lead gets 2. A no, a clash with the director or a calendar that still doesn't fit means a recast. A spin-off puts the best-reviewed supporting character in the lead, and releasing one leaves the series' own lead and cast as they were.
+
 ### The spin-off is the supporting actor's lottery ticket
 
 If your supporting character tests well with audiences, the studio may spin them off. For a supporting player this is the single best thing that can happen: your billing jumps to lead, your Quote roughly triples, and you skip the entire climb.

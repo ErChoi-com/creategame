@@ -11,6 +11,14 @@ const STUDIO_B = ['Pictures', 'Films', 'Studios', 'Entertainment', 'House', 'Wor
 const TITLE_A = ['The Last', 'A Quiet', 'The Second', 'Midnight', 'The Long', 'Burning', 'The Glass', 'A Kind of', 'The Silver', 'Northern', 'The Hollow', 'Paper', 'The Cold', 'Wild', 'The Lost', 'Small', 'The Wandering', 'Iron', 'The Sweet', 'Bright'];
 const TITLE_B = ['Debt', 'Harbor', 'Season', 'Witness', 'Crossing', 'Inheritance', 'Signal', 'Orchard', 'Frontier', 'Confession', 'Weather', 'Machine', 'Country', 'Promise', 'Hours', 'Kingdom', 'Letters', 'Fever', 'Garden', 'Shore'];
 
+const TITLE_STEP = 263;
+
+/** A film id to its title. */
+export type Titler = (film: number) => string;
+
+/** Titles with no series information: for tools that read a bare log. */
+export const plainTitles = (seed: number): Titler => (film) => filmTitle(seed, film, 0);
+
 export function personName(seed: number, id: number): string {
   const h = hashKey(seed, 15, id);
   return `${FIRST[h % FIRST.length]} ${LAST[(h >>> 8) % LAST.length]}`;
@@ -22,7 +30,10 @@ export function studioName(seed: number, id: number): string {
 }
 
 export function filmTitle(seed: number, id: number, installment: number): string {
-  const h = hashKey(seed, 15, 2_000_000 + id);
-  const base = `${TITLE_A[h % TITLE_A.length]} ${TITLE_B[(h >>> 8) % TITLE_B.length]}`;
+  // A step that shares no factor with the number of combinations visits them all: films made close
+  // together (ids in a row) never share a title until every combination has been used.
+  const n = TITLE_A.length * TITLE_B.length;
+  const k = ((hashKey(seed, 15, 2_000_000) % n) + id * TITLE_STEP) % n;
+  const base = `${TITLE_A[k % TITLE_A.length]} ${TITLE_B[Math.floor(k / TITLE_A.length)]}`;
   return installment >= 2 ? `${base} ${['', '', 'II', 'III', 'IV', 'V', 'VI', 'VII'][Math.min(installment, 7)] ?? installment}` : base;
 }

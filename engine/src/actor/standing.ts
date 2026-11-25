@@ -59,6 +59,19 @@ export function deltaHeat(bw: number, credits: number, budget: number, roi: numb
   return bw * discovery(credits) * reach(budget) * r;
 }
 
+/** The typical lead or supporting player's notices, measured over 6,196 released parts (mean 50.3). */
+const HEAT_NOTICES_CENTRE = 50;
+
+/**
+ * Your own work moves your own Heat (§4.3, user's design call): the same release gives the player
+ * who stood out more than the one who did not. The film still dampens it: its notices carry part of
+ * the critic score, few people see a small film, and deltaHeat's box office and audience terms apply.
+ * Judged on the same per-point scale as the film's audience.
+ */
+export function deltaHeatNotices(bw: number, credits: number, budget: number, notices: number): number {
+  return bw * discovery(credits) * reach(budget) * HEAT_AUD_COEF * (notices - HEAT_NOTICES_CENTRE);
+}
+
 export function deltaPrestige(bw: number, credits: number, critic: number, notices: number): number {
   return bw * discovery(credits) * (PRESTIGE_CRITIC_COEF * (critic - PRESTIGE_CRITIC_CENTRE) + PRESTIGE_NOTICES_COEF * (notices - PRESTIGE_NOTICES_CENTRE));
 }

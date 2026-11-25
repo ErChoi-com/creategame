@@ -6,8 +6,9 @@
  * of that history. Checks such as "breakout", "typecast", "comeback" and "rival" are readings
  * (§12.3), never engine events.
  */
+import { filmWord, lifestyleWord } from './words.ts';
 import type { EventLog, WorldEvent } from '../core/events.ts';
-import { filmTitle, personName, studioName } from '../core/names.ts';
+import { personName, plainTitles, studioName, type Titler } from '../core/names.ts';
 import { AMBITIONS, AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand } from '../actor/standing.ts';
@@ -81,7 +82,15 @@ export function domesticGross(c: CreditFact): number | null {
 }
 
 const BILLING_WORDS = ['the lead', 'a supporting part', 'a small part'];
-const KIND_WORDS = ['an indie', 'a studio picture', 'a tentpole', 'a sequel', 'a prestige drama', 'a TV season'];
+const listWords = (xs: readonly string[]): string => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? 'a part');
+const actingParts = (billings: readonly number[]): string[] => billings.map((b) => BILLING_WORDS[b] ?? 'a part');
+/** One readable credit line: "writer, director, and the lead". */
+function creditLine(c: CreditFact, disowned: boolean): string {
+  const crew = [...(c.writing ? ['writer'] : []), ...(c.directing ? [disowned ? 'director (disowned as Alan Smithee)' : 'director'] : [])];
+  if (!crew.length) return listWords(actingParts(c.billings));
+  return c.acting ? `${crew.join(', ')}, and ${listWords(actingParts(c.billings))}` : crew.join(' and ');
+}
+const CAST_NOW = ' Name your cast before you move time on, or the casting director fills the open parts.';
 
 type Num = number;
 const num = (v: unknown): number => (typeof v === 'number' ? v : 0);
@@ -109,6 +118,10 @@ export interface CreditFact {
   /** You are in its cast. A film you direct and star in is both `directing` and `acting` (§14.9). */
   readonly acting: boolean;
   readonly billing: number;
+  readonly billings: readonly number[];
+  /** You wrote the script. `writer` is whoever did; -1 when the record names nobody. */
+  readonly writing: boolean;
+  readonly writer: number;
   readonly type: number;
   readonly notices: number;
   readonly performance: number;
@@ -121,6 +134,7 @@ export interface CreditFact {
   readonly studioName: string | null;
   /** Your back-end share (net points), $M, kept apart from the guaranteed fee. Null when unlogged. */
   readonly bonus: number | null;
+  readonly selfFinanced: boolean;
   /** Display split: share of gross at home (see SPLIT). Null for TV. Derived from seed and film, never logged. */
   readonly domesticShare: number | null;
   /** TV only: licensing share of revenue (see SPLIT). Null for theatrical. */
@@ -140,6 +154,8 @@ export interface YearFact {
 /** Everything the log says about one person, in order. */
 export interface History {
   readonly seed: number;
+  /** The film's title, from the game (a sequel's name needs its series, which the log lacks). */
+  readonly titleOf: Titler;
   readonly person: number;
   readonly born: number;
   readonly events: readonly WorldEvent[];
@@ -149,21 +165,26 @@ export interface History {
   readonly awards: ReadonlyMap<number, readonly string[]>;
 }
 
-function credit(seed: number, person: number, e: WorldEvent): CreditFact | null {
+function credit(seed: number, titled: Titler, person: number, e: WorldEvent): CreditFact | null {
   const d = e.data;
   const cast = (d.cast as readonly (readonly number[])[]) ?? [];
-  const mine = cast.find((x) => x[0] === person);
+  // You can play several parts: the credit reads from the biggest one, pays them all, and names them all.
+  const parts = cast.filter((x) => x[0] === person).sort((a, b) => (a[1] as number) - (b[1] as number));
+  const mine = parts[0];
+  const total = (k: number): number => parts.reduce((s, x) => s + ((x[k] as number | undefined) ?? 0), 0);
   const directing = d.director === person;
-  if (!mine && !directing) return null;
+  const writing = d.writer === person;
+  if (!mine && !directing && !writing) return null;
   return {
-    ev: e.id, t: e.t, year: yearOfQ(e.t), film: num(d.film), title: filmTitle(seed, num(d.film), num(d.installment)), kind: num(d.kind), genre: num(d.genre),
+    writing, writer: typeof d.writer === 'number' ? d.writer : -1,
+    ev: e.id, t: e.t, year: yearOfQ(e.t), film: num(d.film), title: titled(num(d.film)), kind: num(d.kind), genre: num(d.genre),
     budget: num(d.budget), director: num(d.director), franchise: num(d.franchise), installment: num(d.installment), critic: num(d.critic), audience: num(d.audience),
     // A film you direct is a directed film, even when you also act in it (§14.9: acting and directing together).
     gross: num(d.gross), roi: num(d.roi), edit: num(d.edit), directing, acting: !!mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
-    notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: mine ? (mine[5] as Num) : 0, flags: mine ? (mine[6] as Num) : 0,
+    notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: total(5), billings: parts.map((x) => x[1] as Num), flags: mine ? (mine[6] as Num) : 0,
     heatDelta: mine ? (mine[7] as Num) : 0, marketing: typeof d.marketing === 'number' ? d.marketing : null,
     profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : null,
-    bonus: mine && typeof mine[8] === 'number' ? (mine[8] as Num) : null,
+    bonus: mine && typeof mine[8] === 'number' ? total(8) : null, selfFinanced: d.selfFinanced === true,
     ...revenueSplit(seed, num(d.film), KINDS[num(d.kind)] ?? '', GENRES[num(d.genre)] ?? ''),
     cast, causes: e.causes,
   };
@@ -174,15 +195,15 @@ function feed(h: { -readonly [K in keyof History]: History[K] } & { events: Worl
   if (!e.actors.includes(h.person)) return;
   h.events.push(e);
   if (e.kind === 'released') {
-    const c = credit(h.seed, h.person, e);
+    const c = credit(h.seed, h.titleOf, h.person, e);
     if (c) h.credits.push(c);
   } else if (e.kind === 'year') h.years.push({ year: yearOfQ(e.t), t: e.t, d: e.data });
   else if ((e.kind === 'won' || e.kind === 'nominated') && e.actors[0] === h.person) h.awards.set(num(e.data.film), [...(h.awards.get(num(e.data.film)) ?? []), e.kind]);
   else if (e.kind === 'honour') h.awards.set(num(e.data.film), [...(h.awards.get(num(e.data.film)) ?? []), String(e.data.kind)]);
 }
 
-export function history(log: EventLog, seed: number, person: number, born: number): History {
-  return extendHistory({ seed, person, born, events: [], credits: [], years: [], awards: new Map(), seen: 0 }, log);
+export function history(log: EventLog, seed: number, person: number, born: number, titleOf: Titler = plainTitles(seed)): History {
+  return extendHistory({ seed, titleOf, person, born, events: [], credits: [], years: [], awards: new Map(), seen: 0 }, log);
 }
 
 /**
@@ -324,7 +345,7 @@ export function financeLines(c: CreditFact): (readonly [string, string])[] {
   if (dom !== null) out.push(['Domestic', money(dom)], ['International', money(c.gross - dom)]);
   if (c.marketing !== null) out.push(['Marketing', money(c.marketing)]);
   out.push(['ROI', `${c.roi.toFixed(2)}x`]);
-  if (c.profit !== null) out.push(['Studio profit', money(c.profit)]);
+  if (c.profit !== null) out.push([c.selfFinanced ? 'Your profit' : 'Studio profit', money(c.profit)]);
   if (c.acting) {
     // Logged releases carry the guaranteed fee and the bonus apart. Older ones carry only one
     // figure, which already includes any bonus, so the bonus line is left out for them.
@@ -336,7 +357,8 @@ export function financeLines(c: CreditFact): (readonly [string, string])[] {
 
 export function revealLines(h: History, c: CreditFact): (readonly [string, string])[] {
   const edit = c.edit > 0.6 ? 'The edit was kind to it.' : c.edit < -0.6 ? 'The edit buried it.' : 'The edit did its job.';
-  const box = `${roiWord(c.roi)}, ${money(c.gross)}`;
+  // The figure is what the film took in; the word is how the studio did on it. Say both, in that order.
+  const box = `${money(c.gross)} gross, ${roiWord(c.roi)} for ${c.selfFinanced ? 'you' : 'the studio'}`;
   const boxLabel = KINDS[c.kind] === 'tv' ? 'Revenue' : 'Box office';
   if (c.directing) return [['Your film', criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], [boxLabel, box]];
   return [['Your work', `${performanceWord(c.notices)} notices. ${selfRead(h, c)}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], [boxLabel, box]];
@@ -350,9 +372,13 @@ export interface FilmRow {
   readonly year: number;
   readonly age: number;
   readonly part: string;
+  /** The same credit by department, for grouping: your parts, and whether you directed or wrote it. */
+  readonly roles: { readonly acting: readonly string[]; readonly directing: boolean; readonly writing: boolean };
   readonly kind: string;
   readonly genre: string;
   readonly director: string;
+  /** Who wrote it: 'you', a name, or null when the record names nobody. */
+  readonly writer: string | null;
   readonly costars: readonly string[];
   readonly reviews: string;
   readonly audience: string;
@@ -383,8 +409,9 @@ export function filmography(h: History): FilmRow[] {
     const aw = (h.awards.get(c.film) ?? []).map((a) => (a === 'won' ? 'won' : a === 'nominated' ? 'nominated' : a === 'critics' ? 'a critics’ prize' : 'a festival prize'));
     const isDisowned = h.events.some((e) => e.kind === 'edit_cut' && num(e.data.film) === c.film && e.data.disowned === true);
     return {
-      film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: c.directing ? (isDisowned ? 'director (disowned as Alan Smithee)' : 'director') : BILLING_WORDS[c.billing] ?? 'a part',
-      kind: KIND_WORDS[c.kind] ?? 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? (isDisowned ? 'Alan Smithee (disowned)' : 'you') : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
+      film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: creditLine(c, isDisowned), roles: { acting: actingParts(c.billings), directing: c.directing, writing: c.writing },
+      kind: KINDS[c.kind] ? filmWord(KINDS[c.kind]!, c.budget) : 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: c.directing ? (isDisowned ? 'Alan Smithee (disowned)' : 'you') : c.director >= 0 ? personName(h.seed, c.director) : 'nobody',
+      writer: c.writing ? 'you' : c.writer >= 0 ? personName(h.seed, c.writer) : null,
       costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: isDisowned ? 'Disowned under Alan Smithee pseudonym following creative clashes.' : did,
       reveal: revealLines(h, c), finance: financeLines(c),
     };
@@ -412,8 +439,8 @@ export function timeline(h: History, ambition: Ambition, collaboratorDeaths: rea
     const y = yearOfQ(e.t);
     if (e.kind === 'agent_signed' && e.actors[0] === h.person) add(y, `You signed with ${personName(h.seed, num(e.data.agent))}.`);
     if ((e.kind === 'agent_left' || e.kind === 'agent_dropped') && e.actors[0] === h.person) add(y, `You and ${personName(h.seed, num(e.data.agent))} parted ways.`);
-    if (e.kind === 'won' && e.actors[0] === h.person) add(y, `You won, for ${filmTitle(h.seed, num(e.data.film), 0)}.`);
-    if (e.kind === 'nominated' && e.actors[0] === h.person) add(y, `Nominated, for ${filmTitle(h.seed, num(e.data.film), 0)}.`);
+    if (e.kind === 'won' && e.actors[0] === h.person) add(y, `You won, for ${h.titleOf(num(e.data.film))}.`);
+    if (e.kind === 'nominated' && e.actors[0] === h.person) add(y, `Nominated, for ${h.titleOf(num(e.data.film))}.`);
     if (e.kind === 'era') add(y, 'The industry turned under you.');
     if (e.kind === 'refocused') add(y, `You changed what you wanted: ${AMBITION_NAMES[e.data.ambition as Ambition] ?? ''}.`);
     if (e.kind === 'holdout' && e.data.held === true) add(y, e.data.result === 'paid' ? 'You held out, and they paid.' : e.data.result === 'recast' ? 'You held out, and they recast you.' : 'You held out. They didn’t budge.');
@@ -438,7 +465,7 @@ export function roadNotTaken(h: History, releases: ReadonlyMap<number, WorldEven
     const heatDelta = theirs ? (theirs[7] as number) : 0;
     const name = took >= 0 ? personName(h.seed, took) : 'nobody';
     const outcome = took >= 0 && heatDelta >= 10 ? `It made ${name} a star.` : num(rel.data.critic) >= 72 ? 'The critics loved it.' : num(rel.data.roi) >= 2 ? 'It made a fortune.' : num(rel.data.roi) < 0.9 ? 'It flopped.' : 'It came and went.';
-    out.push({ title: filmTitle(h.seed, num(rel.data.film), num(rel.data.installment)), year: yearOfQ(rel.t), part: BILLING_WORDS[num(e.data.billing)] ?? 'a part', tookIt: name, outcome });
+    out.push({ title: h.titleOf(num(rel.data.film)), year: yearOfQ(rel.t), part: BILLING_WORDS[num(e.data.billing)] ?? 'a part', tookIt: name, outcome });
   }
   return out;
 }
@@ -469,9 +496,9 @@ export function together(h: History, other: number): Together {
   for (const e of h.events) {
     if (!e.actors.includes(other)) continue;
     const y = yearOfQ(e.t);
-    if (e.kind === 'released') films.push({ title: filmTitle(h.seed, num(e.data.film), num(e.data.installment)), year: y });
+    if (e.kind === 'released') films.push({ title: h.titleOf(num(e.data.film)), year: y });
     if (!met) {
-      if (e.kind === 'released') met = `on ${filmTitle(h.seed, num(e.data.film), num(e.data.installment))}, ${y}`;
+      if (e.kind === 'released') met = `on ${h.titleOf(num(e.data.film))}, ${y}`;
       else if (e.kind === 'small_work' || e.kind === 'short') met = `on a small job, ${y}`;
       else if (e.kind.startsWith('agent')) met = `in a meeting, ${y}`;
       else if (e.kind === 'nominated' || e.kind === 'won') met = `at the awards, ${y}`;
@@ -528,7 +555,10 @@ export function driveSentence(drive: number, rising: boolean): string {
   return 'You’ve stopped wanting it. People can tell.';
 }
 
-export function yearCard(h: History, ambition: Ambition, year: number): YearCard | null {
+export function yearCard(h: History, wanted: Ambition, year: number): YearCard | null {
+  // The log holds what you wanted at each point, so a later change of heart leaves old years alone.
+  const set = h.events.filter((e) => (e.kind === 'debut' || e.kind === 'refocused') && e.actors[0] === h.person && yearOfQ(e.t) <= year);
+  const ambition = (set.at(-1)?.data.ambition as Ambition | undefined) ?? wanted;
   const k = h.years.findIndex((y) => y.year === year);
   const y = h.years[k];
   if (!y) return null;
@@ -557,7 +587,8 @@ export interface NewsLine { readonly when: string; readonly kind: string; readon
 function hireText(s: number, d: Record<string, unknown>): string {
   const who = d.job === 'agent' ? 'agent' : 'publicist';
   if (d.outcome === 'left') return `You let your ${who} go.`;
-  if (d.outcome === 'refused') return `No ${who} would take you on at that price.`;
+  // A refusal with a person behind it names them; a publicist search that found nobody has none.
+  if (d.outcome === 'refused') return typeof d.person === 'number' && d.person >= 0 ? `${personName(s, d.person)} turned down that offer.` : `No ${who} would take you on at that price.`;
   return `You hired ${personName(s, num(d.person))} as your ${who}.`;
 }
 
@@ -594,49 +625,54 @@ export function news(h: History, from: number, to: number, fromQ: number, now: n
 function sentence(h: History, e: WorldEvent): { kind: string; text: string; lines?: (readonly [string, string])[] } | null {
   const s = h.seed;
   const d = e.data;
-  const title = (): string => filmTitle(s, num(d.film), num(d.installment));
+  const title = (): string => h.titleOf(num(d.film));
   switch (e.kind) {
     case 'released': {
       const c = h.credits.find((x) => x.ev === e.id);
       return c ? { kind: 'reveal', text: `${c.title} is out.`, lines: revealLines(h, c) } : null;
     }
-    case 'took_role': return { kind: 'work', text: `You’re in ${filmTitle(s, num(d.film), 0)}.` };
-    case 'collapsed': return { kind: 'work', text: `${filmTitle(s, num(d.film), 0)} fell apart before cameras rolled.` };
-    case 'small_work': return { kind: 'work', text: `${String(d.kind) === 'theatre' ? 'A theatre run' : String(d.kind) === 'student' ? 'A student film' : String(d.kind) === 'commercial' ? 'A commercial' : 'Background work'}, done.${num(d.met) >= 0 ? ` You got to know ${personName(s, num(d.met))}.` : ''}` };
+    case 'took_role': return { kind: 'work', text: `You’re in ${h.titleOf(num(d.film))}.` };
+    case 'collapsed': return { kind: 'work', text: `${h.titleOf(num(d.film))} fell apart before cameras rolled.${typeof d.refund === 'number' ? ` Your ${money(d.refund)} comes back.` : ''}` };
+    case 'writer_hired': return { kind: 'work', text: num(d.writer) === h.person ? `You write a new draft of ${h.titleOf(num(d.film))} yourself.` : `${personName(s, num(d.writer))} hands in a new draft of ${h.titleOf(num(d.film))}.${num(d.fee) > 0 ? ` Their fee is ${money(num(d.fee))}.` : ''}` };
+    case 'own_money': return { kind: 'money', text: num(d.amount) > 0 ? `${h.titleOf(num(d.film))} costs more than planned. It is your film: you pay another ${money(num(d.amount))}.` : `${h.titleOf(num(d.film))} comes in cheaper than planned. ${money(-num(d.amount))} comes back to you.` };
+    case 'small_work': return { kind: 'work', text: `${String(d.kind) === 'theatre' ? 'A theatre run' : String(d.kind) === 'student' ? 'A student film' : String(d.kind) === 'commercial' ? 'A commercial' : 'Background work'}, done.${typeof d.pay !== 'number' ? '' : d.pay > 0 ? ` It paid ${money(d.pay)}.` : ' It paid nothing.'}${num(d.met) >= 0 ? ` You got to know ${personName(s, num(d.met))}.` : ''}` };
     case 'short': return { kind: 'work', text: d.festival ? 'Your short played a festival. People asked who you were.' : 'You made a short. It’s fine. Your friends liked it.' };
     case 'moment': return { kind: 'moment', text: d.landed === false ? 'It didn’t land. They noticed.' : d.gamble ? (num(d.delta) > 2 ? 'Something happened on that take.' : 'You’re not sure it worked.') : 'Done.' };
     case 'pitched': return {
       kind: 'work',
       text: d.success
-        ? `Someone said yes. You’re directing ${filmTitle(s, num(d.film), 0)}.`
+        ? d.stage === 'development'
+          ? `Someone said yes. ${h.titleOf(num(d.film))} is in development with you to direct. It still needs a green light.`
+          : `Someone said yes. You’re directing ${h.titleOf(num(d.film))}.${CAST_NOW}`
         : d.reason === 'director_jail'
           ? 'You took meetings across town, but with your reputation in director jail, no studio would back a project of this scale.'
-          : 'You pitched it all quarter. Nobody bit.',
+          : `You pitched it all quarter. Nobody bit.${d.odds ? ` Going in, it was ${String(d.odds)}. Standing, directing credits and people who like you raise the odds; a smaller budget does too.` : ''}`,
     };
     case 'favour_called': return { kind: 'work', text: `${personName(s, num(d.from))} said yes. There’s a part for you in their next film.` };
-    case 'favour_owed': return { kind: 'people', text: `${personName(s, num(d.from))} owes you one now.` };
+    case 'favour_owed': return { kind: 'people', text: num(d.from) === h.person ? `You owe ${personName(s, num(d.to))} one now.` : `${personName(s, num(d.from))} owes you one now.` };
     case 'agent_search': return (d.found as readonly number[]).length ? null : { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you.' };
     case 'agent_signed': return { kind: 'agent', text: `You signed with ${personName(s, num(d.agent))}.` };
-    case 'agent_dropped': return { kind: 'agent', text: `${personName(s, num(d.agent))} let you go. Nobody is calling on your behalf now.` };
+    case 'agent_dropped': return { kind: 'agent', text: d.reason === 'agent_gone' ? `${personName(s, num(d.agent))} has left the business. Nobody is calling on your behalf now.` : `${personName(s, num(d.agent))} let you go. Nobody is calling on your behalf now.` };
     case 'hire': return { kind: 'team', text: hireText(s, d) };
-    case 'directing_offer': return { kind: 'work', text: d.outcome === 'asked' ? `A studio wants you to direct ${filmTitle(s, num(d.film), 0)}.` : d.outcome === 'accepted' ? `You are directing ${filmTitle(s, num(d.film), 0)}.` : `You turned down ${filmTitle(s, num(d.film), 0)}.` };
-    case 'cast_filled': return { kind: 'work', text: `The casting director filled ${num(d.open)} part${num(d.open) === 1 ? '' : 's'} you left open in ${filmTitle(s, num(d.film), 0)}.` };
-    case 'cast_named': return { kind: 'work', text: num(d.person) === h.person ? `You cast yourself in ${filmTitle(s, num(d.film), 0)}.` : `You named ${personName(s, num(d.person))} for a part in ${filmTitle(s, num(d.film), 0)}.` };
-    case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${filmTitle(s, num(d.film), 0)}.` } : null;
-    case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${filmTitle(s, num(d.film), 0)}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };
-    case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${filmTitle(s, num(d.film), 0)}.` : `A critics’ prize for ${filmTitle(s, num(d.film), 0)}.` };
+    case 'directing_offer': return { kind: 'work', text: d.outcome === 'asked' ? `A studio wants you to direct ${h.titleOf(num(d.film))}.` : d.outcome === 'accepted' ? `You are directing ${h.titleOf(num(d.film))}.${CAST_NOW}` : `You turned down ${h.titleOf(num(d.film))}.` };
+    case 'cast_filled': return { kind: 'work', text: `The casting director filled ${num(d.open)} part${num(d.open) === 1 ? '' : 's'} you left open in ${h.titleOf(num(d.film))}.` };
+    case 'cast_named': return { kind: 'work', text: num(d.person) === h.person ? `You cast yourself in ${h.titleOf(num(d.film))}.` : `You named ${personName(s, num(d.person))} for a part in ${h.titleOf(num(d.film))}.` };
+    case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${h.titleOf(num(d.film))}.` } : null;
+    case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${h.titleOf(num(d.film))}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };
+    case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${h.titleOf(num(d.film))}.` : `A critics’ prize for ${h.titleOf(num(d.film))}.` };
     case 'campaign': return d.caught ? { kind: 'awards', text: 'The trades called out your category play. It’s a story now.' } : null;
     case 'holdout': return d.held ? { kind: 'work', text: d.result === 'paid' ? `They paid. Your fee on ${title()} went up.` : d.result === 'recast' ? `They called your bluff and recast you. ${personName(s, num(d.tookIt))} is in ${title()} now.` : `They didn’t budge. You’re still in ${title()}.` } : null;
     case 'era': return { kind: 'world', text: `The industry has turned. ${GENRE_WORDS[GENRES[num(d.rose)] ?? 'drama']} is suddenly everywhere; ${GENRE_WORDS[GENRES[num(d.fell)] ?? 'drama']} can’t get made.` };
+    case 'bankruptcy': return { kind: 'money', text: `You filed for bankruptcy. ${money(num(d.debt))} of debt is gone.${num(d.franchisesLost) > 0 ? ' So is what you owned.' : ''} The town read about it.` };
     case 'cut_floor': return { kind: 'money', text: 'You sold the second house. The staff are gone. You sleep better.' };
-    case 'spending': return { kind: 'money', text: 'You settle on a new way of living.' };
+    case 'spending': return { kind: 'money', text: `${typeof d.asked === 'number' && Math.abs(d.asked - num(d.floor)) > 1e-3 ? `${money(d.asked)} a year is less than a life costs. ` : ''}You settle on living on ${money(num(d.floor))} a year: ${lifestyleWord(num(d.floor))}.` };
     case 'disappeared': return { kind: 'work', text: 'You go quiet. People notice, eventually.' };
     case 'refocused': return { kind: 'drive', text: `You want something different now: ${AMBITION_NAMES[d.ambition as Ambition] ?? ''}.` };
-    case 'script_note': return { kind: 'work', text: d.choice === 'ambiguity' ? `You defended your vision against studio notes on ${filmTitle(s, num(d.film), 0)}.` : d.choice === 'clarity' ? `You took the studio note on ${filmTitle(s, num(d.film), 0)} to sharpen clarity.` : `You revised the script on ${filmTitle(s, num(d.film), 0)} to ${d.choice === 'your_part' ? 'punch up your part' : 'strengthen the ensemble'}.` };
-    case 'shoot_style': return { kind: 'work', text: `You chose a ${String(d.style).replace(/_/g, ' ')} shoot style for ${filmTitle(s, num(d.film), 0)}.` };
-    case 'edit_cut': return { kind: 'work', text: d.disowned ? `You disowned ${filmTitle(s, num(d.film), 0)} as Alan Smithee following post-production fallout.` : d.choice === 'contest_cut' ? `You fought for your cut on ${filmTitle(s, num(d.film), 0)} (test screening score: ${Math.round(num(d.testScore))}).` : d.choice === 'lock_cut' ? `You locked your director's cut on ${filmTitle(s, num(d.film), 0)}.` : `You yielded to the studio's edit on ${filmTitle(s, num(d.film), 0)}.` };
-    case 'festival_premiere': return { kind: 'awards', text: `${filmTitle(s, num(d.film), 0)} premiered at ${String(d.festival).toUpperCase()} with ${d.buzz} buzz.${d.acquired ? ' Acquired for distribution.' : ''}` };
-    case 'studio_expectation': return { kind: 'world', text: d.met ? `The studio was pleased with ${filmTitle(s, num(d.film), 0)} (${d.expectation} expectations met).` : `The studio was disappointed by ${filmTitle(s, num(d.film), 0)} (${d.inJail ? 'Director Jail warning' : 'missed expectations'}).` };
+    case 'script_note': return { kind: 'work', text: d.choice === 'ambiguity' ? `You defended your vision against studio notes on ${h.titleOf(num(d.film))}.` : d.choice === 'clarity' ? `You took the studio note on ${h.titleOf(num(d.film))} to sharpen clarity.` : `You revised the script on ${h.titleOf(num(d.film))} to ${d.choice === 'your_part' ? 'punch up your part' : 'strengthen the ensemble'}.` };
+    case 'shoot_style': return { kind: 'work', text: `Shoot style for ${h.titleOf(num(d.film))}: ${String(d.style).replace(/_/g, ' ')}.` };
+    case 'edit_cut': return { kind: 'work', text: d.disowned ? `You disowned ${h.titleOf(num(d.film))} as Alan Smithee following post-production fallout.` : d.choice === 'contest_cut' ? `You fought for your cut on ${h.titleOf(num(d.film))} (test screening score: ${Math.round(num(d.testScore))}).` : d.choice === 'lock_cut' ? `You locked your director's cut on ${h.titleOf(num(d.film))}.` : d.choice === 'test_screen' ? `You test screened your cut of ${h.titleOf(num(d.film))} (score: ${Math.round(num(d.testScore))}).` : `You yielded to the studio's edit on ${h.titleOf(num(d.film))}.` };
+    case 'festival_premiere': return { kind: 'awards', text: `${h.titleOf(num(d.film))} premiered at ${String(d.festival).toUpperCase()} with ${d.buzz} buzz.${d.acquired ? ' Acquired for distribution.' : ''}` };
+    case 'studio_expectation': return { kind: 'world', text: d.met ? `The studio was pleased with ${h.titleOf(num(d.film))} (${d.expectation} expectations met).` : `The studio was disappointed by ${h.titleOf(num(d.film))} (${d.inJail ? 'Director Jail warning' : 'missed expectations'}).` };
     case 'passed_role': return null;
     default: return null;
   }

@@ -12,20 +12,21 @@ import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { topIndex } from '../actor/persona.ts';
 import { chanceWords, pitchChance } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
-import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
+import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../contacts/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { buyoutCost, buyoutRefusalChance, sequelChance, studioProtectiveness } from '../genre/franchise.ts';
 import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
-import { filmTitle, personName } from '../core/names.ts';
+import { personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
+import { quarterName } from '../story/words.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { player, pushItem, setPlayer } from './inbox.ts';
-import { newFilm } from './market.ts';
-import { onBooked } from './beats.ts';
-import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World } from './world.ts';
+import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
+import { Autofill, commissionDraft, living, newFilm, newSequel, studioSays, willingWriters, writerFee, WRITER_REACH } from './market.ts';
+import { firstFreeStart, fitToCalendar, onBooked } from './beats.ts';
+import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -36,6 +37,28 @@ function standing(p: Reader, i: number): Standing {
 
 function freeNow(w: World, quarters = 1): boolean {
   return (w.people.get('booked', w.player.id) & ((1 << quarters) - 1)) === 0;
+}
+
+/** The most quarters quartersFor gives a film. */
+const LONGEST_SHOOT = 3;
+
+/** `booked` is a u16: one bit for each of the next sixteen quarters. */
+const BOOKED_BITS = 16;
+
+/** The refusal for a booked calendar: it names the first quarter the whole job would fit. */
+function bookedWhy(w: World, quarters = 1): string {
+  const mask = w.people.get('booked', w.player.id);
+  const need = (1 << quarters) - 1;
+  let k = 1;
+  while (k < BOOKED_BITS && ((mask >> k) & need) !== 0) k++;
+  const q = w.q + k;
+  return `You’re booked. Free ${quarters > 1 ? `for ${quarters} quarters ` : ''}from ${quarterName(q)} ${yearOf(q)}.`;
+}
+
+/** Why you cannot start a film of your own: this quarter is taken, or no later stretch could hold its shoot. */
+function noRoomForFilm(w: World): string | null {
+  if (!freeNow(w)) return bookedWhy(w);
+  return firstFreeStart(w.q, w.people.get('booked', w.player.id), w.player.bookings, w.q + 1, LONGEST_SHOOT) < 0 ? 'Your calendar has no room for another shoot.' : null;
 }
 
 function book(d: WorldDraft, quarters: number): void {
@@ -89,13 +112,14 @@ function doSmallWork(d: WorldDraft, r: Rng, kind: string, scale: number, auto: b
   const s = SMALL_WORK[kind] as SmallWorkDef;
   const i = player(d).id;
   const p = d.people;
-  p.set('yIncome', i, p.get('yIncome', i) + smallPay(p, i, kind));
+  const pay = smallPay(p, i, kind);
+  p.set('yIncome', i, p.get('yIncome', i) + pay);
   p.set('recognition', i, clamp(p.get('recognition', i) + s.recognition * scale, 0, 100));
   p.set('craft', i, clamp(p.get('craft', i) + s.craft * scale, 0, 100));
   p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige * scale, 0, 100));
   p.set('affection', i, clamp(p.get('affection', i) + s.affection * scale, 0, 100));
   const met = !auto || r.chance(0.3) ? meet(d, r, s.meet, 8 + r.uniform(0, 8), s.young) : -1;
-  d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, auto, quarters: auto ? 1 : s.quarters });
+  d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, pay: Math.round(pay * 1000) / 1000, auto, quarters: auto ? 1 : s.quarters });
 }
 
 export class SmallWork extends WorldAction {
@@ -104,7 +128,7 @@ export class SmallWork extends WorldAction {
   constructor(readonly kind: keyof typeof SMALL_WORK) { super(); this.id = `small:${kind}`; }
   private def(): SmallWorkDef { return SMALL_WORK[this.kind] as SmallWorkDef; }
   override cost(w: World): Cost { return { quarters: this.def().quarters, money: -smallPay(w.people, w.player.id, this.kind) }; }
-  override blocked(w: World): string | null { return freeNow(w, this.def().quarters) ? null : 'You’re booked.'; }
+  override blocked(w: World): string | null { return freeNow(w, this.def().quarters) ? null : bookedWhy(w, this.def().quarters); }
   describe(w: World): ActionView {
     const s = this.def();
     return { id: this.id, group: 'small work', label: s.label, detail: s.detail, cost: costWords(this.cost(w)) };
@@ -120,7 +144,7 @@ export class MakeShort extends WorldAction {
   readonly id = 'short';
   override cost(): Cost { return { quarters: 1, money: 0.02 }; }
   override blocked(w: World): string | null {
-    if (!freeNow(w)) return 'You’re booked.';
+    if (!freeNow(w)) return bookedWhy(w);
     return w.people.get('cash', w.player.id) + 1e-6 < 0.02 ? 'You can’t afford it.' : null;
   }
   describe(): ActionView {
@@ -160,7 +184,7 @@ export class SeekAgent extends WorldAction {
   readonly key = 'seek_agent';
   readonly id = 'seek_agent';
   override cost(): Cost { return { quarters: 1, money: 0 }; }
-  override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
+  override blocked(w: World): string | null { return freeNow(w) ? null : bookedWhy(w); }
   describe(w: World): ActionView {
     const p = w.people;
     const i = w.player.id;
@@ -225,14 +249,20 @@ export class SignAgent extends WorldAction {
   describe(w: World): ActionView {
     const kind = agencyKind(standingScore(standing(w.people, this.agent)));
     const terms = this.offer(w.people);
-    return { id: this.id, group: 'agent', label: `Sign with ${personName(w.seed, this.agent)}`, detail: `${AGENCY_WORDS[kind]}. They have ${w.people.get('clients', this.agent)} other clients.`, cost: payWords(terms) };
+    const name = personName(w.seed, this.agent);
+    const counter = this.terms?.kind === 'fixed';
+    return { id: this.id, group: 'agent', label: counter ? `Offer ${name} a set fee instead` : `Sign with ${name}`, detail: `${counter ? 'Your counter-offer, in place of their cut. They can say no. ' : ''}${AGENCY_WORDS[kind]}. They have ${w.people.get('clients', this.agent)} other clients.`, cost: payWords(terms) };
   }
   apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
     const p = d.people;
     const terms = this.offer(p);
     const quality = standingScore(standing(p, this.agent));
-    if (r.float() >= acceptChance(quality, standingScore(standing(p, i)), terms)) {
+    // The roll is always drawn, so the stream stays in step.
+    const roll = r.float();
+    // Their standard terms are their own offer (they came to you, or said yes in the meetings).
+    // Only your counter, a set fee, can be refused.
+    if (this.terms?.kind === 'fixed' && roll >= acceptChance(quality, standingScore(standing(p, i)), terms)) {
       hireOutcome(d, 'agent', this.agent, 'refused');
       return;
     }
@@ -384,7 +414,7 @@ export class PitchFilm extends WorldAction {
     return pitchChance(standingScore(standing(p, i)), n, n ? p.get('dirCriticSum', i) / n : 0, Math.min(rel, 25), this.budget());
   }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
-  override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
+  override blocked(w: World): string | null { return noRoomForFilm(w); }
   describe(w: World): ActionView {
     const s = PITCH_SCALES[this.scale];
     return {
@@ -420,7 +450,7 @@ export class PitchFilm extends WorldAction {
     const chance = this.chance(p, d.edges, i);
     book(d, 1);
     if (!r.chance(chance)) {
-      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1 });
+      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, odds: chanceWords(chance) });
       return;
     }
     const chosen = r.pick(eligible);
@@ -441,7 +471,7 @@ export class PitchFilm extends WorldAction {
       d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.finalCut);
     }
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    fitToCalendar(d, film);
     const ev = d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
   }
@@ -452,7 +482,8 @@ export class SelfFinanceFilm extends WorldAction {
   readonly id = 'pitch:self_finance';
   override cost(): Cost { return { quarters: 1, money: 0.5 }; }
   override blocked(w: World): string | null {
-    if (!freeNow(w)) return 'You’re booked.';
+    const room = noRoomForFilm(w);
+    if (room) return room;
     if (w.people.get('cash', w.player.id) < 0.5) return 'Requires $500K in personal cash.';
     return null;
   }
@@ -460,7 +491,7 @@ export class SelfFinanceFilm extends WorldAction {
     const cash = w.people.get('cash', w.player.id);
     return {
       id: this.id, group: 'directing', label: 'Self-finance a micro-budget feature ($500K)',
-      detail: `Finance your own film directly ($0.500M). Complete artistic control, guaranteed greenlight, and 25% backend equity. Cash: ${money(cash)}.`,
+      detail: `Put $500K of your own money into your film (the final budget lands near that). Complete artistic control and a guaranteed greenlight. What it earns after marketing is yours; what it doesn’t earn back, you lose. Cash: ${money(cash)}.`,
       cost: costWords(this.cost()),
     };
   }
@@ -468,19 +499,18 @@ export class SelfFinanceFilm extends WorldAction {
     const p = d.people;
     const i = player(d).id;
     book(d, 1);
-    p.set('cash', i, p.get('cash', i) - 0.5);
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const studios: number[] = [];
     for (let s = 0; s < d.studios.size; s++) if (STUDIO_KINDS[d.studios.get('kind', s)]?.key === 'indie') studios.push(s);
     const studio = studios.length ? r.pick(studios) : 0;
-    const actualBudget = 0.5 * r.uniform(0.9, 1.1);
-    const film = newFilm(d, r, studio, 'indie', genre, actualBudget);
+    // You are charged what the film costs, and never more than the price on the button.
+    const actualBudget = 0.5 * r.uniform(0.9, 1.0);
+    p.set('cash', i, p.get('cash', i) - actualBudget);
+    const film = newFilm(d, r, studio, 'indie', genre, actualBudget, -1, 0, false);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
-    d.films.set('dirFee', film, 0.05);
-    d.films.set('dirPoints', film, 25.0);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    fitToCalendar(d, film);
     const ev = d.emit('pitched', [i], { scale: 'micro', success: true, film, studio, selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
   }
@@ -490,7 +520,7 @@ export class SelfFinanceFilm extends WorldAction {
 export class SelfFinanceSequel extends WorldAction {
   readonly key = 'sequel_self_finance';
   readonly id: string;
-  constructor(readonly franchise: number) { super(); this.id = `sequel:self_finance:${franchise}`; }
+  constructor(readonly franchise: number, readonly spinoff = false) { super(); this.id = `${spinoff ? 'spinoff' : 'sequel'}:self_finance:${franchise}`; }
   /** Budget scales with installments the way a studio sequel does (market.ts), off the $0.5M self-finance base. */
   private budget(w: World): number { return 0.5 * (1 + 0.08 * w.franchises.get('installments', this.franchise)); }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
@@ -499,15 +529,16 @@ export class SelfFinanceSequel extends WorldAction {
     if (!fr.get('alive', k) || !fr.get('playerOwned', k)) return 'Not yours to make.';
     const year = yearOf(w.q);
     if (sequelChance(fr.get('audience', k), year - fr.get('lastYear', k), fr.get('installments', k)) === 0) return 'Too soon for a sequel.';
-    if (!freeNow(w)) return 'You’re booked.';
+    const room = noRoomForFilm(w);
+    if (room) return room;
     const cash = w.people.get('cash', w.player.id);
     if (cash < this.budget(w)) return `Requires ${money(this.budget(w))} in personal cash.`;
     return null;
   }
   describe(w: World): ActionView {
     return {
-      id: this.id, group: 'directing', label: 'Make the next sequel yourself',
-      detail: `You own this franchise, so you can make the next installment without a studio. Self-financed: ${money(this.budget(w))}, and you keep the control.`,
+      id: this.id, group: 'directing', label: this.spinoff ? 'Make a spin-off yourself' : 'Make the next sequel yourself',
+      detail: `You own this franchise, so you can make the next installment without a studio.${this.spinoff ? ' It goes out under its own name.' : ''} Self-financed: ${money(this.budget(w))}, and you keep the control.`,
       cost: costWords({ quarters: 1, money: this.budget(w) }),
     };
   }
@@ -516,13 +547,11 @@ export class SelfFinanceSequel extends WorldAction {
     const budget = 0.5 * (1 + 0.08 * fr.get('installments', k));
     book(d, 1);
     p.set('cash', i, p.get('cash', i) - budget);
-    const film = newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, fr.get('installments', k) + 1);
+    const film = newSequel(d, r, k, budget, this.spinoff, false);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
-    d.films.set('dirFee', film, 0.05);
-    d.films.set('dirPoints', film, 25.0);
     p.set('role', i, p.get('role', i) | ROLE.director);
-    p.set('booked', i, p.get('booked', i) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    fitToCalendar(d, film);
     fr.set('lastYear', k, yearOf(d.field('q')));
     const ev = d.emit('pitched', [i], { scale: 'sequel', success: true, film, studio: fr.get('studio', k), selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
@@ -578,7 +607,7 @@ export class DevelopProject extends WorldAction {
   constructor(readonly scale: PitchScale) { super(); this.id = `develop:project:${scale}`; }
   private budget(): number { return PITCH_SCALES[this.scale].budget; }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
-  override blocked(w: World): string | null { return freeNow(w) ? null : 'You’re booked.'; }
+  override blocked(w: World): string | null { return freeNow(w) ? null : bookedWhy(w); }
   describe(): ActionView {
     const s = PITCH_SCALES[this.scale];
     return {
@@ -620,9 +649,11 @@ export class DevelopProject extends WorldAction {
     const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
     const kind: FilmKind = PITCH_SCALES[this.scale].kind;
     const actualBudget = this.budget() * r.uniform(0.8, 1.2);
-    const film = newFilm(d, r, studio, kind, genre, actualBudget);
+    const film = newFilm(d, r, studio, kind, genre, actualBudget, -1, 0, false);
     d.films.set('stage', film, STAGE.development);
     d.films.set('director', film, i);
+    d.films.set('writer', film, i);
+    p.set('role', i, p.get('role', i) | ROLE.writer);
     d.films.set('script', film, clamp(55 + 0.3 * craft + r.gauss(0, 8), 20, 95));
     const momentumBase = 0.70 + 0.15 * (craft / 100);
     const momentumDrag = frict.effectiveTrust < 0 ? (-frict.effectiveTrust / 100) : 0;
@@ -644,7 +675,7 @@ export class PolishScript extends WorldAction {
   constructor(readonly film: number) { super(); this.id = `develop:polish:${film}`; }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null {
-    if (!freeNow(w)) return 'You’re booked.';
+    if (!freeNow(w)) return bookedWhy(w);
     const f = w.films;
     if (f.get('stage', this.film) !== STAGE.development || f.get('director', this.film) !== w.player.id) {
       return 'Project is no longer in development.';
@@ -652,7 +683,7 @@ export class PolishScript extends WorldAction {
     return null;
   }
   describe(w: World): ActionView {
-    const title = filmTitle(w.seed, this.film, 0);
+    const title = titleOf(w, this.film);
     const script = Math.round(w.films.get('script', this.film));
     return {
       id: this.id, group: 'directing', label: `Polish screenplay: ${title}`,
@@ -673,6 +704,64 @@ export class PolishScript extends WorldAction {
   }
 }
 
+
+
+/**
+ * Bring your own writer to your film, or write it yourself (§7.4). The new draft can come out better
+ * or worse. A script takes one new draft a year (part-07: one development action per project per year).
+ * In development it is the Rewrite row (+0.20 momentum), with your own pen or an outside voice.
+ * Their fee goes on the budget: you pay it when the film is your money.
+ * shortcut: Polish and Attach do not count against that yearly limit yet.
+ */
+export class HireWriter extends WorldAction {
+  readonly key = 'hire_writer';
+  readonly id: string;
+  constructor(readonly film: number, readonly person: number) { super(); this.id = `writer:${film}:${person}`; }
+  /** Your own rewrite of a film still in development takes your quarter. During casting it is pre-production. */
+  private takesQuarter(w: { readonly player: { readonly id: number }; readonly films: { get(c: 'stage', i: number): number } }): boolean {
+    return this.person === w.player.id && w.films.get('stage', this.film) === STAGE.development;
+  }
+  override cost(w?: World): Cost { return { quarters: w && this.takesQuarter(w) ? 1 : 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const f = w.films;
+    const stage = f.get('stage', this.film);
+    if (f.get('director', this.film) !== w.player.id || (stage !== STAGE.development && stage !== STAGE.casting)) return 'You can only change the writer of your own film before it shoots.';
+    if (!(this.person >= 0 && this.person < w.people.count)) return 'No such person.';
+    const self = this.person === w.player.id;
+    const held = studioSays(w, this.film, 'writer');
+    if (held) return held;
+    if (!self && !(w.people.get('role', this.person) & ROLE.writer)) return 'They do not write.';
+    if (!living(w.people, this.person)) return 'They are not working.';
+    if (f.get('writer', this.film) === this.person) return 'They already wrote this draft.';
+    if (!self && w.people.get('prestige', this.person) > w.people.get('prestige', w.player.id) + WRITER_REACH) return 'They would not take your call yet.';
+    const last = f.get('draftQ', this.film);
+    if (last > 0 && w.q + 1 - last < 4) return 'This script already had a new draft this year.';
+    if (!self && (w.people.get('booked', this.person) & 1)) return 'They are writing something else this quarter.';
+    // Only your own writing takes your time.
+    return this.takesQuarter(w) && !freeNow(w) ? bookedWhy(w) : null;
+  }
+  describe(w: World): ActionView {
+    const self = this.person === w.player.id;
+    const title = titleOf(w, this.film);
+    const fee = self ? 0 : writerFee(w.people.get('craft', this.person), w.films.get('budget', this.film));
+    return {
+      id: this.id, group: 'directing', label: self ? `Write ${title} yourself` : `Hire ${personName(w.seed, this.person)} to write ${title}`,
+      detail: `${this.takesQuarter(w) ? 'Your draft takes your quarter.' : self ? 'You write a new draft as part of getting the film ready.' : 'They hand in a new draft.'} It replaces the current one, better or worse.${self ? '' : ` Their fee (${money(fee)}) goes on the budget; you pay it if the film is your money.`}`,
+      cost: self ? costWords(this.cost(w)) : 'their fee, on the budget',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    if (this.person === player(d).id && d.films.get('stage', this.film) === STAGE.development) book(d, 1);
+    commissionDraft(d, r, this.film, this.person);
+  }
+}
+
+/** The best writers who would say yes to you, for the action list; you can name anyone else. */
+export function writersFor(w: World, film: number, count = 3): number[] {
+  const p = w.people;
+  return willingWriters(w, p.count, w.player.id, film).sort((a, b) => p.get('craft', b) - p.get('craft', a)).slice(0, count);
+}
+
 export class AttachStar extends WorldAction {
   readonly key = 'attach_star';
   readonly id: string;
@@ -691,7 +780,7 @@ export class AttachStar extends WorldAction {
   }
   describe(w: World): ActionView {
     const star = personName(w.seed, this.person);
-    const title = filmTitle(w.seed, this.film, 0);
+    const title = titleOf(w, this.film);
     return {
       id: this.id, group: 'directing', label: `Attach ${star} to ${title}`,
       detail: `Attach ${star} to the project package, significantly accelerating greenlight odds.`,
@@ -739,7 +828,7 @@ export class Disappear extends WorldAction {
   readonly key = 'disappear';
   readonly id = 'disappear';
   override cost(): Cost { return { quarters: 4, money: 0 }; }
-  override blocked(w: World): string | null { return freeNow(w, 4) ? null : 'You’re booked.'; }
+  override blocked(w: World): string | null { return freeNow(w, 4) ? null : bookedWhy(w, 4); }
   describe(): ActionView {
     return { id: this.id, group: 'career', label: 'Disappear for a year', detail: 'No work, no press. Scarcity: your Heat holds, and when you come back it’s news.', cost: costWords(this.cost()) };
   }
@@ -762,6 +851,29 @@ export class HangItUp extends WorldAction {
   }
 }
 
+/** The way out of debt (part-11 §11.6): the debt goes, and so do the things worth taking. */
+export class FileBankruptcy extends WorldAction {
+  readonly key = 'bankruptcy';
+  readonly id = 'bankruptcy';
+  override blocked(w: World): string | null { return canFileBankruptcy(w.people.get('cash', w.player.id), w.people.get('floor', w.player.id)) ? null : 'You don’t owe enough for a court to take it.'; }
+  describe(w: World): ActionView {
+    return { id: this.id, group: 'money', label: 'File for bankruptcy', detail: `Wipe what you owe (${money(Math.max(0, -w.people.get('cash', w.player.id)))}). You drop to the least you can live on, lose any franchise you own, and the town hears about it.`, cost: 'your name; affection too, if you have to cut how you live' };
+  }
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const p = d.people, fr = d.franchises;
+    const debt = Math.max(0, -p.get('cash', i));
+    let lost = 0;
+    for (let k = 0; k < fr.size; k++) if (fr.get('playerOwned', k)) { fr.set('playerOwned', k, 0); lost++; }
+    p.set('cash', i, 0);
+    changeLiving(d, SPENDING_MIN);
+    p.set('notoriety', i, clamp(p.get('notoriety', i) + BANKRUPTCY_NOTORIETY, 0, 100));
+    d.emit('bankruptcy', [i], { debt: Math.round(debt * 1000) / 1000, franchisesLost: lost });
+  }
+}
+
+const BANKRUPTCY_NOTORIETY = 10;
+
 export class CutFloor extends WorldAction {
   readonly key = 'cut_floor';
   readonly id = 'cut_floor';
@@ -771,9 +883,7 @@ export class CutFloor extends WorldAction {
   apply(d: WorldDraft): void {
     const i = player(d).id;
     const p = d.people;
-    p.set('floor', i, Math.max(SPENDING_MIN, p.get('floor', i) / 2));
-    p.set('peak', i, p.get('peak', i) / 2);
-    p.set('affection', i, clamp(p.get('affection', i) - CUT_FLOOR_AFFECTION_COST, 0, 100));
+    changeLiving(d, Math.max(SPENDING_MIN, p.get('floor', i) / 2));
     d.emit('cut_floor', [i], { floor: Math.round(p.get('floor', i) * 1000) / 1000 });
   }
 }
@@ -824,11 +934,19 @@ export function playerActions(w: World): WorldAction[] {
   }
   for (let k = 0; k < w.franchises.count; k++) {
     if (!w.franchises.get('alive', k)) continue;
-    if (w.franchises.get('playerOwned', k)) out.push(new SelfFinanceSequel(k));
+    if (w.franchises.get('playerOwned', k)) out.push(new SelfFinanceSequel(k), new SelfFinanceSequel(k, true));
     else if (directed.has(k)) out.push(new BuyFranchise(k));
   }
   for (const film of w.live) {
-    if (w.films.get('stage', film) === STAGE.development && w.films.get('director', film) === i) {
+    const stage = w.films.get('stage', film);
+    if (w.films.get('director', film) !== i || (stage !== STAGE.development && stage !== STAGE.casting)) continue;
+    for (const job of ['all', 'writer', 'lead', 'supporting', 'bit'] as const) {
+      const fill = new Autofill(film, job);
+      if (!fill.blocked(w)) out.push(fill);
+    }
+    // Your writer, or you: the best few who would say yes are listed; hireWriter names anyone.
+    for (const writer of [i, ...writersFor(w, film)]) if (w.films.get('writer', film) !== writer) out.push(new HireWriter(film, writer));
+    if (stage === STAGE.development) {
       out.push(new PolishScript(film));
       for (const row of slotsOf(w.edges, i)) {
         const other = w.edges.get('other', row);
@@ -843,6 +961,7 @@ export function playerActions(w: World): WorldAction[] {
     if (owedBy(w, other, i) > 0 && (p.get('role', other) & ROLE.director) && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(new CallInFavour(other));
   }
   if (p.get('heat', i) >= 55) out.push(new Disappear());
+  if (canFileBankruptcy(p.get('cash', i), p.get('floor', i))) out.push(new FileBankruptcy());
   if (p.get('floor', i) > 0.15 && p.get('cash', i) < 3 * p.get('floor', i)) out.push(new CutFloor());
   if (pl.refocusedAt === null && age >= 25) for (const a of AMBITIONS) if (a !== pl.ambition) out.push(new Refocus(a));
   if (age >= 55) out.push(new HangItUp());
