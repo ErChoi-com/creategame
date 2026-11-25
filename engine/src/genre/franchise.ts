@@ -5,10 +5,19 @@
  */
 import { clamp } from '../core/util.ts';
 
-/** A hit studio picture or tentpole may become installment 1 of a franchise. */
-export function franchiseChance(audience: number, roi: number, bigFilm: boolean): number {
-  if (!bigFilm || audience < 60 || roi < 1.3) return 0;
-  return clamp(0.15 + 0.01 * (audience - 60) + 0.1 * (roi - 1.3), 0, 0.6);
+/** A fade from 0 to 1 around `mid`, `width` wide: a slope, never a wall (part-09 §9.5, "the edges are fades"). */
+function fade(x: number, mid: number, width: number): number {
+  return 1 / (1 + Math.exp(-(x - mid) / width));
+}
+
+/**
+ * Chance that a film becomes installment 1 of a franchise. Any film can, whatever its budget, and
+ * who owns the IP does not change the odds: ownership decides who may make the sequel, not whether
+ * a franchise starts. Audience and return fade in smoothly. At audience 60 and return 1.3 the
+ * chance is 0.15, the old threshold value, with no jump.
+ */
+export function franchiseChance(audience: number, roi: number): number {
+  return clamp(0.6 * fade(audience, 60, 8) * fade(roi, 1.3, 0.25), 0, 0.6);
 }
 
 /** Each year a live franchise may greenlight its next installment. */

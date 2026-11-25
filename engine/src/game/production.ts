@@ -384,8 +384,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       franchise: k, film, installment: f.get('installment', film), gross: r3(f.get('gross', film)),
     }, [ev]);
   } else {
-    const kind = KINDS[f.get('kind', film)];
-    if (lead < 0 || u >= franchiseChance(audience, roi, kind === 'tentpole' || kind === 'studio')) return;
+    if (lead < 0 || u >= franchiseChance(audience, roi)) return;
     const id = fr.add();
     fr.set('studio', id, f.get('studio', film));
     fr.set('genre', id, f.get('genre', film));
