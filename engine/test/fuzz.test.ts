@@ -24,8 +24,16 @@ describe('the fuzzer', () => {
     expect(shapeOf({ key: 'attach_star', id: 'develop:attach:3:9', film: 3, person: 9 })).toBe('attach_star');
   });
 
-  it('passes a short run on the real engine', () => {
-    expect(short().failures).toEqual([]);
+  it('passes a short run on the real engine, and flags a new facade method that nothing calls', () => {
+    const proto = Game.prototype as unknown as Record<string, unknown>;
+    proto.brandNewFeature = function (_id: number) { return null; };
+    try {
+      const report = short();
+      expect(report.failures).toEqual([]);
+      expect(report.gaps).toContain('method:brandNewFeature');
+    } finally {
+      delete proto.brandNewFeature;
+    }
   }, 120_000);
 
   it('catches a planted bad word in player text, and its seed and moves reproduce it', () => {
@@ -59,15 +67,5 @@ describe('the fuzzer', () => {
       return real.call(this).map((item) => ({ ...item, defaultOption: 'nothing' }));
     });
     expect(short().failures[0]?.rule).toBe('bad-default');
-  }, 120_000);
-
-  it('flags a new facade method that nothing calls', () => {
-    const proto = Game.prototype as unknown as Record<string, unknown>;
-    proto.brandNewFeature = function (_id: number) { return null; };
-    try {
-      expect(short().gaps).toContain('method:brandNewFeature');
-    } finally {
-      delete proto.brandNewFeature;
-    }
   }, 120_000);
 });

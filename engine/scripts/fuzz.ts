@@ -17,7 +17,7 @@ import { Game, type CreateOptions } from '../src/game/game.ts';
 import { playerActions } from '../src/game/playeractions.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { SHOOT_STYLES } from '../src/director/shoot_style.ts';
-import { handle, TOOLS } from '../mcp/play/server.ts';
+import { handle, server, TOOLS } from '../mcp/play/server.ts';
 
 export type Move =
   | { op: 'perform'; id: string }
@@ -102,6 +102,7 @@ export function declare(cov: Coverage): void {
   for (const k of kinds) cov.see(`kind:${k}`);
   const hidden = privateMethods();
   for (const name of methodNames().filter((n) => !hidden.has(n))) cov.see(`method:${name}`);
+  cov.see('tool:enable_tools'); // the server's own tool: not in TOOLS
   for (const t of TOOLS) {
     cov.see(`tool:${t.name}`);
     for (const [param, values] of enumsOf(t)) for (const v of values) cov.see(`tool:${t.name}.${param}=${v}`);
@@ -297,6 +298,7 @@ export function sweep(g: Game): void {
 /** After a debugger restore, every read must match a fresh load of the same save. */
 function checkRestore(g: Game, ahead: number): void {
   const dbg = g.debugger;
+  const then = saved(g);
   dbg.snapshotSave('fuzz-restore');
   for (let k = 0; k < ahead && !g.isOver(); k++) {
     for (const item of g.inbox()) if (g.inbox().some((i) => i.id === item.id)) g.answer(item.id, item.defaultOption);
@@ -304,7 +306,12 @@ function checkRestore(g: Game, ahead: number): void {
     g.status();
   }
   dbg.snapshotRestore('fuzz-restore');
+  // The state and the reads that skip the history must be right. These are never tolerated.
+  if (saved(g) !== then) fail('restore', 'a snapshot restore did not bring the saved state back');
   const fresh = Game.load(g.save());
+  for (const read of ['inbox', 'availableActions', 'calendar', 'ledger'] as const) {
+    if (JSON.stringify(g[read]()) !== JSON.stringify(fresh[read]())) fail('restore', `${read}() after a restore differs from a fresh load of the same state`);
+  }
   for (const read of ['status', 'filmography', 'timeline', 'milestones', 'obituary'] as const) {
     if (JSON.stringify(g[read]()) !== JSON.stringify(fresh[read]())) fail('restore-stale-read', `${read}() after a snapshot restore differs from a fresh load of the same state`);
   }
@@ -647,6 +654,16 @@ export function mcpSweep(cov: Coverage, rounds = 3): Failure | null {
   const probe = file.replace('mcp-save', 'mcp-probe');
 
   try {
+    // A real session starts with some groups hidden: enable_tools must bring back every tool.
+    const names = () => (handle({ jsonrpc: '2.0', id: 0, method: 'tools/list' }) as { tools: Tool[] }).tools.map((t) => t.name);
+    server.lazy('');
+    try {
+      if (!names().includes('enable_tools')) fail('mcp', 'enable_tools is not listed while groups are hidden');
+      const on = raw('enable_tools', { group: 'all' });
+      const lost = TOOLS.filter((t) => !names().includes(t.name)).map((t) => t.name);
+      if (on.error || lost.length) fail('mcp', `enable_tools all left out: ${lost.join(', ') || on.text}`);
+      cov.hit('tool:enable_tools');
+    } finally { server.enableAll(); }
     const tools = (handle({ jsonrpc: '2.0', id: 0, method: 'tools/list' }) as { tools: Tool[] }).tools;
     for (const t of TOOLS) if (!tools.some((x) => x.name === t.name)) fail('mcp', `tool ${t.name} is not listed`);
     // Every starting point the schema offers.
@@ -823,6 +840,8 @@ function main(argv: string[]): void {
   const total = r.cov.exists.size;
   console.log(`\ncoverage: ${total - r.cov.unreached().length} of ${total} units reached, in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   for (const [u, why] of Object.entries(EXEMPT)) console.log(`  exempt ${u}: ${why}`);
+  console.log(`  exception to "a blocked choice changes nothing": answering a blocked ${[...BLOCKED_ANSWER_DROPS].join(' or ')} option drops the item and records a pass (Game.answer)`);
+  for (const k of KNOWN) if (!r.known.some((x) => x.why === k.why)) console.log(`  STALE known issue, not seen in this run (remove it from KNOWN if it is fixed): ${k.why}`);
   for (const k of r.known) console.log(`  KNOWN (${k.count}x): ${k.why}`);
   for (const u of r.stale) console.log(`  STALE exemption, it is reached now: ${u}`);
   for (const u of r.gaps) console.log(`  NEVER REACHED ${u}`);
