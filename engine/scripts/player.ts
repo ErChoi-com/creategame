@@ -85,7 +85,7 @@ export interface CareerStats {
 }
 
 /** Play one whole career with the UI-like policy. */
-export function playCareer(g: Game, ambition: Ambition, background: string, seed: number, off: Off = new Set()): CareerStats {
+export function playCareer(g: Game, ambition: Ambition, background: string, seed: number, off: Off = new Set(), afterAdvance: (g: Game) => void = () => {}): CareerStats {
   const prompts: number[] = [];
   const busyYears: boolean[] = [];
   let peakBand = 0;
@@ -142,6 +142,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       }
     }
     const out = g.advance();
+    afterAdvance(g);
     const now = g.status();
     peakBand = Math.max(peakBand, now.standingRank);
     peakHeat = Math.max(peakHeat, now.meters.heat);

@@ -96,7 +96,31 @@ report) and `scripts/acceptance.ts`. Numbers come from the model; nothing is nud
 
 ## 5. How we know it works
 
-Measure over several full-size, full-length worlds:
+A whole-game harness records every year of a game (`engine/src/game/trends.ts`). One test plays a
+small world from start to finish (`test/trends.test.ts`). `scripts/trends.ts` plays many worlds and
+draws the lines:
+
+```
+npx vite-node scripts/trends.ts 6 6 medium trend-report
+```
+
+It checks shapes, never target numbers. The first two years are left out.
+- **No runaway:** the last decade's mean is 0.67 to 1.5 times the first decade's (films, actors,
+  directors, writers, living series, stars).
+- **No collapse:** no year falls under half the first decade's mean.
+- **No concentration:** the top five studios' share of ticket sales, and the spread of sales across
+  studios (HHI), do not climb steadily to 1.5 times their start.
+- **No fixed order:** the top five studios change over the years.
+- **Flat cost** (report only): a late year takes at most 1.5 times as long as an early one.
+- **Each line** also shows its direction and how much of its movement falls in its busiest 5 years.
+- **Waxing and waning:** for each kind of thing, the share that both rose and fell.
+
+Known faults, 2026-11-25 (also in the old code): living series grow about fourfold, because a series
+ends only after poor audiences at its third film or later; stars fall by about half. Producers,
+executives and critics never rise or fall. **Goal (user, 2026-11-25): every kind of thing in the
+world can wax and wane.**
+
+Later phases are also measured over full-size worlds:
 - Returns by tier are near §8.2.
 - Some studios fail and some start in every long run, but the industry neither empties nor swells.
 - No kind of studio always wins or always dies.
@@ -126,7 +150,8 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
 ## Progress
 
 - Phase 0, film money: done 2026-11-25.
-- Whole-game trend harness: next.
+- Whole-game trend harness: done 2026-11-25 (§5).
+- Phase 1, real books: next.
 
 ### Phase 0 result
 

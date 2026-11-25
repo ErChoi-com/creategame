@@ -1,0 +1,214 @@
+/**
+ * design/studio-economy-plan.md §5 — how we know the world works: record a whole game year by
+ * year, then read the lines for shapes (runaway, concentration, collapse, one sudden lurch) and
+ * count which kinds of thing both rise and fall. It only reads the world, never changes it.
+ */
+import { standingScore } from '../actor/standing.ts';
+import { STUDIO_KINDS } from '../studio/studios.ts';
+import { FLAG, ROLE, yearOf, type World } from './world.ts';
+
+export type Sample = Readonly<Record<string, number>>;
+export interface YearSample { readonly year: number; readonly values: Sample }
+/** For one kind of thing: how many were watched long enough, and how many of those moved. */
+export interface Movement { readonly watched: number; readonly rose: number; readonly fell: number; readonly both: number }
+export interface Trend { readonly years: readonly YearSample[]; readonly movement: Readonly<Record<string, Movement>> }
+
+const TIERS = [['micro', 7], ['low', 19], ['mid', 42], ['upper', 100], ['tentpole', Infinity]] as const;
+/** A thing counts as watched after this many yearly samples. */
+const WATCH_YEARS = 10;
+
+interface Track { low: number; high: number; seen: number; rose: boolean; fell: boolean }
+
+const mean = (xs: readonly number[]): number => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+const quantile = (sorted: readonly number[], f: number): number => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * f))] ?? 0;
+
+/** Feed it the world after every advance; it samples once for each year that has closed. */
+export class TrendRecorder {
+  private readonly years: YearSample[] = [];
+  private readonly tracks = new Map<string, Map<number, Track>>();
+  private seen = 0;
+  private year: number;
+  private releases: { roi: number; profit: number; gross: number; budget: number; studio: number }[] = [];
+  private lastTop: ReadonlySet<number> | null = null;
+
+  constructor(start: World) {
+    this.year = yearOf(start.q);
+    this.seen = start.log.size;
+  }
+
+  observe(w: World): void {
+    for (const e of w.log.since(this.seen)) {
+      if (e.kind !== 'released' || e.data.selfFinanced) continue;
+      const film = e.data.film as number;
+      this.releases.push({ roi: w.films.get('roi', film), profit: e.data.profit as number, gross: w.films.get('gross', film), budget: w.films.get('budget', film), studio: e.data.studio as number });
+    }
+    this.seen = w.log.size;
+    const now = yearOf(w.q);
+    if (now <= this.year) return;
+    this.years.push({ year: this.year, values: this.sample(w) });
+    this.year = now;
+    this.releases = [];
+  }
+
+  result(): Trend {
+    const movement: Record<string, Movement> = {};
+    for (const [key, map] of this.tracks) {
+      const watched = [...map.values()].filter((t) => t.seen >= WATCH_YEARS);
+      movement[key] = { watched: watched.length, rose: watched.filter((t) => t.rose).length, fell: watched.filter((t) => t.fell).length, both: watched.filter((t) => t.rose && t.fell).length };
+    }
+    return { years: this.years, movement };
+  }
+
+  /** Rising is climbing `step` above your lowest point so far; falling is dropping `step` below your highest. */
+  private track(key: string, id: number, value: number, step: number): void {
+    let map = this.tracks.get(key);
+    if (!map) this.tracks.set(key, (map = new Map()));
+    const t = map.get(id);
+    if (!t) { map.set(id, { low: value, high: value, seen: 1, rose: false, fell: false }); return; }
+    t.seen++;
+    t.low = Math.min(t.low, value);
+    t.high = Math.max(t.high, value);
+    if (value - t.low >= step) t.rose = true;
+    if (t.high - value >= step) t.fell = true;
+  }
+
+  private sample(w: World): Sample {
+    const v: Record<string, number> = {};
+    const r = this.releases;
+    v.films = r.length;
+    for (const [tier, hi] of TIERS) {
+      const lo = TIERS[TIERS.findIndex((t) => t[0] === tier) - 1]?.[1] ?? 0;
+      const mine = r.filter((x) => x.budget >= lo && x.budget < hi);
+      const rois = mine.map((x) => x.roi).sort((a, b) => a - b);
+      v[`${tier}_roi_median`] = quantile(rois, 0.5);
+      v[`${tier}_profitable_share`] = mine.length ? mine.filter((x) => x.profit > 0).length / mine.length : 0;
+      v[`${tier}_roi_over_2_share`] = mine.length ? mine.filter((x) => x.roi > 2).length / mine.length : 0;
+    }
+
+    const s = w.studios;
+    const gross = new Array<number>(s.count).fill(0);
+    const profit = new Array<number>(s.count).fill(0);
+    for (const x of r) if (x.studio >= 0) { gross[x.studio] = (gross[x.studio] as number) + x.gross; profit[x.studio] = (profit[x.studio] as number) + x.profit; }
+    STUDIO_KINDS.forEach((kind, k) => {
+      const ids = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.get('kind', i) === k);
+      v[`${kind.key}_profit_per_studio`] = mean(ids.map((i) => profit[i] as number));
+      v[`${kind.key}_cash_per_studio`] = mean(ids.map((i) => s.get('cash', i)));
+    });
+    const total = gross.reduce((a, b) => a + b, 0);
+    const order = gross.map((g, i) => [g, i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    const top = new Set(order.slice(0, 5).map((x) => x[1]));
+    v.top5_gross_share = total > 0 ? order.slice(0, 5).reduce((a, x) => a + x[0], 0) / total : 0;
+    v.gross_hhi = total > 0 ? gross.reduce((a, g) => a + (g / total) ** 2, 0) : 0;
+    v.top5_newcomers = this.lastTop ? [...top].filter((i) => !(this.lastTop as ReadonlySet<number>).has(i)).length : 0;
+    this.lastTop = top;
+    for (let i = 0; i < s.count; i++) this.track('studios (yearly gross)', i, gross[i] as number, Math.max(50, 0.25 * (total / Math.max(1, s.count))));
+
+    const p = w.people;
+    const standings: number[] = [];
+    const heats: number[] = [];
+    let actors = 0;
+    let directors = 0;
+    let writers = 0;
+    for (let i = 0; i < p.count; i++) {
+      if ((p.get('flags', i) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+      const role = p.get('role', i);
+      const st = standingScore({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
+      if (role & ROLE.actor) {
+        actors++;
+        standings.push(st);
+        heats.push(p.get('heat', i));
+        // Only people who have worked can be said to wax or wane.
+        if (p.get('credits', i) >= 3) this.track('actors (standing)', i, st, 8);
+      }
+      if (role & ROLE.director) { directors++; if (p.get('dirCredits', i) >= 3) this.track('directors (prestige)', i, p.get('prestige', i), 8); }
+      if (role & ROLE.writer) { writers++; if (p.get('credits', i) >= 3) this.track('writers (prestige)', i, p.get('prestige', i), 8); }
+      if (role & ROLE.producer) this.track('producers and executives (prestige)', i, p.get('prestige', i), 8);
+      if (role & ROLE.agent) this.track('agents (clients)', i, p.get('clients', i), 2);
+      if (role & ROLE.critic) this.track('critics (prestige)', i, p.get('prestige', i), 8);
+    }
+    standings.sort((a, b) => a - b);
+    v.actors = actors;
+    v.directors = directors;
+    v.writers = writers;
+    v.standing_p99 = quantile(standings, 0.99);
+    v.stars = standings.filter((x) => x >= 60).length;
+    v.heat_over_80 = heats.filter((x) => x > 80).length;
+
+    const fr = w.franchises;
+    let alive = 0;
+    for (let k = 0; k < fr.count; k++) {
+      if (!fr.get('alive', k)) continue;
+      alive++;
+      this.track('franchises (audience)', k, fr.get('audience', k), 8);
+    }
+    v.franchises_alive = alive;
+    const heat = w.genreHeat;
+    heat.forEach((h, g) => this.track('genres (demand)', g, h, 8));
+    const hm = mean(heat);
+    v.genre_demand_spread = Math.sqrt(mean(heat.map((h) => (h - hm) ** 2)));
+
+    const me = w.player.id;
+    if (me >= 0) {
+      v.player_standing = standingScore({ heat: p.get('heat', me), prestige: p.get('prestige', me), affection: p.get('affection', me), notoriety: p.get('notoriety', me) });
+      v.player_cash = p.get('cash', me);
+    }
+    return v;
+  }
+}
+
+// ---- reading the lines ------------------------------------------------------------------------
+
+/** How a line starts, ends and moves. The first two years are the world settling in and are left out. */
+export interface Shape {
+  /** Mean of the first and last ten years. */
+  readonly start: number;
+  readonly end: number;
+  readonly min: number;
+  readonly max: number;
+  /** -1 always falling, 0 no direction, 1 always rising (Kendall's rank correlation with the year). */
+  readonly direction: number;
+  /** The share of all the line's movement that falls in its busiest five years, on a smoothed line. */
+  readonly burst: number;
+}
+
+const SETTLE_YEARS = 2;
+const WINDOW = 5;
+
+export function shapeOf(line: readonly number[]): Shape {
+  const xs = line.slice(SETTLE_YEARS);
+  const edge = Math.max(1, Math.min(10, Math.floor(xs.length / 2)));
+  let score = 0;
+  for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) score += Math.sign((xs[j] as number) - (xs[i] as number));
+  const pairs = (xs.length * (xs.length - 1)) / 2;
+  const smooth = xs.map((_, i) => mean(xs.slice(Math.max(0, i - 2), i + 3)));
+  const steps = smooth.slice(1).map((x, i) => Math.abs(x - (smooth[i] as number)));
+  const moved = steps.reduce((a, b) => a + b, 0);
+  let busiest = 0;
+  for (let i = 0; i < steps.length; i++) busiest = Math.max(busiest, steps.slice(i, i + WINDOW).reduce((a, b) => a + b, 0));
+  return {
+    start: mean(xs.slice(0, edge)), end: mean(xs.slice(-edge)), min: xs.length ? Math.min(...xs) : 0, max: xs.length ? Math.max(...xs) : 0,
+    direction: pairs ? score / pairs : 0, burst: moved > 0 ? busiest / moved : 0,
+  };
+}
+
+export interface Finding { readonly check: string; readonly ok: boolean; readonly detail: string }
+
+/** §5's health checks. They look at shapes, never at a target number. */
+export function healthChecks(line: (key: string) => readonly number[]): Finding[] {
+  const out: Finding[] = [];
+  const f2 = (x: number): string => x.toFixed(x >= 100 ? 0 : 2);
+  for (const key of ['films', 'actors', 'directors', 'writers', 'franchises_alive', 'stars']) {
+    const s = shapeOf(line(key));
+    const ratio = s.start > 0 ? s.end / s.start : 0;
+    out.push({ check: `no runaway: ${key}`, ok: ratio >= 0.67 && ratio <= 1.5, detail: `last decade is ${f2(ratio)} times the first (${f2(s.start)} to ${f2(s.end)})` });
+    out.push({ check: `no collapse: ${key}`, ok: s.min >= 0.5 * s.start, detail: `lowest year ${f2(s.min)}, first decade ${f2(s.start)}` });
+  }
+  for (const key of ['top5_gross_share', 'gross_hhi']) {
+    const s = shapeOf(line(key));
+    // A steady climb that ends half as high again is the market closing up.
+    out.push({ check: `no concentration: ${key}`, ok: !(s.direction > 0.5 && s.end > 1.5 * s.start), detail: `${f2(s.start)} to ${f2(s.end)}, direction ${f2(s.direction)}` });
+  }
+  const turnover = line('top5_newcomers').slice(SETTLE_YEARS);
+  out.push({ check: 'no fixed order: the top five studios change', ok: turnover.reduce((a, b) => a + b, 0) >= turnover.length / 5, detail: `${turnover.reduce((a, b) => a + b, 0)} newcomers in ${turnover.length} years` });
+  return out;
+}
