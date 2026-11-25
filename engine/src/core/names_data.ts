@@ -229,16 +229,16 @@ export const SUBTITLES = list(`Reckoning,Resurrection,Fallout,Legacy,Redemption,
 // -- Studios -------------------------------------------------------------------------------------
 
 /** The distinctive word of a studio name. No two studios in a world share one. */
-export const STUDIO_HEADS = list(`Vanguard,Continental,Centurion,Apex,Broadwing,Goldcrest,Solaria,Pantheon,Dominion,Sovereign,Aegis,
+export const STUDIO_HEADS = list(`Vanguard,Continental,Centurion,Apex,Broadwing,Gildcroft,Solaria,Pantheon,Dominion,Sovereign,Aegis,
   Ascendant,Palatine,Vesper,Redstone,Palisade,Windward,Highline,Tidewater,Blackthorn,Ironwood,Stonegate,Crosswind,Deepwater,Suncrest,
-  Timberline,Juniper,Cinder,Granite,Saffron,Halcyon,Archer,Blueprint,Copperline,Driftwood,Emberly,Foxfire,Gable & Crane,Harrier,
-  Ibis,Jackdaw,Kestrel,Lodestar,Mariner,Nightjar,Oriel,Pilot Light,Quarry,Rook,Sable,Tallgrass,Umbra,Verdant,Wren,Yellowhammer,
-  Zephyr,Albatross,Bellwether,Cormorant,Dovetail,Evenfall,Fathom,Greenroom,Hearthstone,Inkwell,Jetty,Keystone,Longshore,Mosaic,
-  Northlight,Outrider,Parapet,Quicksilver,Ravensworth,Skylark,Thistle,Undertow,Vermilion,Waypoint,Ashgrove,Birchfield,Cobblestone,
+  Timberline,Juniper,Cinder,Granite,Saffron,Halcyon,Archer,Drafting Table,Copperline,Driftwood,Emberly,Foxfire,Gable & Crane,Harrier,
+  Ibis,Jackdaw,Kestrel,Lodestar,Seafarer,Nightjar,Oriel,Pilot Light,Quarry,Rook,Sable,Tallgrass,Umbra,Verdant,Wren,Yellowhammer,
+  Zephyr,Albatross,Bellwether,Cormorant,Dovetail,Evenfall,Fathom,Wingspace,Hearthstone,Inkwell,Jetty,Capstone Arch,Longshore,Tesserae,
+  Northlight,Outrider,Parapet,Quicksilver,Ravensworth,Larkrise,Thistle,Undertow,Vermilion,Waypoint,Ashgrove,Birchfield,Cobblestone,
   Dunlin,Eastwick,Fernhollow,Gannet,Hollowell,Isinglass,Kingsmere,Larchmont,Merrivale,Nettlebed,Oakhurst,Pennyroyal,Quillfeather,
-  Rosewarne,Silverbirch,Thornfield,Upwell,Vantage,Whitmoor,Amberjack,Bright Harbor,Cold Comet,Day Labor,Empty Chair,Far Field,
-  Good Hour,High Water Mark,Iron Lung,Joyride,Kind Stranger,Little Giant,Moon Dog,Night Shift,Old Friend,Paper Tiger,Quiet Riot,
-  Red Kite,Second Sight,Tin Roof,Uncommon,Velvet Rope,Wild Card,Xylograph,Yard Sale,Zero Hour,Anchor & Oar,Bracken,Calloway,
+  Rosewarne,Silverbirch,Thornfield,Upwell,Longview Point,Whitmoor,Amberjack,Bright Harbor,Cold Comet,Day Labor,Empty Chair,Far Field,
+  Good Hour,High Water Mark,Iron Lung,Joyride,Kind Stranger,Tall Child,Moon Moth,Night Shift,Old Friend,Paper Lynx,Soft Uproar,
+  Red Heron,Hindsight,Tin Roof,Uncommon,Velvet Rope,Odd Trump,Xylograph,Yard Sale,Eleventh Hour,Anchor & Oar,Bracken,Calloway,
   Delmonte,Everard,Fairbanks,Gresham,Harcourt,Ingleby,Jessop,Kilbride,Lockhart,Montrose,Norwood,Ormsby,Prescott,Quimby,Rutherford,
   Stanhope,Treadwell,Ulverston,Vickery,Wolcott`);
 
