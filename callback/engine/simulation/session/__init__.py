@@ -38,7 +38,7 @@ from callback.engine.simulation.career import ProjectResult
 from callback.engine.simulation.full_career import FullState
 # Re-exported for consumers that imported it from the former single-file session module
 # (simulation/cli.py). The package is the same public name; this keeps that import working.
-from callback.engine.simulation.session._base import QUARTERS_PER_YEAR
+from callback.engine.simulation.session._base import QUARTERS_PER_YEAR, STANDING_WEIGHTS
 from callback.engine.simulation.session._casting import CastingMixin
 from callback.engine.simulation.session._leverage import LeverageMixin
 from callback.engine.simulation.session._project import ProjectMixin
