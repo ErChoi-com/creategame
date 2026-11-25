@@ -6,6 +6,7 @@ import { WorldDraft } from '../src/game/draft.ts';
 import { casting, newSequel, offerFacts } from '../src/game/market.ts';
 import { Purpose, stream } from '../src/core/rng.ts';
 import { filmTitle } from '../src/core/names.ts';
+import { GENRES } from '../src/actor/persona.ts';
 
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
 const answerDefaults = (g: Game): void => { for (const item of g.inbox()) g.answer(item.id, item.defaultOption); };
@@ -23,8 +24,8 @@ describe('spin-offs', () => {
       if (!(w.films.get('honours', film) & FILM_FLAGS.spinoff)) continue;
       spinoffs++;
       const first = titleOf(w, w.franchises.get('first', series));
-      // Its own name: normally the film's own title, never its series' name even after titles come round again.
-      expect([filmTitle(w.seed, film, 0), filmTitle(w.seed, film + 1, 0)]).toContain(titleOf(w, film));
+      // Its own name: the film's own title, in its own genre, never its series' name.
+      expect(titleOf(w, film)).toBe(filmTitle(w.seed, film, 0, GENRES[w.films.get('genre', film)]));
       expect(titleOf(w, film).startsWith(first)).toBe(false);
       if (w.films.get('stage', film) === STAGE.released) expect(JSON.stringify(g.filmReviews(film) ?? titleOf(w, film))).toContain(titleOf(w, film));
       const row = w.films.get('cast0', film);
@@ -53,7 +54,7 @@ describe('spin-offs', () => {
     expect(w.films.get('franchise', film)).toBe(k);
     expect(w.films.get('installment', film)).toBeGreaterThan(w.franchises.get('installments', k));
     const title = titleOf(w, film);
-    expect(title).toBe(filmTitle(w.seed, film, 0));
+    expect(title).toBe(filmTitle(w.seed, film, 0, GENRES[w.films.get('genre', film)]));
     expect(title).not.toBe(titleOf(w, w.franchises.get('first', k)));
     expect(g.calendar().quarters.some((x) => x.what?.includes(title))).toBe(true);
     expect(titleOf(Game.load(g.save()).state, film)).toBe(title);

@@ -117,6 +117,15 @@ Fixed-point convention: every 0–100 meter is stored as **Q8.8 `u16`** (value �
 0.004). This is precise enough for §4.3's ×0.985 Prestige decay and §4.2's −0.16/yr persona
 bleed, both of which would vanish under `u8`. Money is `f32` in $M. Full-level state uses `f64`.
 
+**Names.** A name is a one-to-one function of the world seed and the entity's id: the id goes
+through a seeded shuffle of a space far larger than a world uses, and each place in the space
+spells one name. No two people, studios or films share a name, nothing is saved or cached, and no
+gameplay random draw is spent. People draw from first and last name pools for several cultures:
+listed names, plus new ones a letter-level Markov model spells from them. A first name belongs to
+one culture, and so does a surname. Film titles fill title shapes with words; each genre owns its
+nouns. A sequel keeps the first film's title; a spin-off is titled as its own film. At full size a
+74-year career reaches about 45,000 films and 59,000 people (measured).
+
 ### 2.2 Person (one shared type)
 
 A Person has a **role bitset**: actor, director, producer, agent, casting director, critic,

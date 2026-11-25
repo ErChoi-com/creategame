@@ -4,6 +4,7 @@
  * (core/store); the player's full-grain detail (world-sim §3.2 L0) is plain frozen data.
  */
 import { filmTitle } from '../core/names.ts';
+import { GENRES } from '../actor/persona.ts';
 import { Table, type Schema, type TableDraft } from '../core/store.ts';
 import type { EventLog } from '../core/events.ts';
 import type { Standing } from '../actor/standing.ts';
@@ -67,14 +68,11 @@ export const FRANCHISES = {
 } as const satisfies Schema;
 
 /** A film's title. A sequel carries the series' first title with its number; a spin-off has its own name. */
-export function titleOf(w: { readonly seed: number; readonly films: { get(c: 'franchise' | 'installment' | 'honours', i: number): number }; readonly franchises: { get(c: 'first', i: number): number } }, film: number): string {
+export function titleOf(w: { readonly seed: number; readonly films: { get(c: 'franchise' | 'installment' | 'honours' | 'genre', i: number): number }; readonly franchises: { get(c: 'first', i: number): number } }, film: number): string {
   const series = w.films.get('franchise', film);
-  if (w.films.get('honours', film) & FILM_FLAGS.spinoff) {
-    // Titles come round again after every combination is used: a spin-off never lands on its own series' name.
-    const own = filmTitle(w.seed, film, 0);
-    return series >= 0 && own === filmTitle(w.seed, w.franchises.get('first', series), 0) ? filmTitle(w.seed, film + 1, 0) : own;
-  }
-  return filmTitle(w.seed, series >= 0 ? w.franchises.get('first', series) : film, w.films.get('installment', film));
+  const own = series < 0 || (w.films.get('honours', film) & FILM_FLAGS.spinoff) !== 0;
+  const named = own ? film : w.franchises.get('first', series);
+  return filmTitle(w.seed, named, own ? 0 : w.films.get('installment', film), GENRES[w.films.get('genre', named)]);
 }
 
 export const STAGE = { casting: 0, booked: 1, shooting: 2, post: 3, released: 4, dead: 5, development: 6 } as const;

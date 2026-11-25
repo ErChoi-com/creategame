@@ -36,7 +36,7 @@ export const AREAS: Area[] = [
     keywords: ['actor', 'acting', 'standing', 'persona', 'offer', 'audition', 'reception', 'ambition', 'typecasting', 'role', 'release', 'rating', 'series'],
     paths: ['callback/engine/actor/', 'engine/src/actor/'],
     design: [D + 'part-04-the-actor.md', D + 'part-05-the-work.md'],
-    testWords: ['acting', 'casting', 'formulas', 'latent', 'typecasting', 'release', 'rating', 'series', 'role_budget'],
+    testWords: ['acting', 'casting', 'formulas', 'latent', 'typecasting', 'release', 'rating', 'series', 'role_budget', 'ambition_status', 'persona_lane', 'partial_scene', 'scene_orientation'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"player"}', for: 'the player\'s full hidden state (meters, standing, persona)' },
       { kind: 'play-mcp', use: 'look / history {view:"films"}', for: 'what a player sees now, and the career so far' },
@@ -63,7 +63,7 @@ export const AREAS: Area[] = [
     keywords: ['leverage', 'favour', 'favor', 'agent', 'deal', 'negotiation', 'fee', 'holdout', 'indispensable', 'package'],
     paths: ['callback/engine/leverage/', 'engine/src/leverage/'],
     design: [D + 'part-06-leverage.md'],
-    testWords: ['leverage', 'deals', 'multi_picture'],
+    testWords: ['leverage', 'deals', 'multi_picture', 'package_offer'],
     check: [
       { kind: 'play-mcp', use: 'debug_explain {topic:"negotiation", fee:<m>, budget:<m>}', for: 'the negotiation odds and what moves them' },
       { kind: 'play-mcp', use: 'look {detail:true}', for: 'which leverage actions are open or blocked, and why' },
@@ -86,7 +86,7 @@ export const AREAS: Area[] = [
     keywords: ['world', 'era', 'boom', 'bust', 'strike', 'guild', 'trades', 'industry', 'market', 'genre'],
     paths: ['callback/engine/world/', 'engine/src/world/'],
     design: [D + 'part-10-the-world.md', D + 'world-sim-plan.md', D + 'npc-autonomy-and-world-state-plan.md'],
-    testWords: ['world', 'trades'],
+    testWords: ['world', 'trades', 'genre_demand', 'npc_careers'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"world"}', for: 'the current era, genre cycle and market state' },
       { kind: 'play-mcp', use: 'history {view:"eras"} / {view:"trades"}', for: 'the eras lived through, and the trade headlines' },
@@ -121,7 +121,7 @@ export const AREAS: Area[] = [
     keywords: ['awards', 'oscar', 'nomination', 'win', 'honours', 'campaign', 'buzz', 'prize'],
     paths: ['callback/engine/awards/', 'engine/src/awards/'],
     design: [D + 'part-04-the-actor.md'],
-    testWords: ['awards'],
+    testWords: ['awards', 'festival_sales'],
     check: [
       { kind: 'play-mcp', use: 'history {view:"milestones"} / {view:"events"}', for: 'nominations and wins as they happened' },
       { kind: 'play-mcp', use: 'debug_advance_until {condition:"event", kind:"won"}', for: 'run the simulation until a win happens' },
@@ -143,10 +143,10 @@ export const AREAS: Area[] = [
   {
     id: 'core',
     purpose: 'Career-agnostic primitives: meters, the standing model, RNG, the event log, the store. Imports nothing.',
-    keywords: ['core', 'meter', 'rng', 'random', 'events', 'log', 'store', 'util', 'primitive', 'layering', 'dependency', 'direction', 'imports'],
+    keywords: ['core', 'meter', 'rng', 'random', 'events', 'log', 'store', 'util', 'primitive', 'layering', 'dependency', 'direction', 'imports', 'names', 'titles'],
     paths: ['callback/engine/core/', 'engine/src/core/'],
     design: [D + 'part-12-data-schemas.md', D + 'part-00-design-rules-and-cut-list.md'],
-    testWords: ['core', 'layering', 'state_isolation', 'store_contradictions', 'log'],
+    testWords: ['core', 'layering', 'state_isolation', 'store_contradictions', 'log', 'names'],
     check: [
       { kind: 'run', use: 'cd engine && npx vitest run test/layering.test.ts', for: 'the one-way dependency rule (core imports nothing)' },
       { kind: 'run', use: 'cd engine && npm run dep-graph', for: 'the import graph, to see what depends on what' },
@@ -184,11 +184,11 @@ export const AREAS: Area[] = [
     id: 'session',
     purpose: 'The Python player-facing facade (Session) and the glue that wires the packages into one career.',
     keywords: ['session', 'facade', 'career', 'full_career', 'bands', 'backgrounds', 'seam', 'wiring', 'simulation'],
-    paths: ['callback/engine/simulation/session.py', 'callback/engine/simulation/career.py', 'callback/engine/simulation/full_career.py',
+    paths: ['callback/engine/simulation/session/', 'callback/engine/simulation/_festival_sales.py', 'callback/engine/simulation/career.py', 'callback/engine/simulation/full_career.py',
       'callback/engine/simulation/bands.py', 'callback/engine/simulation/_backgrounds.py', 'callback/engine/simulation/_release_labels.py',
       'callback/engine/simulation/__init__.py', 'callback/engine/__init__.py', 'callback/__init__.py', 'callback/engine/README.md'],
     design: [D + 'part-03-design-overview.md', 'callback/docs/ux/00-index.md'],
-    testWords: ['session', 'full_career', 'composer'],
+    testWords: ['session', 'full_career', 'composer', 'engine_changes', 'film_year', 'project_status'],
     check: [
       { kind: 'run', use: 'python -m callback.engine.simulation.cli --auto --seed=7', for: 'a whole self-played career (now a short log)' },
       { kind: 'run', use: 'python -m unittest callback.engine.tests.test_session', for: 'the Session seam' },
@@ -199,9 +199,9 @@ export const AREAS: Area[] = [
     purpose: 'Every way to play: the terminal CLI, the web client and its JSON API, and the two MCP play servers.',
     keywords: ['cli', 'web', 'client', 'ui', 'react', 'server', 'mcp', 'play', 'api', 'screens'],
     paths: ['callback/engine/simulation/cli.py', 'callback/engine/simulation/web_server.py', 'callback/engine/simulation/_web_routes.py',
-      'callback/engine/simulation/_session_bridge.py', 'callback/engine/simulation/mcp_server.py', 'web/', 'engine/mcp/server.ts', 'engine/mcp/play/', 'engine/mcp/core/'],
+      'callback/engine/simulation/_session_bridge.py', 'callback/engine/simulation/mcp_server.py', 'web/', 'callback/web/', 'callback/tools/', 'engine/mcp/server.ts', 'engine/mcp/play/', 'engine/mcp/core/'],
     design: ['callback/docs/ux/01-principles-and-first-session.md', 'callback/docs/ux/02-home-and-calendar.md', 'callback/docs/ux/03-the-season-loop.md'],
-    testWords: ['mcp_server', 'mcp.test'],
+    testWords: ['mcp_server', 'mcp.test', 'api_schema', 'client_vocabularies', 'screen_reachability'],
     check: [
       { kind: 'run', use: 'python -m callback.engine.simulation.cli', for: 'play the Python game in the terminal' },
       { kind: 'run', use: 'python3 -m callback.engine.simulation.mcp_server', for: 'the Python MCP play server (stdio)' },
@@ -275,7 +275,7 @@ export const AREAS: Area[] = [
     id: 'planning',
     purpose: 'The project\'s own record: roadmap, requirements, per-phase findings, codebase notes, demands and commit logs.',
     keywords: ['planning', 'roadmap', 'requirements', 'phase', 'findings', 'state', 'concerns', 'conventions', 'testing', 'stack'],
-    paths: ['.planning/', 'USER_DEMANDS.md', 'COMMITS_DIFF_LOG.md', 'SESSION_PATCH.diff', '.mcp.json', '.vscode/', '.claude/', '.gitignore'],
+    paths: ['.planning/', 'USER_DEMANDS.md', 'COMMITS_DIFF_LOG.md', 'SESSION_PATCH.diff', '.mcp.json', '.claude/', '.gitignore'],
     design: [],
     testWords: [],
     check: [

@@ -5,8 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
 import { NameCast } from '../src/game/market.ts';
-import { bookingMask, FILM_FLAGS, STAGE } from '../src/game/world.ts';
-import { filmTitle } from '../src/core/names.ts';
+import { titleOf, bookingMask, FILM_FLAGS, STAGE } from '../src/game/world.ts';
 
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
 const strong = (g: Game): void => { g.debugger.patchEntity('people', g.state.player.id, { cash: 500, prestige: 90, heat: 90, craft: 90, dirCredits: 5 }); };
@@ -118,7 +117,7 @@ describe('the player calendar', () => {
     // Its quarters are free again, not only gone from the list.
     expect(end).toBeGreaterThan(g.state.q);
     expect(g.state.people.get('booked', g.state.player.id) & bookingMask(g.state.q, job.start, job.quarters)).toBe(0);
-    expect(g.calendar().quarters.some((q) => q.what?.includes(filmTitle(g.state.seed, film, 0)))).toBe(false);
+    expect(g.calendar().quarters.some((q) => q.what?.includes(titleOf(g.state, film)))).toBe(false);
   });
 
   it('over careers of pitching, casting yourself and taking parts, the calendar never double-books', () => {
@@ -165,8 +164,11 @@ describe('film names and series', () => {
     throw new Error('no seed reached a shoot style');
   });
 
-  it('films made close together never share a title', () => {
-    for (const seed of [1, 14, 99]) expect(new Set(Array.from({ length: 400 }, (_, k) => filmTitle(seed, 1000 + k, 0))).size).toBe(400);
+  it('no two films in a world share a title, apart from the numbered parts of a series', () => {
+    const w = start(14).state;
+    const own = Array.from({ length: w.films.count }, (_, k) => k).filter((k) => w.films.get('franchise', k) < 0 || w.films.get('installment', k) < 2);
+    expect(own.length).toBeGreaterThan(100);
+    expect(new Set(own.map((k) => titleOf(w, k))).size).toBe(own.length);
   });
 
   it('a series keeps its first title, and no two of its released films share a number', () => {
@@ -185,7 +187,7 @@ describe('film names and series', () => {
       // A spin-off has its own name (spinoff.test.ts).
       if (review && w.films.get('installment', film) >= 2 && !(w.films.get('honours', film) & FILM_FLAGS.spinoff)) {
         sequels++;
-        const first = filmTitle(w.seed, w.franchises.get('first', series), 0);
+        const first = titleOf(w, w.franchises.get('first', series));
         expect(JSON.stringify(review)).toContain(first);
       }
     }
