@@ -72,12 +72,17 @@ export function deltaHeatNotices(bw: number, credits: number, budget: number, no
   return bw * discovery(credits) * reach(budget) * HEAT_AUD_COEF * (notices - HEAT_NOTICES_CENTRE);
 }
 
-export function deltaPrestige(bw: number, credits: number, critic: number, notices: number): number {
-  return bw * discovery(credits) * (PRESTIGE_CRITIC_COEF * (critic - PRESTIGE_CRITIC_CENTRE) + PRESTIGE_NOTICES_COEF * (notices - PRESTIGE_NOTICES_CENTRE));
+/** The review and audience scores an ordinary part earns: Prestige and Affection are measured from these. */
+export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number }
+/** §4.3's fixed centres, from §4.5's reception table: used until a world has released films of its own. */
+export const DOC_NORMS: Norms = { critic: PRESTIGE_CRITIC_CENTRE, notices: PRESTIGE_NOTICES_CENTRE, audience: AFFECTION_AUD_CENTRE };
+
+export function deltaPrestige(bw: number, credits: number, critic: number, notices: number, norms: Norms = DOC_NORMS): number {
+  return bw * discovery(credits) * (PRESTIGE_CRITIC_COEF * (critic - norms.critic) + PRESTIGE_NOTICES_COEF * (notices - norms.notices));
 }
 
-export function deltaAffection(bw: number, credits: number, budget: number, audience: number): number {
-  return bw * discovery(credits) * reach(budget) * AFFECTION_AUD_COEF * (audience - AFFECTION_AUD_CENTRE);
+export function deltaAffection(bw: number, credits: number, budget: number, audience: number, norms: Norms = DOC_NORMS): number {
+  return bw * discovery(credits) * reach(budget) * AFFECTION_AUD_COEF * (audience - norms.audience);
 }
 
 export function starPower(s: Standing): number {

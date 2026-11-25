@@ -12,7 +12,7 @@ import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { calculateMarketingShare, calculateRightsShare, productionValue, resolveReception } from '../actor/reception.ts';
-import { BILLING_WEIGHT, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
+import { BILLING_WEIGHT, DOC_NORMS, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../director/director.ts';
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
@@ -205,6 +205,10 @@ export function release(d: WorldDraft, seed: number): void {
       p.set('yIncome', me, p.get('yIncome', me) + Math.max(0, proceeds - budget));
     }
 
+    // Prestige and Affection are measured from what this world's films score (§4.3).
+    const norms = d.field('norms') ?? DOC_NORMS;
+    // A director's or writer's notices are the film's own reviews.
+    const filmNorms = { ...norms, notices: norms.critic };
     const castOut: number[][] = [];
     const favours: number[] = [];
     // Back-end shares paid out of this film; the studio's money and the profit line are net of them.
@@ -238,8 +242,8 @@ export function release(d: WorldDraft, seed: number): void {
         const heatGain = deltaHeat(bw, credits, budget, rec.roi, rec.audience) + deltaHeatNotices(bw, credits, budget, nt);
         const lift = i === player(d).id ? releaseLift(player(d).team, heatGain) : 0;
         p.set('heat', i, clamp(heat0 + heatGain + lift, 0, 100));
-        p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt), 0, 100));
-        p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience), 0, 100));
+        p.set('prestige', i, clamp(p.get('prestige', i) + deltaPrestige(bw, credits, rec.critic, nt, norms), 0, 100));
+        p.set('affection', i, clamp(p.get('affection', i) + deltaAffection(bw, credits, budget, rec.audience, norms), 0, 100));
         p.set('recognition', i, clamp(p.get('recognition', i) + 0.42 * Math.max(0, nt - 51) * (b > 0 ? 1 : 0.5), 0, 100));
         const up = updatePersona(vec(d, i, 'g', 10), vec(d, i, 't', 6), p.get('sameLane', i), gIdx, tIdx, billing, rec.audience);
         let gv = up.genre;
@@ -320,7 +324,7 @@ export function release(d: WorldDraft, seed: number): void {
       p.set('dirCredits', dir, Math.min(255, dc));
       if (!isDisowned) {
         p.set('dirCriticSum', dir, p.get('dirCriticSum', dir) + rec.critic);
-        p.set('prestige', dir, clamp(p.get('prestige', dir) + 0.8 * deltaPrestige(1, dc, rec.critic, rec.critic), 0, 100));
+        p.set('prestige', dir, clamp(p.get('prestige', dir) + 0.8 * deltaPrestige(1, dc, rec.critic, rec.critic, filmNorms), 0, 100));
       }
       p.set('heat', dir, clamp(p.get('heat', dir) + 0.6 * deltaHeat(1, dc, budget, rec.roi, rec.audience), 0, 100));
       p.set('yFlags', dir, p.get('yFlags', dir) | 4 | 1);
@@ -374,7 +378,7 @@ export function release(d: WorldDraft, seed: number): void {
     // The writer's name is on it too (§7.4). A writer who also directed is already counted above.
     const writer = f.get('writer', film);
     if (writer >= 0 && writer !== dir && !biggest.has(writer)) {
-      p.set('prestige', writer, clamp(p.get('prestige', writer) + 0.5 * deltaPrestige(1, p.get('credits', writer), rec.critic, rec.critic), 0, 100));
+      p.set('prestige', writer, clamp(p.get('prestige', writer) + 0.5 * deltaPrestige(1, p.get('credits', writer), rec.critic, rec.critic, filmNorms), 0, 100));
       p.set('credits', writer, Math.min(65535, p.get('credits', writer) + 1));
       p.set('lastCredit', writer, year);
       if (dir >= 0) workedTogether(d.edges, dir, writer, 3 + 0.1 * (rec.critic - 55), year);

@@ -149,7 +149,7 @@ function actorAge(r: Rng): number {
 export function createWorld(seed: number, size: WorldSize): World {
   const r = stream(seed, Purpose.world);
   const base: World = {
-    seed, q: 0, ...emptyTables(), live: [], genreHeat: initialHeat(r, 10), era: 0, nextEraYear: START_YEAR + r.int(10, 15),
+    seed, q: 0, ...emptyTables(), live: [], genreHeat: initialHeat(r, 10), norms: null, era: 0, nextEraYear: START_YEAR + r.int(10, 15),
     log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors, writers: size.writers },
   };
   const d = new WorldDraft(base);

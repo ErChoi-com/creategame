@@ -9,7 +9,10 @@ import { Purpose } from '../src/core/rng.ts';
 import { evaluateDirectorFriction, JOBS, studioHolds } from '../src/studio/tendencies.ts';
 import { writerFee } from '../src/game/market.ts';
 import { CAST_FLAGS, FILM_FLAGS, ROLE, STAGE, yearOf } from '../src/game/world.ts';
-import { deltaHeat, deltaHeatNotices } from '../src/actor/standing.ts';
+import { deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige } from '../src/actor/standing.ts';
+import { createWorld, SMALL } from '../src/game/population.ts';
+import { runYears } from '../src/game/loop.ts';
+import { fromSave, toSave } from '../src/game/save.ts';
 import { filmWord } from '../src/story/words.ts';
 
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 2 });
@@ -358,5 +361,32 @@ describe('design calls', () => {
     const g = start(7);
     const news = g.perform('small:commercial');
     expect(news.some((n) => /It paid \$/.test(n.text))).toBe(true);
+  });
+
+  // Bug: Prestige and Affection were measured from review scores this world never reaches (films average about
+  // 48, the fixed centres were 54 to 57), so an ordinary lead role drained both until Affection sat near zero.
+  it('measures Prestige and Affection from what the films of this world score', () => {
+    const fresh = createWorld(5, SMALL);
+    expect(fresh.norms).toBeNull();
+    const w = runYears(fresh, 3);
+    const n = w.norms!;
+    let films = 0, critic = 0, audience = 0;
+    for (let k = 0; k < w.films.count; k++) {
+      if (w.films.get('stage', k) !== STAGE.released) continue;
+      films++;
+      critic += w.films.get('critic', k);
+      audience += w.films.get('audience', k);
+    }
+    expect(Math.abs(n.critic - critic / films)).toBeLessThan(5);
+    expect(Math.abs(n.audience - audience / films)).toBeLessThan(5);
+    // An ordinary part holds level; a better one gains and a worse one loses.
+    expect(deltaPrestige(1, 20, n.critic, n.notices, n)).toBeCloseTo(0);
+    expect(deltaAffection(1, 20, 30, n.audience, n)).toBeCloseTo(0);
+    expect(deltaPrestige(1, 20, n.critic + 10, n.notices + 10, n)).toBeGreaterThan(0);
+    expect(deltaAffection(1, 20, 30, n.audience - 10, n)).toBeLessThan(0);
+    const save = toSave(w);
+    expect(fromSave(save).norms).toEqual(n);
+    const { norms: _, ...older } = save.snapshot;
+    expect(fromSave({ ...save, snapshot: older }).norms).toBeNull();
   });
 });

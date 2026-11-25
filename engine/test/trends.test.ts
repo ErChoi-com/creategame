@@ -31,6 +31,11 @@ describe('reading a line', () => {
     lines.actor_craft_mean = flat.map((_, i) => 40 + i * 0.4);
     const failed = healthChecks((k) => lines[k] as number[]).filter((f) => !f.ok).map((f) => f.check);
     expect(failed).toEqual(['no runaway: films', 'no collapse: films', 'no creep: actor_craft_mean', 'no concentration: top5_gross_share', 'no fixed order: the top five studios change']);
+    // Bug: a line that only climbs was called a collapse, because its low first years count against its first decade.
+    lines.stars = flat.map((_, i) => 5 + i * 10);
+    const climbing = healthChecks((k) => lines[k] as number[]).filter((f) => !f.ok).map((f) => f.check);
+    expect(climbing).toContain('no runaway: stars');
+    expect(climbing).not.toContain('no collapse: stars');
   });
 });
 
@@ -50,12 +55,9 @@ describe('a whole game', () => {
     for (const f of bad) console.log(`${f.check}: ${f.detail}\n  ${graph(line(f.check.split(': ')[1] as string))}`);
     const failed = bad.map((f) => f.check);
     // Faults this test found and nobody has fixed yet (studio-economy-plan.md §5): series pile up and almost
-    // never end, stars thin out over a career, and ordinary work drains Prestige and Affection. The list must
-    // match exactly, so a fix or a new fault shows.
-    expect(failed).toEqual([
-      'no runaway: franchises_alive', 'no runaway: stars', 'no collapse: stars',
-      'no creep: actor_prestige_mean', 'no creep: actor_affection_mean',
-    ]);
+    // never end, stars multiply in the first decades, and the starting cast holds more Affection than the rules
+    // ever give. The list must match exactly, so a fix or a new fault shows.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_affection_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

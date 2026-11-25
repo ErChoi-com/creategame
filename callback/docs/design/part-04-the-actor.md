@@ -154,6 +154,17 @@ Recognition — the bridge out of bit parts, and deliberately NOT Standing:
 
 `ΔPrestige` and `ΔAffection` keep the same billing-and-discovery structure (`ΔPrestige = bw·discovery·(0.11·(FilmCritic−57) + 0.26·(YourNotices−54))`; `ΔAffection = bw·discovery·reach·0.10·(Audience−55)`) — only Heat needed the `reach` term, since Prestige and Affection aren't primarily about how many people saw you.
 
+*TypeScript engine, what an ordinary part earns:* the table above gives Prestige a decay of 0.985 and
+Affection 0.96. Both engines use 0.992 for both. They also use stronger gains than the formulas
+above: Prestige `0.15·(FilmCritic−criticNorm) + 0.35·(YourNotices−noticesNorm)` and Affection
+`0.14·(Audience−audienceNorm)`. In the TypeScript engine the three norms are what this world's own
+films score, not the fixed 57, 54 and 55. Those came from §4.5's table (critic 58, notices 58,
+audience 55), and this world averages about 48, 51 and 50, so an ordinary lead role drained both
+meters. Once a year the norms move halfway to that year's releases, weighted as the gains are (by
+billing; audience also by reach). The first closed year sets them; before that the fixed numbers
+apply. An ordinary part now holds level, a better one gains and a worse one loses. Directors' and
+writers' Prestige use the film's review norm. Heat keeps its fixed centres.
+
 **Derived values:**
 
 ```

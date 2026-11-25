@@ -7,7 +7,7 @@ import { filmTitle } from '../core/names.ts';
 import { GENRES } from '../actor/persona.ts';
 import { Table, type Schema, type TableDraft } from '../core/store.ts';
 import type { EventLog } from '../core/events.ts';
-import type { Standing } from '../actor/standing.ts';
+import type { Norms, Standing } from '../actor/standing.ts';
 import type { PlayerState } from './player.ts';
 import { EDGE_SCHEMA, SLOTS } from '../contacts/edges.ts';
 
@@ -117,6 +117,8 @@ export interface World {
   /** Films not yet released (casting, booked, shooting, post). */
   readonly live: readonly number[];
   readonly genreHeat: readonly number[];
+  /** What an ordinary part's film and notices score in this world, from recent releases. Null until a year has closed. */
+  readonly norms: Norms | null;
   readonly era: number;
   readonly nextEraYear: number;
   /** The world event log (§12.2): the single source of history. */

@@ -58,7 +58,7 @@ export function toSave(w: World): SaveFile {
   return {
     format: SAVE_FORMAT, v: SAVE_VERSION, seed: w.seed, log: w.log.toArray(),
     snapshot: {
-      q: w.q, live: w.live, genreHeat: w.genreHeat, era: w.era, nextEraYear: w.nextEraYear, cursor: w.cursor, targets: w.targets, player,
+      q: w.q, live: w.live, genreHeat: w.genreHeat, norms: w.norms, era: w.era, nextEraYear: w.nextEraYear, cursor: w.cursor, targets: w.targets, player,
       people: w.people.snapshot(), edges: w.edges.snapshot(), films: w.films.snapshot(), cast: w.cast.snapshot(), studios: w.studios.snapshot(), franchises: w.franchises.snapshot(),
     },
   };
@@ -105,7 +105,7 @@ export function fromSave(s: SaveFile): World {
     ...saved, team: teamFor(saved, people), named: saved.named ?? [], directing: saved.directing ?? [], inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
   });
   return Object.freeze({
-    seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], era: x.era as number, nextEraYear: x.nextEraYear as number,
+    seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], norms: (x.norms as World['norms'] | undefined) ?? null, era: x.era as number, nextEraYear: x.nextEraYear as number,
     cursor: x.cursor as World['cursor'], targets: { ...(x.targets as World['targets']), writers: (x.targets as Partial<World['targets']>).writers ?? Math.round((x.targets as World['targets']).directors * 4 / 3) }, player, log: EventLog.from(s.log),
     people, edges: Table.restore(EDGES, x.edges as Snap), films: filmsFor(x.films as Snap),
     cast: Table.restore(CAST, x.cast as Snap), studios: Table.restore(STUDIOS, x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),

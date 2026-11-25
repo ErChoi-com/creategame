@@ -9,7 +9,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, nextDrive, type Weights } from '../actor/ambition.ts';
 import { legibility, topIndex } from '../actor/persona.ts';
-import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, standingScore, type Standing } from '../actor/standing.ts';
+import { AFFECTION_DECAY, BILLING_WEIGHT, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
@@ -21,7 +21,7 @@ import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
-import { FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { BILLING, FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -282,6 +282,9 @@ export function population(d: WorldDraft, seed: number): void {
 }
 
 /** Phase 6: the genre cycle, the Era, studio fortunes. */
+/** How far each year moves the norms toward that year's releases (§4.3). */
+const NORM_BLEND = 0.5;
+
 export function worldTurn(d: WorldDraft, seed: number): void {
   const year = yearOf(d.field('q'));
   const f = d.films;
@@ -294,6 +297,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   let filmsReleasedYear = 0;
   let totalGrossYear = 0;
   let installmentsYear = 0;
+  // This year's parts, weighted as their Prestige and Affection gains are weighted.
+  const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0 };
+  const cast = d.cast;
 
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
@@ -301,6 +307,16 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const gross = f.get('gross', film);
     const budget = f.get('budget', film);
     totalGrossYear += gross;
+    for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) {
+      if (cast.get('person', row) < 0) continue;
+      const bw = BILLING_WEIGHT[BILLING[cast.get('billing', row)] ?? 'bit'];
+      const seen = bw * reach(budget);
+      part.weight += bw;
+      part.critic += bw * f.get('critic', film);
+      part.notices += bw * cast.get('notices', row);
+      part.seen += seen;
+      part.audience += seen * f.get('audience', film);
+    }
     if (f.get('installment', film) >= 2) installmentsYear++;
     const g = f.get('genre', film);
     sums[g] = (sums[g] as number) + clamp((f.get('roi', film) - 1) / 2, -1, 1);
@@ -323,6 +339,13 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     d.emit('era', [], { era: d.field('era'), rose: turn.rose, fell: turn.fell });
   }
   d.set('genreHeat', heat);
+  if (part.weight > 0) {
+    // The first year sets the norms. After that each year moves them halfway, so one odd year doesn't.
+    const was = d.field('norms');
+    const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen };
+    const move = (a: number, b: number): number => a + NORM_BLEND * (b - a);
+    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience) } : now);
+  }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
   let studioCashTotal = 0;

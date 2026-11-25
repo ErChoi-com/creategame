@@ -119,13 +119,22 @@ It checks shapes, never target numbers. The first two years are left out.
   (people's and films'). Only averages are judged: a few extreme people or films are wanted. The
   median budget of original films must not climb steadily by a fifth or more.
 
-Known faults, 2026-11-25 (also in the old code): actors' average Prestige and Affection fall for
-the whole game, Affection to under 1. Actors who worked in the last two years fall the same way.
-The cause: gains are measured from fixed review and audience scores (part-04 §4.3: critic 57,
-notices 54, audience 55) taken from a table where films average 55 to 58. In this world they
-average 48 to 51, so an ordinary lead role loses about 2.4 Prestige and 1 Affection. The fix is
-next: measure gains from what this world's films actually score. Craft, gift, film scores and average Heat hold steady (gift rises
-about 3 points). Living series grow four- to fivefold. A series ends
+Fixed 2026-11-25: Prestige and Affection were measured from review scores this world never reaches,
+so ordinary work drained both (part-04 §4.3 now measures them from the world's own films). Prestige
+holds level in six medium worlds (average 18 to 16). Craft, gift, film scores and original budgets
+hold steady (gift rises about 3 points). No average comes near 70.
+
+Known faults, 2026-11-25:
+- **Affection** falls from about 12 to 3. Actors who debut during the game hold level at about 3.
+  The starting cast is given more than the rules ever produce, and the fall is that cast retiring.
+- **More work, so more Heat.** With Prestige held up, more films earn money. Over six medium worlds,
+  sequels go from 17% of releases (before this fix) to 26%, films a year from 227 to 291, and parts
+  per actor from 0.31 to 0.39. Series making films double (about 160 to 320). Studios get much richer
+  (blockbuster cash about $3,500M to $18,000M a studio), and the yearly money rule does not hold them
+  back. Average Heat goes from 25 to 35, and the share of actors reaching 100 from 2% to 5%. No Heat
+  rule changed. Series endings and phase 1's real books are the brakes; measure Heat again after them.
+- **Stars** (Standing 60 or more) rise from about 70 to 100 in a medium world, then hold.
+- **Series** counted as alive grow about sevenfold. A series ends
 only after poor audiences at its third film or later. After six years with no film it can get no
 sequel, but it still counts as alive, and each year every studio looks at bidding on it. A late year
 takes about 1.3 times as long as an early one, probably for that reason. Stars fall by about half. Producers,
@@ -189,9 +198,10 @@ performances, and casting picks the best of a few, so results spread less than �
 draws. We do not chase §8.2's table. Phase 1 adds the missing income (older films).
 
 Not ported: Python's rare `breakout_multiplier` (it fires on 0.3% of micro films).
-Not ported: `engine-restructure` commits `9eb4b11` and `06a2266` move the Standing gain centres down.
-The problem they address is still here (§5), so they wait with it. Its Heat saturation (`3856762`)
-is not needed on today's numbers.
+Superseded: `engine-restructure` commits `9eb4b11` and `06a2266` move the Standing gain centres to
+fixed lower numbers; the world's own norms replace them (part-04 §4.3). Its Heat saturation
+(`3856762`) is not ported: before the norms change the share of actors reaching 100 Heat held at 2%,
+and the rise since comes from more work.
 
 Standing rule (user, 2026-11-25): raising stats is fine, but averages must stay believable and
 level, never bumped up to something like 70. Outliers and real-life variance are wanted. Heat is

@@ -39,7 +39,7 @@ export class TrendRecorder {
   private readonly tracks = new Map<string, Map<number, Track>>();
   private seen = 0;
   private year: number;
-  private releases: { roi: number; profit: number; gross: number; budget: number; studio: number; script: number; quality: number; critic: number; audience: number; sequel: boolean }[] = [];
+  private releases: { roi: number; profit: number; gross: number; budget: number; studio: number; script: number; quality: number; critic: number; audience: number; sequel: boolean; parts: number }[] = [];
   private lastTop: ReadonlySet<number> | null = null;
 
   constructor(start: World) {
@@ -59,7 +59,7 @@ export class TrendRecorder {
       this.releases.push({
         roi: w.films.get('roi', film), profit: e.data.profit as number, gross: w.films.get('gross', film), budget: w.films.get('budget', film), studio: e.data.studio as number,
         script: w.films.get('script', film), quality: e.data.quality as number, critic: e.data.critic as number, audience: e.data.audience as number,
-        sequel: (e.data.franchise as number) >= 0,
+        sequel: (e.data.franchise as number) >= 0, parts: (e.data.cast as number[][]).length,
       });
     }
     this.seen = w.log.size;
@@ -136,6 +136,8 @@ export class TrendRecorder {
     const standings: number[] = [];
     const heats: number[] = [];
     let actors = 0;
+    // Heat as it stood before this year's decay: at 100 it had nowhere left to go.
+    let atCeiling = 0;
     let directors = 0;
     let writers = 0;
     // Scores of people who work, so a flood of newcomers doesn't hide creep at the top.
@@ -149,6 +151,7 @@ export class TrendRecorder {
         actors++;
         standings.push(st);
         heats.push(p.get('heat', i));
+        if (p.get('heatLast', i) >= 99.9) atCeiling++;
         // Only people who have worked can be said to wax or wane.
         if (p.get('credits', i) >= 3) {
           this.track('actors (standing)', i, st, 8);
@@ -174,6 +177,9 @@ export class TrendRecorder {
       v[`${key}_p90`] = quantile(xs, 0.9);
     }
     v.actors = actors;
+    // Why a meter climbs: more work to go round, or the same few taking it all until they hit the top.
+    v.parts_per_actor = actors ? r.reduce((s, x) => s + x.parts, 0) / actors : 0;
+    v.heat_ceiling_share = heats.length ? atCeiling / heats.length : 0;
     v.directors = directors;
     v.writers = writers;
     v.standing_p99 = quantile(standings, 0.99);
@@ -182,12 +188,16 @@ export class TrendRecorder {
 
     const fr = w.franchises;
     let alive = 0;
+    // A series with no film for six years can get no sequel, though it still counts as alive.
+    let active = 0;
     for (let k = 0; k < fr.count; k++) {
       if (!fr.get('alive', k)) continue;
       alive++;
+      if (yearOf(w.q) - fr.get('lastYear', k) <= 6) active++;
       this.track('franchises (audience)', k, fr.get('audience', k), 8);
     }
     v.franchises_alive = alive;
+    v.franchises_active = active;
     const heat = w.genreHeat;
     heat.forEach((h, g) => this.track('genres (demand)', g, h, 8));
     const hm = mean(heat);
@@ -263,7 +273,10 @@ export function healthChecks(line: (key: string) => readonly number[]): Finding[
     const s = shapeOf(line(key));
     const ratio = s.start > 0 ? s.end / s.start : 0;
     out.push({ check: `no runaway: ${key}`, ok: ratio >= 0.67 && ratio <= 1.5, detail: `last decade is ${f2(ratio)} times the first (${f2(s.start)} to ${f2(s.end)})` });
-    out.push({ check: `no collapse: ${key}`, ok: s.min >= 0.5 * s.start, detail: `lowest year ${f2(s.min)}, first decade ${f2(s.start)}` });
+    // Only years after the first decade can have collapsed from it; a line still climbing there has not.
+    const later = line(key).slice(SETTLE_YEARS + 10);
+    const low = later.length ? Math.min(...later) : s.min;
+    out.push({ check: `no collapse: ${key}`, ok: low >= 0.5 * s.start, detail: `lowest year after the first decade ${f2(low)}, first decade ${f2(s.start)}` });
   }
   // Stat inflation (or its opposite): the same score should mean the same thing at the end of a game as at the start.
   for (const key of SCORE_LINES) {
