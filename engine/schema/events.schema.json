@@ -80,7 +80,10 @@
     "edit_cut",
     "creative_input",
     "festival_premiere",
-    "studio_expectation"
+    "studio_expectation",
+    "franchise_sold",
+    "buyout_declined",
+    "buyout_refused"
    ]
   },
   "actors": {
@@ -1776,6 +1779,101 @@
     }
    },
    "description": "Logged when post-production edit and cut resolution takes place (§14.4)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "franchise_sold"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "franchise",
+       "buyer",
+       "seller",
+       "price"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "seller": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A franchise changes hands: a player or rival purchase (part-09 §9 v33-v34)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "buyout_declined"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "franchise",
+       "price"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A bid below the owner’s reservation price; nothing moves."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "buyout_refused"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "franchise",
+       "price"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "The owner refused a bid that met its reservation price (the refusal roll)."
   }
  ]
 }

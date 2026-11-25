@@ -19,6 +19,7 @@ import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/
 import { affinity, hasClash, slotsOf } from '../contacts/edges.ts';
 import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, KIND_WORDS, STUDIO_KINDS } from '../studio/studios.ts';
 import { sequelChance } from '../genre/franchise.ts';
+import { bidFor, transferFranchise } from './franchise_sale.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, studioTendencies } from '../studio/tendencies.ts';
 import { filmTitle, personName, studioName } from '../core/names.ts';
@@ -270,6 +271,17 @@ export function slate(d: WorldDraft, seed: number): void {
       const budget = Math.exp(r.uniform(Math.log(Math.max(lo, 20)), Math.log(Math.max(hi, 60)))) * (1 + 0.08 * fr.get('installments', k));
       newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, fr.get('installments', k) + 1);
       fr.set('lastYear', k, year);
+    }
+    // Rival studios bid for studio-owned franchises, once a year each: the best bid goes through the one sale path.
+    for (let k = 0; k < fr.size; k++) {
+      if (!fr.get('alive', k) || fr.get('playerOwned', k)) continue;
+      let best = -1, bestBid = 0;
+      for (let s = 0; s < d.studios.size; s++) {
+        if (s === fr.get('studio', k)) continue;
+        const bid = bidFor(d, k, year, s);
+        if (bid > bestBid) { best = s; bestBid = bid; }
+      }
+      if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 100000, year), { playerId: -1, cause: -1 });
     }
   }
 }

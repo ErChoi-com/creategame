@@ -16,7 +16,8 @@ import { CUT_FLOOR_AFFECTION_COST, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, slotsOf, workedTogether } from '../contacts/edges.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
-import { buyoutCost, buyoutRefusalChance, sequelChance, studioProtectiveness } from '../genre/franchise.ts';
+import { buyoutRefusalChance, sequelChance, studioProtectiveness } from '../genre/franchise.ts';
+import { bidFor, PLAYER, transferFranchise } from './franchise_sale.ts';
 import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
 import { filmTitle, personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
@@ -538,8 +539,7 @@ export class BuyFranchise extends WorldAction {
   readonly id: string;
   constructor(readonly franchise: number) { super(); this.id = `franchise:buyout:${franchise}`; }
   private price(w: World): number {
-    const fr = w.franchises, k = this.franchise;
-    return buyoutCost(fr.get('trailing', k), studioProtectiveness(fr.get('installments', k), fr.get('audience', k)));
+    return bidFor(w, this.franchise, yearOf(w.q), PLAYER);
   }
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
@@ -559,16 +559,8 @@ export class BuyFranchise extends WorldAction {
     };
   }
   apply(d: WorldDraft, r: Rng): void {
-    const fr = d.franchises, k = this.franchise, i = player(d).id;
-    const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
-    const price = buyoutCost(fr.get('trailing', k), prot);
-    if (r.chance(buyoutRefusalChance(prot))) {
-      d.emit('buyout_refused', [i], { franchise: k, price });
-      return;
-    }
-    d.people.set('cash', i, d.people.get('cash', i) - price);
-    fr.set('playerOwned', k, 1);
-    d.emit('franchise_bought', [i], { franchise: k, price });
+    // The one ownership path: every sale, the player's included, goes through transferFranchise.
+    transferFranchise(d, this.franchise, PLAYER, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1 });
   }
 }
 

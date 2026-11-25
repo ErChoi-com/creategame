@@ -277,3 +277,13 @@ Note the two outliers. **Animation and voice work has the best longevity in the 
 - **Start chance.** Ownership does not change how often a franchise starts (§9.5 fades, budget ignored).
 - **Buyout (v33–v34).** A studio-owned franchise can be bought only by a director who has directed one of its installments. The price is 2.5 × the trailing gross × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
 - **Not yet decided.** Selling a player-owned franchise back to a studio is not allowed. Reboots keep the same owner, but the engine has no reboot path in this build.
+
+### 9.12a The sale formula (engine note, 2026-11)
+
+*(Implementation note. The constants are the engine's own choices, not doc rules.)*
+
+- **Value V** = trailing gross × 2.5 × (1 + 0.5 × protectiveness ÷ 100) × audience factor (0.8 + 0.2 × audience ÷ 100) × lead factor (0.9 + 0.2 × lead's Indispensability ÷ 100) × dormancy factor (1 − min(0.5, 0.05 × years idle)).
+- **Player bid** = V. The player needs the cash, and must have directed an installment.
+- **Rival studio bid** = V × appetite, where appetite = 0.6 + 0.4 × kind fit + 0.1 × min(1, cash ÷ V), kept between 0.5 and 1.2. Kind fit is 1 when the two studios' budget ranges overlap. A bid is capped at the bidder's cash.
+- **Owner's answer.** A bid below V is declined (the owner will not sell below its own value). A bid at or above V then faces the refusal roll, 0.007 × protectiveness, capped at 0.70.
+- **One path.** `transferFranchise` in `franchise_sale.ts` is the only code that changes ownership. Rival studios get one bid per franchise per year.

@@ -98,7 +98,7 @@ export const AREAS: Area[] = [
     keywords: ['franchise', 'sequel', 'genre', 'adaptation', 'merchandising', 'tie-in', 'tentpole', 'series'],
     paths: ['callback/engine/genre/', 'callback/engine/simulation/_franchises.py', 'callback/engine/simulation/_adaptations.py', 'engine/src/genre/'],
     design: [D + 'part-09-genres-franchises-and-tie-ins.md'],
-    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'adaptation', 'merchandising'],
+    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'franchise_sale', 'adaptation', 'merchandising'],
     check: [
       { kind: 'run', use: 'python -m unittest callback.engine.tests.test_franchises', for: 'the sequel-value curve and the franchise rules' },
     ],
