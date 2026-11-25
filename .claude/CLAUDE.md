@@ -15,12 +15,23 @@ produce distinct, engaging career arcs.
 
 - **Every fix addresses the root cause.** Find the shared rule or function that produces the bad
   result and fix it there, once. No special case for one caller, no cap or clamp that hides a
-  symptom, no number nudged toward a target. If a fix is only partial, mark it `shortcut:` and say so.
+  symptom, no number nudged toward a target.
+- **No shortcuts. Build code that is sustainable and that scales.** Finish the whole job, and make it hold
+  for a full-size world and a whole career, not only a small test: no growing repeats, no cost that
+  explodes with the number of people or films, no stopgap left for later. If a job cannot be finished
+  properly now, say so plainly and ask.
 - **Use the tools that already exist**, in every way possible, for both bug fixes and new features:
   the code's own helpers and patterns; the play and debug MCP tools to reproduce and inspect;
   the dev MCP map and search tools to find code; the test, balance (acceptance) and fuzz scripts to
   check the result. Extend an existing tool before you write a one-off script. Note which branch
   a running MCP server serves before you trust it to test a change.
+
+## No branches
+
+- All work lands on `main`. Keep no long-lived, feature or backup branches.
+- A session that starts on a branch or worktree (the desktop app makes `claude/*` ones) merges it into
+  `main` before it ends, then removes the branch and the worktree.
+- Delete a branch with `git branch -d`, never `-D`: git then refuses to drop work `main` does not hold.
 
 ## Hard constraints
 
