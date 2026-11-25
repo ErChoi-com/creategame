@@ -108,6 +108,8 @@ It checks shapes, never target numbers. The first two years are left out.
 - **No runaway:** the last decade's mean is 0.67 to 1.5 times the first decade's (films, actors,
   directors, writers, living series, stars).
 - **No collapse:** no year falls under half the first decade's mean.
+- **No runaway money:** no kind of studio's average cash climbs steadily to 1.5 times its start. Falling
+  is allowed: studios may fail.
 - **No concentration:** the top five studios' share of ticket sales, and the spread of sales across
   studios (HHI), do not climb steadily to 1.5 times their start.
 - **No fixed order:** the top five studios change over the years.

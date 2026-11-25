@@ -286,6 +286,12 @@ export function healthChecks(line: (key: string) => readonly number[]): Finding[
   // Money creep: the typical original film's budget must not climb steadily by a fifth or more.
   const spend = shapeOf(line('budget_median_original'));
   out.push({ check: 'no creep: budget_median_original', ok: !(spend.direction > 0.5 && spend.end > 1.2 * spend.start), detail: `${f2(spend.start)} to ${f2(spend.end)}, direction ${f2(spend.direction)}` });
+  // A kind of studio that only gets richer can never fail. Going broke is allowed, so only the climb is judged.
+  for (const kind of STUDIO_KINDS) {
+    const key = `${kind.key}_cash_per_studio`;
+    const s = shapeOf(line(key));
+    out.push({ check: `no runaway money: ${key}`, ok: !(s.direction > 0.5 && s.end > 1.5 * s.start), detail: `${f2(s.start)} to ${f2(s.end)}, direction ${f2(s.direction)}` });
+  }
   for (const key of ['top5_gross_share', 'gross_hhi']) {
     const s = shapeOf(line(key));
     // A steady climb that ends half as high again is the market closing up.

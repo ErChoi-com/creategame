@@ -3,6 +3,7 @@
  * The full report with text graphs, many worlds at any size, is scripts/trends.ts.
  */
 import { describe, expect, it } from 'vitest';
+import { STUDIO_KINDS } from '../src/studio/studios.ts';
 import { Game } from '../src/game/index.ts';
 import { graph, healthChecks, SCORE_LINES, shapeOf, TrendRecorder } from '../src/game/trends.ts';
 import { playCareer } from '../scripts/player.ts';
@@ -28,6 +29,7 @@ describe('reading a line', () => {
       budget_median_original: flat, top5_gross_share: flat.map((_, i) => 0.2 + i * 0.015), gross_hhi: flat, top5_newcomers: flat.map(() => 0),
     };
     for (const key of SCORE_LINES) lines[key] = flat.map(() => 50);
+    for (const kind of STUDIO_KINDS) lines[`${kind.key}_cash_per_studio`] = flat;
     lines.actor_craft_mean = flat.map((_, i) => 40 + i * 0.4);
     const failed = healthChecks((k) => lines[k] as number[]).filter((f) => !f.ok).map((f) => f.check);
     expect(failed).toEqual(['no runaway: films', 'no collapse: films', 'no creep: actor_craft_mean', 'no concentration: top5_gross_share', 'no fixed order: the top five studios change']);
