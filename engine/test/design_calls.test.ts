@@ -1,6 +1,7 @@
 /** Design calls: film size labels (§8.2), loved flops and Heat (§4.3), self-financed money (§7.10), bankruptcy (§11.6). */
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
+import { slate } from '../src/game/market.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { changeBudget } from '../src/game/inbox.ts';
 import { release } from '../src/game/production.ts';
@@ -121,7 +122,8 @@ describe('design calls', () => {
   // questions used up the director's: no final cut question on a film you directed and acted in.
   it('two parts in one film are one shoot: each question comes once, and you still get the director questions', () => {
     let creative = 0;
-    for (const seed of [3, 5, 7, 11]) {
+    // creative_input comes up about one shoot in three, so enough worlds to see it.
+    for (const seed of [3, 5, 7, 11, 23]) {
       const g = start(seed);
       g.adminSetPlayer({ craft: 95 });
       const film = selfFinance(g);
@@ -259,10 +261,11 @@ describe('design calls', () => {
   it('a writer takes one script a quarter', () => {
     const g = start(3);
     const before = g.state.films.count;
-    for (let k = 0; k < 4 && g.state.films.count === before; k++) { for (const item of g.inbox()) g.answer(item.id, item.defaultOption); g.advance(); }
-    const w = g.state;
+    // One quarter's slate, run on its own: advancing the game may cross into the next quarter, where a writer is free again.
+    const d = new WorldDraft(g.state);
+    slate(d, g.state.seed);
     const writers: number[] = [];
-    for (let f = before; f < w.films.count; f++) if (w.films.get('writer', f) >= 0) writers.push(w.films.get('writer', f));
+    for (let f = before; f < d.films.size; f++) if (d.films.get('writer', f) >= 0) writers.push(d.films.get('writer', f));
     expect(writers.length).toBeGreaterThan(1);
     expect(new Set(writers).size).toBe(writers.length);
   });

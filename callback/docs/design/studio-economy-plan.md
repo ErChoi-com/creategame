@@ -125,7 +125,32 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
 
 ## Progress
 
-- Not started.
+- Phase 0, film money: done 2026-11-25.
+- Whole-game trend harness: next.
+
+### Phase 0 result
+
+Cause: in the TypeScript world a bigger budget bought almost nothing. Directors (about 50 at every
+tier, against §8.2's 58), lead star power (22 to 34, against 36 to 67) and demand (52 to 54,
+against 52 to 69) barely rose with money. With about one living director per film a year, a studio
+had to take whoever was free. The Python model, given §8.2's inputs, matches the hit tail.
+
+Changed, all as studio decisions with no bonus on earnings:
+- The town keeps two living directors per planned film (a design choice about supply).
+- Bigger films search more directors and look harder for a name.
+- Inside its own range, a studio spends more on a genre in demand.
+
+Measured, two full worlds, 40 years: mid and larger tiers now earn 3% to 20% of budget on average
+(before: −5% to 0%). Micro and low films lose 2% to 9% (before: about break even): the one thing
+that got worse. Films with ROI above 2 are 1% to 6%, still under §8.2's 5% to 13%.
+
+**Stop point.** The rest of the gap is how this world works: a film's craft is an average of several
+performances, and casting picks the best of a few, so results spread less than §8.2's independent
+draws. We do not chase §8.2's table. Phase 1 adds the missing income (older films).
+
+Not ported: Python's rare `breakout_multiplier` (it fires on 0.3% of micro films).
+Superseded: `engine-restructure` commits `9eb4b11` and `06a2266` moved the Standing centres down to
+the old, low reception results. Its Heat saturation (`3856762`) waits for the trend harness.
 
 ## 7. Not in this plan
 

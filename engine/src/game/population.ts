@@ -136,10 +136,10 @@ export interface WorldSize {
   readonly studios: number;
 }
 
-export const FULL: WorldSize = { actors: 10000, directors: 600, writers: 800, producers: 400, agents: 300, critics: 100, execs: 600, studios: 1 };
+export const FULL: WorldSize = { actors: 10000, directors: 1200, writers: 800, producers: 400, agents: 300, critics: 100, execs: 600, studios: 1 };
 /** About 180 films a year for 3,000 actors: the same competition per part as FULL, at a quarter of the cost. */
-export const MEDIUM: WorldSize = { actors: 3000, directors: 180, writers: 240, producers: 120, agents: 90, critics: 30, execs: 180, studios: 0.3 };
-export const SMALL: WorldSize = { actors: 1200, directors: 80, writers: 100, producers: 40, agents: 40, critics: 15, execs: 40, studios: 0.15 };
+export const MEDIUM: WorldSize = { actors: 3000, directors: 360, writers: 240, producers: 120, agents: 90, critics: 30, execs: 180, studios: 0.3 };
+export const SMALL: WorldSize = { actors: 1200, directors: 180, writers: 100, producers: 40, agents: 40, critics: 15, execs: 40, studios: 0.15 };
 
 /** A young age, skewed toward the twenties and thirties. */
 function actorAge(r: Rng): number {

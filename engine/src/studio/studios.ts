@@ -25,6 +25,8 @@ export const STUDIO_KINDS: readonly StudioKind[] = [
   { key: 'streamer', name: 'streamer', count: 15, filmsPerYear: 10, budget: [5, 90], mix: { tv: 0.5, studio: 0.3, indie: 0.1, prestige: 0.1 }, startCash: 800 },
 ];
 
+/** Living directors the town keeps for each film the studios plan a year, so a studio has a choice (world-sim-plan §2). */
+export const DIRECTORS_PER_SLATE_FILM = 2;
 
 /** Who is casting a film of each kind (§4.3's gatekeeper table). */
 export const KIND_GATEKEEPER: Record<FilmKind, Gatekeeper> = {

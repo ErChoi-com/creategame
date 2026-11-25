@@ -14,7 +14,8 @@ declined role is resolved by `rolodex/casting.py::resolve_declined_role` against
 of ~10 candidates with sampled inputs, and nobody else's career moves because of it.
 
 This plan turns the world into a population of about **12,000 people with real careers**: 10,000
-actors, about 1,000 directors and producers, and about 1,000 agents, casting directors, critics
+actors, about 1,200 directors (two for each film the studios plan a year, so a studio has a choice),
+about 400 producers, and about 1,000 agents, casting directors, critics
 and executives. They work at **100 studios** that release **about 600 films a year**.
 
 **Every NPC can take every action the player can.** No verb is player-only (§4.1). What differs

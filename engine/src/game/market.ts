@@ -104,7 +104,16 @@ const LANE_OF: Record<string, 'young' | 'character' | 'lead'> = {
   hero: 'lead', romantic: 'young', villain: 'character', everyman: 'lead', character: 'character', authority: 'character',
 };
 
-export interface Pool { readonly bands: readonly { ids: number[]; cum: number[] }[] }
+interface Band { ids: number[]; cum: number[]; names: number[] }
+export interface Pool { readonly bands: readonly Band[] }
+
+/** How much harder a search for a name leans on exposure than an open search does (part-08 §8.2). */
+const MARQUEE_POWER = 3;
+
+/** Where a budget sits from §8.2's Micro tier (0) to its Tentpole tier (1), on a ratio scale. */
+export function budgetReach(budget: number): number {
+  return clamp(Math.log10(Math.max(budget, 4) / 4) / Math.log10(170 / 4), 0, 1);
+}
 
 const band = (a: number): number => clamp(Math.floor((a - 16) / 4), 0, 18);
 
@@ -113,26 +122,30 @@ export function buildPool(d: WorldDraft): Pool {
   const p = d.people;
   const q = d.field('q');
   const pl = player(d);
-  const bands = Array.from({ length: 19 }, () => ({ ids: [] as number[], cum: [] as number[] }));
+  const bands = Array.from({ length: 19 }, () => ({ ids: [] as number[], cum: [] as number[], names: [] as number[] }));
   for (let i = 0; i < p.size; i++) {
     if ((p.get('role', i) & ROLE.actor) === 0 || i === pl.id) continue;
     if ((p.get('flags', i) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
-    const b = bands[band(age(p, i, q))] as { ids: number[]; cum: number[] };
+    const b = bands[band(age(p, i, q))] as Band;
+    const seen = exposure(p, i);
     b.ids.push(i);
-    b.cum.push((b.cum[b.cum.length - 1] ?? 0) + exposure(p, i));
+    b.cum.push((b.cum[b.cum.length - 1] ?? 0) + seen);
+    b.names.push((b.names[b.names.length - 1] ?? 0) + seen ** MARQUEE_POWER);
   }
   return { bands };
 }
 
-function sampleBand(b: { ids: number[]; cum: number[] }, r: Rng): number {
-  const total = b.cum[b.cum.length - 1] ?? 0;
+/** One person from a band. `marquee` reads the list the way a studio chasing a name does. */
+function sampleBand(b: Band, r: Rng, marquee = false): number {
+  const cum = marquee ? b.names : b.cum;
+  const total = cum[cum.length - 1] ?? 0;
   if (!b.ids.length || total <= 0) return -1;
   const x = r.float() * total;
   let lo = 0;
-  let hi = b.cum.length - 1;
+  let hi = cum.length - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if ((b.cum[mid] as number) < x) lo = mid + 1;
+    if ((cum[mid] as number) < x) lo = mid + 1;
     else hi = mid;
   }
   return b.ids[lo] as number;
@@ -340,6 +353,19 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
   }
 }
 
+/** How far above the average a genre's demand sits before its films are sized clearly bigger. */
+const HEAT_BUDGET_SPREAD = 10;
+
+/**
+ * Studios greenlight on purpose (part-08 §8.2): the money follows demand. Inside the studio's own
+ * range, a genre in demand draws toward the top and a cold one toward the bottom. `u` is uniform.
+ */
+export function slateBudget([lo, hi]: readonly [number, number], heat: readonly number[], genre: number, u: number): number {
+  const mean = heat.reduce((s, h) => s + h, 0) / Math.max(1, heat.length);
+  const tilt = Math.exp((mean - (heat[genre] ?? mean)) / HEAT_BUDGET_SPREAD);
+  return lo * (hi / lo) ** (u ** tilt);
+}
+
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
 export function slate(d: WorldDraft, seed: number): void {
   stepDevelopment(d, seed);
@@ -358,8 +384,8 @@ export function slate(d: WorldDraft, seed: number): void {
     for (let k = 0; k < n; k++) {
       let fk = pickWeighted(r, Object.entries(kind.mix) as [string, number][]) as FilmKind;
       if (fk === 'sequel') fk = 'studio'; // real sequels come from franchises, below
-      const [lo, hi] = kind.budget;
-      newFilm(d, r, st, fk, Number(pickWeighted(r, studioWeights)), Math.exp(r.uniform(Math.log(lo), Math.log(hi))));
+      const genre = Number(pickWeighted(r, studioWeights));
+      newFilm(d, r, st, fk, genre, slateBudget(kind.budget, heat, genre, r.float()));
     }
   }
   if (quarterOf(q) === 0) {
@@ -912,7 +938,9 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       && !player(d).directing.some((x) => x.state === 'asked' || x.year === thisYear)
       && (p.get('dirCredits', playerId) >= 1 || standingScore(standing(p, playerId)) >= DIRECTING_STANDING)
       && stream(seed, Purpose.directOffer, film, q * 16 + 15).float() < STUDIO_DIRECT_ODDS;
-    for (let k = 0; k < 14 && directors.length; k++) {
+    // Money buys a wider search (part-08 §8.2): a tentpole sees twice the directors a micro-budget film does.
+    const seen = Math.round(14 + 14 * budgetReach(budget));
+    for (let k = 0; k < seen && directors.length; k++) {
       const dI = r.pick(directors);
       // You are never drawn here: the studio weighs you below, on your own stream.
       if (busy(p, dI, mask) || dI === playerId) continue;
@@ -1007,7 +1035,8 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       tries++;
       const b = pool.bands[clamp(homeBand + r.pick([-1, 0, 0, 1]), 0, 18)];
       if (!b) continue;
-      const cand = sampleBand(b, r);
+      // The more a film costs, the more its studio goes looking for a name to sell it with (§8.2).
+      const cand = sampleBand(b, r, billing < 2 && r.chance(budgetReach(budget) * (billing === 0 ? 0.8 : 0.4)));
       if (cand < 0) continue;
       // Casting reads who says yes to this kind of film (learned, by rejection, ≤ 2.5).
       if (!r.chance(willingness(p, cand, kindIdx) / 2.5)) continue;

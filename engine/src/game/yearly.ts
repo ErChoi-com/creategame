@@ -16,6 +16,7 @@ import { deathChance, retireChance } from '../life/mortality.ts';
 import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendingPaid, spendYear } from '../life/money.ts';
 import { clashed } from '../contacts/edges.ts';
 import { nextHeat, turnEra } from '../world/genres.ts';
+import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
@@ -261,7 +262,11 @@ export function population(d: WorldDraft, seed: number): void {
     const age = r.chance(0.85) ? r.int(18, 26) : r.int(27, 40);
     d.emit('debut', [addPerson(d, actorSpec(r, year, age, false), year)], { role: ROLE.actor, age });
   }
-  let need = t.directors - directors;
+  // The town always has more directors than films, so studios can choose (world-sim-plan §2). The floor
+  // follows the studios' slates, which also brings a world saved with fewer directors up to it.
+  let slateFilms = 0;
+  for (let st = 0; st < d.studios.size; st++) slateFilms += STUDIO_KINDS[d.studios.get('kind', st)]?.filmsPerYear ?? 0;
+  let need = Math.max(t.directors, DIRECTORS_PER_SLATE_FILM * slateFilms) - directors;
   for (let i = 0; i < p.size && need > 0; i++) {
     if (!working(p, i) || (p.get('role', i) & ROLE.director) || !(p.get('role', i) & ROLE.actor) || i === player(d).id) continue;
     if (p.get('w5', i) >= 0.3 && p.get('credits', i) >= 4 && year - p.get('born', i) >= 28 && r.chance(0.2)) {
