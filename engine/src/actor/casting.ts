@@ -46,14 +46,26 @@ export interface UtilityInputs {
   readonly feeCeiling: number;
 }
 
+/** §4.4: Fit's share of Utility, and how steeply offer odds follow Utility. */
+const FIT_WEIGHT = 0.35;
+const OFFER_SLOPE = 0.11;
+
+/**
+ * §4.4 / §4.9: what a part's age leaves of your chance at it, 1 at your own age. It is the age mismatch penalty as the
+ * offer odds feel it, through Fit. Never 0: the penalty is capped, so a far part is a long shot, not shut.
+ */
+export function ageOdds(charAge: number, age: number): number {
+  return Math.exp(-OFFER_SLOPE * FIT_WEIGHT * ageMismatchPenalty(charAge, age));
+}
+
 /** §4.4 Utility: how much a production wants you. */
 export function utility(u: UtilityInputs): number {
   const overage = Math.min(u.quote / Math.max(u.feeCeiling, 1e-6) - 1, 1);
-  return 0.4 * gatekeeperScore(u.standing, u.gatekeeper) + 0.35 * u.fit + 0.15 * (0.6 * u.craft + 0.4 * u.gift) + u.relationship - 12 * positivePart(overage);
+  return 0.4 * gatekeeperScore(u.standing, u.gatekeeper) + FIT_WEIGHT * u.fit + 0.15 * (0.6 * u.craft + 0.4 * u.gift) + u.relationship - 12 * positivePart(overage);
 }
 
 export function offerProbability(utilityValue: number, difficulty: number): number {
-  return sigmoid(0.11 * (utilityValue - difficulty));
+  return sigmoid(OFFER_SLOPE * (utilityValue - difficulty));
 }
 
 /** §4.4: Utility − difficulty > 14 is a straight offer, no audition. */
@@ -74,12 +86,4 @@ export const SCALE_PAY = { lead: 0.06, supporting: 0.025, bit: 0.008 } as const;
 export function fee(billing: keyof typeof FEE_SHARE, budget: number, leverage: number, z: number): number {
   const [lo, hi] = FEE_SHARE[billing];
   return Math.max(SCALE_PAY[billing] * (1 + budget / 40), budget * (lo + (hi - lo) * clamp(leverage + 0.18 * z, 0, 1)));
-}
-
-/** §4.9's role volume by age, as a 0–1 multiplier per lane (actor/aging.py's table). */
-export function roleVolume(age: number, lane: 'young' | 'character' | 'lead'): number {
-  const bands: readonly (readonly [number, number, number, number])[] = [[27, 5, 0, 3], [38, 4, 2, 5], [48, 2, 4, 4], [60, 0, 5, 3], [999, 0, 4, 2]];
-  const idx = lane === 'young' ? 1 : lane === 'character' ? 2 : 3;
-  for (const b of bands) if (age <= b[0]) return (b[idx] as number) / 5;
-  return 0;
 }

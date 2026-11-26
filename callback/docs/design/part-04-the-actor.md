@@ -376,7 +376,21 @@ Upkeep (gym, diet, dermatology, surgery) shifts the curve up but
 | 49–60 | ○ | ●●●●● | ●●● |
 | 61+ | — | ●●●● | ●● |
 
-The design response is not to remove the cliff, it's to make **the transition a playable arc**: pivoting Archetype from `ingenue` toward `character_actor` or `authority` before the cliff arrives is one of the game's real strategic problems. Players who don't plan for it hit 42 and watch the board go empty. Players who spent their thirties banking Prestige and building a Rolodex land the late-career renaissance.
+*TypeScript engine:* there is no age gate and no per-age multiplier. The drop is a slope that comes from what the
+world is making. Each part's type fixes the ages it can be written for, and the age in a breakdown is public (§4.4).
+
+- Your applications lean toward parts near your age, by what the age mismatch penalty leaves of your offer odds.
+  The penalty is capped, so a far part is a long shot and never shut.
+- Fewer applications go out when fewer of this quarter's parts are your age. The count is measured against the
+  age those parts suit best, so it moves with each world and each quarter.
+- Young-skewing types (hero, romantic) take most leads, so lead parts thin first. Character and authority parts
+  stay open late.
+
+Measured on one actor with only the birth year changed (a mid-career standing, medium world): offers a year are about
+level from 30 to 50, about a quarter lower at 60 and about half at 70. Lead offers fall from the thirties on.
+In a whole career, fame still rises with age and hides part of this. The table above is the intent, not a lookup.
+
+The design response is not to remove the slope, it's to make **the transition a playable arc**: pivoting Archetype from `ingenue` toward `character_actor` or `authority` before the cliff arrives is one of the game's real strategic problems. Players who don't plan for it hit 42 and watch the board go empty. Players who spent their thirties banking Prestige and building a Rolodex land the late-career renaissance.
 
 **Injury.** Stunt work rolls against Physicality; failures cost Health and can permanently cap Physicality, which retroactively closes an entire lane of roles. Stunt doubles are available and cost Prestige with certain directors.
 

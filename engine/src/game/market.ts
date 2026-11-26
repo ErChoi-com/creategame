@@ -10,7 +10,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { appeal, KINDS, type FilmKind, type RoleFacts } from '../actor/ambition.ts';
-import { fee, fitScore, offerProbability, quartersFor, utility, DIRECT_OFFER_MARGIN, roleVolume, BREAKING_TYPE_THRESHOLD, typecastingPenalty } from '../actor/casting.ts';
+import { fee, fitScore, offerProbability, quartersFor, utility, DIRECT_OFFER_MARGIN, ageOdds, BREAKING_TYPE_THRESHOLD, typecastingPenalty } from '../actor/casting.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
 import { BILLING_WEIGHT, bankability, quote, standingScore, type Standing } from '../actor/standing.ts';
 import { ensembleChaos } from '../director/shoot_style.ts';
@@ -35,15 +35,6 @@ import { clashAt, firstFreeStart, onBooked, playerClash } from './beats.ts';
 
 /** Affinity a director needs before handing you a part outright (§4.4). */
 const DIRECTOR_AFFINITY_OFFER = 70;
-/**
- * §4.4 / §4.9 age gates, switched off for a playtest pass (2026-11-22): the player's ±9-year
- * application window and the role-volume multiplier on Utility. With both on, anyone 27 or under
- * scored 0 on most supporting and bit parts (the character lane's volume is 0 there, and 0 ** 0.3
- * is still 0), and 78% of a young player's applications missed on age alone. Python's aging.py
- * uses role volume to thin listings, never to scale Utility. Fit's ageMismatchPenalty still
- * prices a part far from your age while this is off.
- */
-const AGE_GATES = false;
 /** CAST flags bit: this offer came without an application. */
 const DIRECT_FLAG = 2;
 /** Chance a studio looks at you for a film you did not pitch (§14.7). */
@@ -101,9 +92,6 @@ export function willingness(p: Reader, i: number, kind: number): number {
 
 const TYPE_AGES: Record<string, readonly [number, number]> = {
   hero: [24, 46], romantic: [19, 36], villain: [28, 62], everyman: [24, 58], character: [26, 78], authority: [44, 80],
-};
-const LANE_OF: Record<string, 'young' | 'character' | 'lead'> = {
-  hero: 'lead', romantic: 'young', villain: 'character', everyman: 'lead', character: 'character', authority: 'character',
 };
 
 interface Band { ids: number[]; cum: number[]; names: number[] }
@@ -865,7 +853,38 @@ function pickType(r: Rng, kind: FilmKind, billing: number): number {
   return r.pick([2, 3, 4, 4, 5]);
 }
 
-/** Cast one greenlit film: a director, then each slot. Returns cast rows offered to the player. */
+/** One part as its breakdown states it. `was` is the cast row of whoever played the character last, or -1. */
+interface Part { readonly billing: number; readonly type: number; readonly charAge: number; readonly was: number }
+
+/**
+ * The parts of a film, one for each billing given. §4.4: the age in a breakdown is public, so applications and casting
+ * read the same parts. Each draws on its own stream, so it stays the same while the film waits for its cast. A
+ * returning character keeps its type and has aged since the last film (§9.5).
+ */
+function breakdown(d: WorldDraft, seed: number, film: number, billings: readonly number[]): Part[] {
+  const f = d.films;
+  const c = d.cast;
+  const kind = KINDS[f.get('kind', film)] as FilmKind;
+  const back = returningRows(d, film);
+  const yearsOn = back.length ? yearOf(d.field('q')) - yearOf(f.get('release', c.get('film', back[0]!.row))) : 0;
+  return billings.map((billing, slot) => {
+    const r = stream(seed, Purpose.breakdown, film, slot);
+    const type = pickType(r, kind, billing);
+    const [lo, hi] = TYPE_AGES[TYPES[type] ?? 'everyman'] ?? [25, 60];
+    const charAge = r.int(lo, hi);
+    const at = back.findIndex((x) => x.billing === billing);
+    if (at < 0) return { billing, type, charAge, was: -1 };
+    const was = back.splice(at, 1)[0]!.row;
+    return { billing, type: c.get('type', was), charAge: Math.min(90, c.get('charAge', was) + Math.max(0, yearsOn)), was };
+  });
+}
+
+/** The billings of the parts a film of this kind usually has, leads first. */
+function usualBillings(kind: FilmKind): number[] {
+  const [nLead, nSup, nBit] = KIND_SLOTS[kind];
+  return [...Array(nLead).fill(0), ...Array(nSup).fill(1), ...Array(nBit).fill(2)] as number[];
+}
+
 /** A director's score for a film, the same for every director: skill, heat, and how much the film wants them. */
 function directorScore(p: Reader, films: { get(c: keyof typeof FILMS, i: number): number }, dI: number, film: number, budget: number, kind: FilmKind, r: Rng): number {
   const wants = appeal(weights(p, dI), { scriptRead: films.get('script', film) + r.gauss(0, 10), directorSkill: 50, directorPrestige: p.get('prestige', dI), fee: 0.03 * budget, quote: quote(standing(p, dI), 50), budget, franchise: films.get('franchise', film) >= 0, series: kind === 'tv', billing: 0 });
@@ -906,6 +925,7 @@ function waitForLead(d: WorldDraft, film: number, back: readonly { row: number; 
   f.set('release', film, free + f.get('quarters', film) + 1);
 }
 
+/** Cast one greenlit film: a director, then each slot. Returns cast rows offered to the player. */
 export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, directors: readonly number[], applied: ReadonlySet<string> = new Set()): number[] {
   const f = d.films;
   const c = d.cast;
@@ -923,9 +943,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   // A studio's offer to you waits for your answer: the film holds in casting until then (§14.7).
   if (player(d).directing.some((x) => x.film === film && x.state === 'asked')) return offered;
   // A sequel carries its characters on; a spin-off gives the best-reviewed supporting character the lead (§9.5).
-  const back = returningRows(d, film);
-  const yearsOn = back.length ? yearOf(q) - yearOf(f.get('release', c.get('film', back[0]!.row))) : 0;
-  if (f.get('director', film) < 0) waitForLead(d, film, back);
+  if (f.get('director', film) < 0) waitForLead(d, film, returningRows(d, film));
   const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
   if (f.get('director', film) < 0) {
     let best = -1;
@@ -994,11 +1012,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   }
   const director = f.get('director', film);
   const gatekeeper = KIND_GATEKEEPER[kind];
-  const [nLead, nSup, nBit] = KIND_SLOTS[kind];
-  const slots = [...Array(nLead).fill(0), ...Array(nSup).fill(1), ...Array(nBit).fill(2)] as number[];
+  const slots = usualBillings(kind);
   // Whoever you name beyond the usual cast is one more part. Added parts come last, so the usual draws do not move.
   const usual = slots.length;
-  [nLead, nSup, nBit].forEach((n, billing) => {
+  KIND_SLOTS[kind].forEach((n, billing) => {
     const more = player(d).named.filter((x) => x.film === film && x.billing === billing).length - n;
     for (let k = 0; k < more; k++) slots.push(billing);
   });
@@ -1019,18 +1036,8 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const usedNamed = new Set<number>();
   /** The billings of the added parts that signed. */
   const written: number[] = [];
-  for (const [slot, billing] of slots.entries()) {
+  for (const [slot, { billing, type, charAge, was }] of breakdown(d, seed, film, slots).entries()) {
     const extra = slot >= usual;
-    let type = pickType(r, kind, billing);
-    const [lo, hi] = TYPE_AGES[TYPES[type] ?? 'everyman'] ?? [25, 60];
-    let charAge = r.int(lo, hi);
-    const at = back.findIndex((x) => x.billing === billing);
-    const was = at >= 0 ? back.splice(at, 1)[0]! : undefined;
-    if (was) {
-      type = c.get('type', was.row);
-      charAge = Math.min(90, c.get('charAge', was.row) + Math.max(0, yearsOn));
-    }
-    const typeName = TYPES[type] ?? 'everyman';
     const strictness = r.uniform(0.15, 0.7);
     const difficulty = clamp(27 + 20.5 * Math.log10(budget + 1) + r.gauss(0, 15) - (billing === 1 ? 10 : billing === 2 ? 24 : 0), 5, 95);
     const feeCeiling = budget * (billing === 0 ? 0.3 : billing === 1 ? 0.09 : 0.02);
@@ -1040,11 +1047,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     // A spin-off is someone else's film: the series lead doesn't compete for it.
     if (billing === 0 && franchiseLead >= 0 && !spinoff) candidates.add(franchiseLead);
     // Whoever played the character is asked back first (§9.5). A no, a clash or a booked calendar means a recast.
-    const returner = was ? c.get('person', was.row) : -1;
+    const returner = was >= 0 ? c.get('person', was) : -1;
     if (returner >= 0) candidates.add(returner);
     for (const k of known) if (r.chance(0.35)) candidates.add(k);
-    // The player applies to parts near their age (§4.4: the age in a breakdown is public).
-    if (playerId >= 0 && applied.has(`${film}:${billing}`) && (!AGE_GATES || Math.abs(charAge - age(p, playerId, q)) <= 9)) candidates.add(playerId);
+    if (playerId >= 0 && applied.has(`${film}:${billing}`)) candidates.add(playerId);
     const homeBand = band(charAge);
     // A lead is cast carefully from many names; a bit part from the few faces in the room (§4.4).
     const want = billing === 0 ? (budget < 12 ? 10 : 18) : billing === 1 ? 12 : 7;
@@ -1063,7 +1069,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     // §4.4 direct offers (Python's resolve_casting_path): you can be handed a part you did not apply for.
     // Drawn on its own stream and added after the NPC sampling, so the casting draws of NPCs do not move.
     // §4.4 path: a director who likes you (affinity 70 and up) can hand you a part outright. Only the margin decides the rest.
-    const directOnly = playerId >= 0 && !candidates.has(playerId) && (!AGE_GATES || Math.abs(charAge - age(p, playerId, q)) <= 9)
+    const directOnly = playerId >= 0 && !candidates.has(playerId)
       && affinity(d.edges, director, playerId) >= DIRECTOR_AFFINITY_OFFER;
     if (directOnly) candidates.add(playerId);
     const scored: { id: number; u: number }[] = [];
@@ -1081,8 +1087,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       const recog = billing > 0 ? 0.3 * p.get('recognition', cand) : 0;
       const baseQuote = quote(st, 50);
       const askingQuote = (gatekeeper === 'indie' || gatekeeper === 'auteur') ? Math.min(baseQuote, feeCeiling * 1.1) : baseQuote;
-      const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: askingQuote, feeCeiling })
-        * (AGE_GATES ? roleVolume(a, LANE_OF[typeName] ?? 'lead') ** 0.3 : 1);
+      const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: askingQuote, feeCeiling });
       // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
       const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;
       scored.push({ id: cand, u: cand === reserved ? 1e6 : cand === returner ? 5e5 : u + noise * r.gumbel() });
@@ -1203,7 +1208,9 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
  * the coarse exposure sample; the player, at full grain (world-sim §3.2 L0), applies to specific
  * parts. How many follows the same exposure rule (three, times the agent factor; half under side
  * work; none lying low). Which ones follows the player's own weights over each part's facts (a big
- * agency blends in its own).
+ * agency blends in its own) and each part's age, which the breakdown states. §4.4 / §4.9: fewer go
+ * out when fewer of this quarter's parts are your age. "Fewer" is measured against the age these
+ * parts suit best, so it moves with what the world is making.
  */
 function applications(d: WorldDraft, seed: number): Set<string> {
   const out = new Set<string>();
@@ -1219,25 +1226,35 @@ function applications(d: WorldDraft, seed: number): Set<string> {
   const variance = r.gauss(0, 1.25);
   let n = Math.max(2, Math.round(baseSubmissions + variance));
   if (pl.stance === 'side') n = Math.max(1, Math.floor(n / 2));
+  const myAge = age(p, pl.id, q);
+  /** The age of every part being cast. */
+  const partAges: number[] = [];
   const w = submitWeights(p, pl.id);
   const st = standingScore(standing(p, pl.id));
   const myQuote = quote(standing(p, pl.id), 50);
   const options: [string, number][] = [];
   for (const film of d.field('live')) {
     if (f.get('stage', film) !== STAGE.casting) continue;
-    if (busy(p, pl.id, bookingMask(q, f.get('start', film), f.get('quarters', film)))) continue;
     const fk = KINDS[f.get('kind', film)] as FilmKind;
-    const [nl, ns, nb] = KIND_SLOTS[fk];
-    for (const [billing, count] of [[0, nl], [1, ns], [2, nb]] as const) {
-      if (!count) continue;
+    const parts = breakdown(d, seed, film, usualBillings(fk));
+    for (const part of parts) partAges.push(part.charAge);
+    if (busy(p, pl.id, bookingMask(q, f.get('start', film), f.get('quarters', film)))) continue;
+    for (const billing of [0, 1, 2]) {
+      // How many of these parts there are, each counted by what its age leaves of your chance.
+      const suits = parts.reduce((s, x) => (x.billing === billing ? s + ageOdds(x.charAge, myAge) : s), 0);
+      if (!suits) continue;
       // You aim at parts you might get: a big film's lead only once you're known, a small film's
       // lead from the start.
       const budget = f.get('budget', film);
       const reach = billing === 0 ? clamp(st / 40 + (budget < 12 ? 0.4 : 0), 0.05, 1) : billing === 1 ? clamp(0.3 + st / 50, 0.3, 1) : 1;
       const want = appeal(w, { scriptRead: f.get('script', film) + r.gauss(0, 12), directorSkill: 50, directorPrestige: 40, fee: budget * (billing === 0 ? 0.05 : billing === 1 ? 0.02 : 0.005), quote: myQuote, budget, franchise: f.get('franchise', film) >= 0, series: fk === 'tv', billing });
-      options.push([`${film}:${billing}`, reach * count * Math.exp(1.5 * want)]);
+      options.push([`${film}:${billing}`, reach * suits * Math.exp(1.5 * want)]);
     }
   }
+  const supply = (a: number): number => partAges.reduce((s, c) => s + ageOdds(c, a), 0);
+  let best = 0;
+  for (let a = 18; a <= 90; a++) best = Math.max(best, supply(a));
+  n = best > 0 ? Math.round((n * supply(myAge)) / best) : 0;
   for (let k = 0; k < n && options.length; k++) {
     const key = pickWeighted(r, options);
     out.add(key);

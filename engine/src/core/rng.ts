@@ -46,6 +46,8 @@ export const Purpose = {
   creative: 24,
   /** Screenwriters: who exists, who writes each film, and each new draft (§7.4). */
   writer: 25,
+  /** Each part's type and age, as its breakdown states them (§4.4). */
+  breakdown: 27,
 } as const;
 
 function fmix32(h: number): number {
