@@ -120,6 +120,13 @@ function report(all: CareerStats[]): void {
   const sequels = all.reduce((s, c) => s + c.sequels[0], 0);
   console.log(`  sequels that kept their lead: ${pct(all.reduce((s, c) => s + c.sequels[1], 0), sequels)} of ${sequels}`);
   console.log(`  voice careers, films you directed: ${own.length}; mean script ${mean(own.map((x) => x[0]))}; mean critic ${mean(own.map((x) => x[1]))}; median return on cost ${median(own.map((x) => x[2])).toFixed(2)}; with added parts that signed ${pct(own.filter((x) => x[3] > 0).length, own.length)}`);
+  console.log(`    mean quality ${mean(own.map((x) => x[4]))}; median gross $${median(own.map((x) => x[5])).toFixed(1)}M; mean profit $${mean(own.map((x) => x[6]))}M; median off-screen cost $${median(own.map((x) => x[3])).toFixed(2)}M`);
+  // One entry per voice career, `seed:mean critic:total gross:total profit`, so two runs on the same seeds can be paired.
+  const pairs = all.filter((c) => c.ambition === 'voice' && c.directed.length).map((c) => {
+    const sum = (k: 1 | 5 | 6): number => c.directed.reduce((s, x) => s + x[k], 0);
+    return `${c.seed}:${(sum(1) / c.directed.length).toFixed(1)}:${sum(5).toFixed(1)}:${sum(6).toFixed(1)}`;
+  });
+  console.log(`  pairs ${pairs.join(' ')}`);
 }
 
 async function main(): Promise<void> {
