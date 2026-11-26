@@ -34,7 +34,7 @@ import { search, searchFields, type SearchKind, type SearchOptions, type SearchR
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
-import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
+import { FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { WorldAction } from './actions.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { canFileBankruptcy, clampSpending, playerNet, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
@@ -255,7 +255,7 @@ export class Game {
   }
 
   isOver(): boolean {
-    return this.w.player.endedAt !== null || this.age() >= MAX_AGE;
+    return this.w.player.endedAt !== null; // life() alone ends a life at MAX_AGE, so the death is recorded
   }
 
   // ---- §11.9: the career's history (pull, never pushed) ----------------------------------------
@@ -713,7 +713,8 @@ export class Game {
   }
 
   private age(): number {
-    return yearOf(this.w.q) - this.w.people.get('born', this.w.player.id);
+    // An ended life stops aging: the yearly death is followed by the move into the next year.
+    return yearOf(this.w.player.endedAt ?? this.w.q) - this.w.people.get('born', this.w.player.id);
   }
 
   private view(a: WorldAction): ChoiceView {

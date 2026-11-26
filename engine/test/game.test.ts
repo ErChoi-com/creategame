@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
+import { FLAG, MAX_AGE, yearOf } from '../src/game/world.ts';
 
 function play(seed: number, years: number, pickFirstOffer = true): Game {
   const g = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
@@ -73,6 +74,18 @@ describe('Game facade', () => {
     expect(g.isOver()).toBe(true);
     const ob = g.obituary();
     expect(ob.ambition.verdict.length).toBeGreaterThan(0);
+    // Bug: the game stopped on the 90th birthday, before the yearly death, so the obituary said 'still working'.
+    const w = g.state;
+    const you = w.player.id;
+    expect(ob.ended).toBe('age');
+    expect(ob.age).toBe(MAX_AGE);
+    expect(w.people.get('flags', you) & FLAG.alive).toBe(0);
+    expect([...w.log.since(0)].some((e) => e.kind === 'died' && e.actors[0] === you)).toBe(true);
+    // Bug: the yearly death skipped the retired, so they lived past 100. The last year-end ran in year - 1.
+    const lastYearEnd = yearOf(w.q) - 1;
+    for (let i = 0; i < w.people.count; i++) {
+      if (w.people.get('flags', i) & FLAG.alive) expect(lastYearEnd - w.people.get('born', i)).toBeLessThan(MAX_AGE);
+    }
   });
 });
 

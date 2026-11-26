@@ -21,7 +21,7 @@ import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
-import { FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
 import { billingShares, filledBillings } from './production.ts';
 
 type Col = keyof typeof PEOPLE;
@@ -163,17 +163,18 @@ export function life(d: WorldDraft, seed: number): void {
   let yearDeaths = 0;
   let yearRetirements = 0;
   for (let i = 0; i < p.size; i++) {
-    if (!working(p, i)) continue;
+    if (!(p.get('flags', i) & FLAG.alive)) continue;
     const r = stream(seed, Purpose.life, i, year);
     const age = year - p.get('born', i);
     const isPlayer = i === pl.id;
-    if (age >= 90 || (!isPlayer && r.chance(deathChance(age)))) {
+    if (age >= MAX_AGE || (!isPlayer && r.chance(deathChance(age)))) {
       p.set('flags', i, p.get('flags', i) & ~FLAG.alive);
       yearDeaths++;
       d.emit('died', [i], { age, credits: p.get('credits', i), wins: p.get('wins', i), noms: p.get('noms', i) });
       if (isPlayer) setPlayer(d, () => ({ endedAt: d.field('q'), endReason: 'age' }));
       continue;
     }
+    if (!working(p, i)) continue; // the retired still die, but earn and retire no more
     const idle = year - p.get('lastCredit', i);
     if (!isPlayer && (p.get('role', i) & (ROLE.actor | ROLE.director | ROLE.writer)) && r.chance(retireChance(age, p.get('drive', i), idle))) {
       p.set('flags', i, p.get('flags', i) | FLAG.retired);
