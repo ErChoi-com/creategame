@@ -567,6 +567,22 @@ describe('lean replies over stdio', () => {
     } finally { s.close(); }
   }, 60_000);
 
+  // Bug: a search needed a name, so an assistant could not find anyone it had not already heard of.
+  it('browses people with no name, dearest first, with a price limit and their record', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'drama_school', ambition: 'voice', size: 'small', seed: 7 })).json.game_id;
+      await s.call('enable_tools', { group: 'directing' });
+      const found = await s.call('find_person', { game_id: id, role: 'actor', max_salary: 1 });
+      const rows = found.json.people as { salary: number; alive: boolean; credits: number; noms: number; wins: number }[];
+      expect(rows.length).toBe(10);
+      expect(rows.every((r) => r.alive && r.salary <= 1 && r.credits >= 0 && r.noms >= r.wins)).toBe(true);
+      expect(rows.map((r) => r.salary)).toEqual([...rows.map((r) => r.salary)].sort((a, b) => b - a));
+      expect(found.bytes).toBeLessThan(2_000);
+      expect((await s.call('find_person', { game_id: id })).json.people ?? []).toEqual([]);
+    } finally { s.close(); }
+  }, 60_000);
+
   // Bug guard: the tool list is sent with every request, so what it costs is a budget.
   it('keeps the tool list small', async () => {
     const { server } = await import('../mcp/play/server.ts');

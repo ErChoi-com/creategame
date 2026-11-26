@@ -359,9 +359,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'find_person',
-    description: 'Find people by name, optionally filtered by role, age or being alive. Names repeat, so every match comes back with its id, role, age and whether they are alive. Use an id with cast().',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), role: str('Only this role.', { enum: ['actor', 'director', 'writer', 'agent', 'producer'] }), alive: { type: 'boolean', description: 'Only people who are alive.' }, min_age: { type: 'integer' }, max_age: { type: 'integer' }, limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id', 'name'] },
-    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name), Infinity, { role: a.role, alive: a.alive, minAge: a.min_age, maxAge: a.max_age }) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
+    description: 'Find people by name, or leave the name out and give a role or max_salary to browse the living, dearest first. Rows: id, role, age, salary ($M), and their record (credits, noms, wins). Use an id with cast().',
+    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), max_salary: { type: 'number', description: 'Only people asking this much or less, in $M.' }, role: str('Only this role.', { enum: ['actor', 'director', 'writer', 'agent', 'producer'] }), alive: { type: 'boolean', description: 'Only people who are alive.' }, min_age: { type: 'integer' }, max_age: { type: 'integer' }, limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id'] },
+    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name ?? ''), Infinity, { role: a.role, alive: a.alive, minAge: a.min_age, maxAge: a.max_age, maxSalary: a.max_salary === undefined ? undefined : Number(a.max_salary) }) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'my_projects',

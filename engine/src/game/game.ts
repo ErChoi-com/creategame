@@ -64,8 +64,8 @@ export interface ProjectSlot { readonly part: string; readonly person: string | 
 export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly writer: string | null;
   /** Jobs the studio fills itself; every other job is yours to name or leave to autofill. */
   readonly studioPicks: readonly string[]; readonly slots: readonly ProjectSlot[]; readonly parts: readonly number[] }
-export interface PersonMatch { readonly id: number; readonly name: string; readonly role: string; readonly age: number; readonly alive: boolean; /** Their average salary, $M (their quote, §14.11). */ readonly salary: number }
-export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number }
+export interface PersonMatch { readonly id: number; readonly name: string; readonly role: string; readonly age: number; readonly alive: boolean; /** Their average salary, $M (their quote, §14.11). */ readonly salary: number; /** Their public record: how a player judges who is good. */ readonly credits: number; readonly noms: number; readonly wins: number }
+export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number; readonly maxSalary?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
 function roleWord(role: number): string {
   return role & ROLE.director ? 'director' : role & ROLE.writer ? 'writer' : role & ROLE.agent ? 'agent' : role & ROLE.producer ? 'producer' : 'actor';
@@ -554,24 +554,30 @@ export class Game {
     return { studioId, trust: clampedTrust };
   }
 
-  /** Everyone whose name contains `name` (names repeat, so every match is returned). */
+  /**
+   * Everyone whose name contains `name` (names repeat, so every match is returned). With no name but a role or a
+   * price limit, you browse the living who match, the dearest first.
+   */
   findPeople(name: string, limit = 25, only: PersonFilter = {}): PersonMatch[] {
     const w = this.w;
     const q = name.trim().toLowerCase();
-    const out: PersonMatch[] = [];
-    if (!q) return out;
-    for (let i = 0; i < w.people.count && out.length < limit; i++) {
-      const pn = nameOf(w, i);
-      if (!pn.toLowerCase().includes(q)) continue;
+    const browsing = !q;
+    if (browsing && !only.role && only.maxSalary === undefined) return [];
+    const found: { i: number; salary: number }[] = [];
+    for (let i = 0; i < w.people.count && (browsing || found.length < limit); i++) {
       const alive = (w.people.get('flags', i) & FLAG.alive) !== 0;
-      const st = { heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) };
-      const role = roleWord(w.people.get('role', i));
       const age = yearOf(w.q) - w.people.get('born', i);
       // A person can hold several roles: filter on the role itself, not on the one word shown.
-      if ((only.role && !(w.people.get('role', i) & ROLE[only.role])) || (only.alive && !alive) || age < (only.minAge ?? -Infinity) || age > (only.maxAge ?? Infinity)) continue;
-      out.push({ id: i, name: pn, role, age, alive, salary: quote(st, 50) });
+      if ((only.role && !(w.people.get('role', i) & ROLE[only.role])) || ((only.alive || browsing) && !alive) || age < (only.minAge ?? -Infinity) || age > (only.maxAge ?? Infinity)) continue;
+      const salary = quote({ heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) }, 50);
+      if (salary > (only.maxSalary ?? Infinity) || (!browsing && !nameOf(w, i).toLowerCase().includes(q))) continue;
+      found.push({ i, salary });
     }
-    return out;
+    if (browsing) found.sort((a, b) => b.salary - a.salary || a.i - b.i);
+    return found.slice(0, limit).map(({ i, salary }) => ({
+      id: i, name: nameOf(w, i), role: roleWord(w.people.get('role', i)), age: yearOf(w.q) - w.people.get('born', i), alive: (w.people.get('flags', i) & FLAG.alive) !== 0, salary,
+      credits: w.people.get('credits', i), noms: w.people.get('noms', i), wins: w.people.get('wins', i),
+    }));
   }
 
   /** Bring any writer to your film, or yourself, for a new draft (§7.4). */

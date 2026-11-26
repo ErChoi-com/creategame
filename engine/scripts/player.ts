@@ -5,8 +5,7 @@
  * player wants, the way a person reads an offer card.
  */
 import type { Ambition, ChoiceView, Game, InboxView } from '../src/game/index.ts';
-import { FILM_FLAGS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
-import { quote, starPower } from '../src/actor/standing.ts';
+import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
 import { rewriteTerms } from '../src/game/market.ts';
 
 function offerScore(o: ChoiceView, ambition: Ambition): number {
@@ -103,21 +102,14 @@ export interface CareerStats {
 const NOT_WORK = new Set(['Meeting agents', 'Pitching', 'Developing a script', 'Polishing a script', 'Away from it all', 'Recovering from the transformation', 'Busy']);
 
 /**
- * Actors whose asking price is under a tenth of the budget. An experiment's reading of the world, not something the
- * UI-like player does. `+bigcast` and `+onecast` take the biggest names (the careless way); `+strongcast` takes the
- * best at the craft, then the better known.
+ * Actors whose asking price is under a tenth of the budget, from the same search a player has. `+bigcast` and
+ * `+onecast` take the dearest names (the careless way); `+strongcast` takes the best record: wins, then nominations.
  */
-function addedNames(g: Game, budget: number, n: number, by: 'name' | 'craft'): number[] {
-  const p = g.state.people;
-  const found: { i: number; first: number; second: number }[] = [];
-  for (let i = 0; i < p.count; i++) {
-    if (i === g.state.player.id || !(p.get('role', i) & ROLE.actor) || (p.get('flags', i) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
-    const st = { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
-    const asks = quote(st, 50);
-    if (asks > budget / 10) continue;
-    found.push(by === 'name' ? { i, first: asks, second: 0 } : { i, first: p.get('craft', i), second: starPower(st) });
-  }
-  return found.sort((a, b) => b.first - a.first || b.second - a.second).slice(0, n).map((x) => x.i);
+function addedNames(g: Game, budget: number, n: number, by: 'name' | 'record'): number[] {
+  const me = g.state.player.id;
+  const found = g.findPeople('', Infinity, { role: 'actor', maxSalary: budget / 10 }).filter((x) => x.id !== me);
+  if (by === 'record') found.sort((a, b) => b.wins - a.wins || b.noms - a.noms || b.salary - a.salary);
+  return found.slice(0, n).map((x) => x.id);
 }
 
 /** The rewrite choice that costs the script least. */
@@ -207,7 +199,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       for (const proj of g.projects()) {
         if (crowded.has(proj.film) || g.state.films.get('stage', proj.film) !== STAGE.casting) continue;
         crowded.add(proj.film);
-        for (const id of addedNames(g, g.state.films.get('budget', proj.film), off.has('+onecast') ? 1 : 4, off.has('+strongcast') ? 'craft' : 'name')) {
+        for (const id of addedNames(g, g.state.films.get('budget', proj.film), off.has('+onecast') ? 1 : 4, off.has('+strongcast') ? 'record' : 'name')) {
           try { g.castNamed(proj.film, 0, id); } catch { /* the studio picks this part */ }
         }
       }
