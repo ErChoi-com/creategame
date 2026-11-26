@@ -121,6 +121,10 @@ function report(all: CareerStats[]): void {
   console.log(`  sequels that kept their lead: ${pct(all.reduce((s, c) => s + c.sequels[1], 0), sequels)} of ${sequels}`);
   console.log(`  voice careers, films you directed: ${own.length}; mean script ${mean(own.map((x) => x[0]))}; mean critic ${mean(own.map((x) => x[1]))}; median return on cost ${median(own.map((x) => x[2])).toFixed(2)}; with added parts that signed ${pct(own.filter((x) => x[3] > 0).length, own.length)}`);
   console.log(`    mean quality ${mean(own.map((x) => x[4]))}; median gross $${median(own.map((x) => x[5])).toFixed(1)}M; mean profit $${mean(own.map((x) => x[6]))}M; median off-screen cost $${median(own.map((x) => x[3])).toFixed(2)}M`);
+  // A film no added name signed for is the same film in every run, so it only waters a comparison down.
+  const crowded = own.filter((x) => x[3] > 0);
+  console.log(`    only films with added parts (${crowded.length}): script ${mean(crowded.map((x) => x[0]))}; quality ${mean(crowded.map((x) => x[4]))}; critic ${mean(crowded.map((x) => x[1]))}; median gross $${median(crowded.map((x) => x[5])).toFixed(1)}M; mean profit $${mean(crowded.map((x) => x[6]))}M; median return ${median(crowded.map((x) => x[2])).toFixed(2)}`);
+  console.log(`    rewrites for added parts: ${sum((c) => c.rewrites[0])}; given to another rewriter ${sum((c) => c.rewrites[1])}`);
   // One entry per voice career, `seed:mean critic:total gross:total profit`, so two runs on the same seeds can be paired.
   const pairs = all.filter((c) => c.ambition === 'voice' && c.directed.length).map((c) => {
     const sum = (k: 1 | 5 | 6): number => c.directed.reduce((s, x) => s + x[k], 0);

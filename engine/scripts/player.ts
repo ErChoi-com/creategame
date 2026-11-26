@@ -92,6 +92,8 @@ export interface CareerStats {
   readonly peakHeat: number;
   readonly partNotices: readonly number[];
   readonly bitNotices: readonly number[];
+  /** Films rewritten for added parts, and how many of those got a different rewriter from the one that came first. */
+  readonly rewrites: readonly [number, number];
   /** [script, critic, return on cost, off-screen cost of added parts, quality, gross, profit] of each released film you directed. */
   readonly directed: readonly (readonly [number, number, number, number, number, number, number])[];
   /** Main-line sequels released in this world during the career, and how many kept the previous lead. */
@@ -252,6 +254,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     leads: ob.credits.filter((c) => c.part === 'the lead').length, peakHeat,
     partNotices: rows.filter((x) => (x[1] as number) <= 1).map((x) => x[3] as number), bitNotices: rows.filter((x) => (x[1] as number) > 1).map((x) => x[3] as number),
     sequels: leadKept(g),
+    rewrites: [g.events().filter((e) => e.kind === 'script_rewrite' && !e.data.replaced).length, g.events().filter((e) => e.kind === 'script_rewrite' && e.data.replaced).length] as const,
     directed: g.events().filter((e) => e.kind === 'released' && e.data.director === g.state.player.id).map((e) => [g.state.films.get('script', e.data.film as number), e.data.critic as number, g.state.films.get('roi', e.data.film as number), g.state.films.get('extraPay', e.data.film as number), e.data.quality as number, e.data.gross as number, e.data.profit as number] as const),
   };
 }
