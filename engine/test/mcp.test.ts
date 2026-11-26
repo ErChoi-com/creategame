@@ -619,7 +619,12 @@ describe('lean replies over stdio', () => {
     const actor = cast.find((p) => all('film', { castId: p.id }).total > 0)!;
     expect(all('film', { castId: actor.id }).rows.map((r) => r.id)).toContain(first.id);
     expect(all('film', { personId: actor.id }).total).toBeGreaterThanOrEqual(all('film', { castId: actor.id }).total);
-    const colleagues = all('person', { workedWith: actor.id, working: [true, false] }).rows.map((r) => r.id);
+    // Bug: a search by link left out everyone who had since died or retired, without saying so.
+    expect(all('person', { filmId: first.id }).rows.map((r) => r.id)).toEqual(cast.map((r) => r.id));
+    expect(all('person', { any: [{ filmId: first.id }] }).total).toBe(cast.length);
+    expect(cast.some((r) => !living(g.state.people, Number(r.id)))).toBe(true);
+    const colleagues = all('person', { workedWith: actor.id }).rows.map((r) => r.id);
+    expect(colleagues).toEqual(all('person', { workedWith: actor.id, working: [true, false] }).rows.map((r) => r.id));
     for (const other of cast) if (other.id !== actor.id) expect(colleagues).toContain(other.id);
     expect(colleagues).not.toContain(actor.id);
 
@@ -647,6 +652,19 @@ describe('lean replies over stdio', () => {
     expect(() => g.find('film', { budget: 'cheap' })).toThrow(/is a number/);
     expect(() => g.find('film', { any: [] })).toThrow(/list of criteria/);
     expect(() => g.find('planet' as never)).toThrow(/unknown kind/);
+    expect(() => g.find('film', { genre: [] })).toThrow(/empty list/);
+    expect(() => g.find('film', {}, { sort: ['year'] as never })).toThrow(/sort is text/);
+    expect(() => g.find('film', {}, { show: 5 as never })).toThrow(/show is a list/);
+    // Whatever is typed in, the answer is rows or a plain error that says why, never a crash.
+    const junk: unknown[] = [null, '', 'zz', -1, 1e12, Number.NaN, true, [], [null], {}, { min: 'x' }, { max: null }, { not: null }, { not: [] }, { contains: 5 }, { exists: 'maybe' }, { toString: 1 }, [[['drama']]], { any: 1 }];
+    for (const kind of ['person', 'film', 'studio', 'franchise'] as const) {
+      for (const key of [...Object.keys(g.findFields(kind)), 'any', 'all', 'not', '__proto__', 'constructor']) {
+        for (const value of junk) {
+          try { g.find(kind, JSON.parse(`{${JSON.stringify(key)}:${JSON.stringify(value) ?? 'null'}}`), { limit: 1 }); }
+          catch (e) { expect((e as Error).constructor.name, `${kind}.${key} ${JSON.stringify(value)}: ${(e as Error).message}`).toBe('Error'); }
+        }
+      }
+    }
 
     // A search for someone to hire lists only those still working, whatever else is asked.
     for (const where of [{ role: 'actor' }, { role: 'actor', alive: true }, { any: [{ age: { min: 60 } }, { skill: { min: 70 } }] }]) {

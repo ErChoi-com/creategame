@@ -128,7 +128,7 @@ function people(w: World): Source {
     order: '-salary',
     columns: ['id', 'name', 'role', 'age', 'alive', 'salary', 'skill', 'credits', 'noms', 'wins'],
     // A search that is not for particular people is a search for someone to hire: only those still working.
-    skip: (i, where) => !living(p, i) && !(mentions(where, ['id', 'name', 'working']) || (mentions(where, ['alive']) && String(where.alive) !== 'true')),
+    skip: (i, where) => !living(p, i) && !(mentions(where, ['id', 'name', 'working', 'filmId', 'workedWith']) || (mentions(where, ['alive']) && String(where.alive) !== 'true')),
     fields: {
       id: num((i) => i),
       name: text((i) => nameOf(w, i)),
@@ -280,6 +280,7 @@ const isGroup = (x: unknown): x is Where => typeof x === 'object' && x !== null 
 /** Turns one field's criterion into a test, refusing anything that would silently match everything or nothing. */
 function criterion(name: string, field: Field, want: unknown): (i: number) => boolean {
   if (Array.isArray(want)) {
+    if (!want.length) throw new Error(`"${name}": an empty list matches nothing`);
     const each = want.map((x) => criterion(name, field, x));
     return (i) => each.some((t) => t(i));
   }
@@ -372,6 +373,8 @@ export function search(w: World, kind: SearchKind, where: Where = {}, options: S
     tests.sort((a, b) => Number(a.slow) - Number(b.slow));
     return (i) => tests.every((t) => t.test(i));
   };
+  if (options.sort !== undefined && typeof options.sort !== 'string') throw new Error('sort is text: field names, comma separated');
+  if (options.show !== undefined && !Array.isArray(options.show)) throw new Error('show is a list of field names');
   const matches = compile(where);
   const order = (options.sort || source.order).split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
     const down = s.startsWith('-');

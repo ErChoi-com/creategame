@@ -275,6 +275,10 @@ export function sweep(g: Game): void {
   q('tradeArticles(year)', () => g.tradeArticles(year - 1, 5));
   q('filmReviews(film)', () => g.filmReviews(film));
   q('findPeople(name)', () => g.findPeople(g.status().name));
+  for (const kind of toolEnum('find', 'kind') as Parameters<Game['find']>[0][]) {
+    q(`findFields(${kind})`, () => g.findFields(kind));
+    q(`find(${kind})`, () => g.find(kind, {}, { limit: 3 }));
+  }
   for (const id of [me, ...g.people().slice(0, 2).map((p) => p.id)]) q('person(id)', () => g.person(id));
   const dbg = g.debugger;
   for (const target of toolEnum('debug_inspect', 'target')) q(`debug inspect ${target}`, () => dbg.inspect(target as never, target === 'film' ? film : target === 'studio' ? 0 : me));
