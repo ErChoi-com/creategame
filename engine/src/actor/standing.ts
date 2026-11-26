@@ -73,7 +73,7 @@ export function deltaHeatNotices(bw: number, credits: number, budget: number, no
 }
 
 /** The review and audience scores an ordinary part earns: Prestige and Affection are measured from these. */
-export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number }
+export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number; /** The typical performance (open-calendar §14.11). No doc gives one, so only a world that measured it has it. */ readonly perf?: number }
 /** §4.3's fixed centres, from §4.5's reception table: used until a world has released films of its own. */
 export const DOC_NORMS: Norms = { critic: PRESTIGE_CRITIC_CENTRE, notices: PRESTIGE_NOTICES_CENTRE, audience: AFFECTION_AUD_CENTRE };
 
@@ -93,7 +93,7 @@ export function starPower(s: Standing): number {
  * open-calendar §14.11: the draw of a film with more names than usual. Each added name takes a share of the draw
  * still missing, sized by its own pull and its billing, and each counts half as much as the one before, strongest
  * first. So a first big name adds real sales, a fifth adds almost none, a crowd of unknowns adds little, and the
- * draw never passes 100.
+ * draw never passes 100. Added performances lift a film's acting by the same rule (production.ts ensembleCraft).
  */
 export function drawWithMoreNames(draw: number, names: readonly { readonly star: number; readonly weight: number }[]): number {
   const pulls = names.map((n) => clamp(n.star / 100, 0, 1) * n.weight).sort((a, b) => b - a);

@@ -5,7 +5,8 @@ import { resolveReception } from '../src/actor/reception.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { addedPartScriptLoss } from '../src/director/notes.ts';
 import { BILLING_WEIGHT, drawWithMoreNames, starPower } from '../src/actor/standing.ts';
-import { billingShares, filmDraw } from '../src/game/production.ts';
+import { billingShares, ensembleCraft, filmDraw } from '../src/game/production.ts';
+import { KINDS } from '../src/actor/ambition.ts';
 import { splitVote } from '../src/game/yearly.ts';
 import { FILMS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { Table } from '../src/core/store.ts';
@@ -160,6 +161,39 @@ describe('any number of parts', () => {
     expect(added).toBeGreaterThan(0);
     expect(move(crowd, 3)).toBeCloseTo((3 * usual) / (usual + added), 4);
     expect(move(crowd, -3)).toBeCloseTo(-3, 4);
+  });
+
+  // Bug: a big cast could never beat a small one on acting, because the average stops at the best performer.
+  it('added performances above the typical one lift the acting, the first most, and only under a measured norm', () => {
+    // A studio picture has five usual parts; rows past those are added leads.
+    const lift = (perfs: readonly number[], typical: number | undefined, command = 60): number => {
+      const rows = [50, 50, 50, 50, 50, ...perfs];
+      const w = {
+        films: { get: (c: 'cast0' | 'castN' | 'kind') => (c === 'cast0' ? 0 : c === 'castN' ? rows.length : KINDS.indexOf('studio')) },
+        cast: { get: (c: 'person' | 'billing' | 'perf', i: number) => (c === 'perf' ? rows[i]! : c === 'billing' ? 0 : i) },
+      };
+      return ensembleCraft(w, 0, 60, typical, command);
+    };
+    expect(lift([], 55)).toBe(60);
+    expect(lift([90, 90], undefined)).toBe(60);
+    expect(lift([40, 55], 55)).toBe(60);
+    expect(lift([80], 55)).toBeGreaterThan(60);
+    expect(lift([80], 55) - 60).toBeGreaterThan(lift([80, 80], 55) - lift([80], 55));
+    expect(lift([80], 55, 90)).toBeGreaterThan(lift([80], 55, 30));
+    expect(lift(Array.from({ length: 300 }, () => 100), 55, 100)).toBeLessThanOrEqual(100);
+  });
+
+  it('a world measures its typical performance, and an old save without it still loads and plays', () => {
+    const g = Game.create({ seed: 3, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 3 });
+    const typical = g.state.norms!.perf!;
+    expect(typical).toBeGreaterThan(20);
+    expect(typical).toBeLessThan(90);
+    const save = structuredClone(g.save()) as unknown as { snapshot: { norms: { perf?: number } } };
+    delete save.snapshot.norms.perf;
+    const old = Game.load(save as never);
+    expect(old.state.norms!.perf).toBeUndefined();
+    advanceUntil(old, () => old.state.norms!.perf !== undefined);
+    expect(Number.isFinite(old.state.norms!.perf)).toBe(true);
   });
 
   it('each added name sells less than the one before, unknowns next to nothing, and never past 100', () => {

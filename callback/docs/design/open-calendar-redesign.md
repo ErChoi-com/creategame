@@ -874,6 +874,14 @@ your bankability helps finance it, and your performance and the edit are both yo
     A studio film with four added leads keeps 38%; with one added small part, 93%. Losses count in
     full. Polishing and new drafts come before anyone is cast, so they are not slowed. Every change
     to a finished draft goes through one rule, with one range of 5 to 98.
+  - The upside of a big cast (user, 2026-11-26: big casts should be able to win out with strong
+    implementation). The cast's average cannot rise above its best performer, so each added performance
+    above this world's typical one also takes a share of the film's acting still missing: how far it
+    beats typical, `(perf - typical) / (100 - typical)`, times its billing weight, times the director's
+    command out of 100. The strongest counts in full and each next one half as much, and acting never
+    passes 100. A weak added performance gives nothing here and drags the average. "Typical" is the
+    world's own billing-weighted mean performance, measured each year with the other norms. A world
+    that has not measured it gives no lift.
   - Screen time is limited. When a billing holds more people than usual, they share its weight, so
     each gets less Standing, Persona and notices from the film.
   - The film is sold on the biggest name among its leads. Each added part someone signed brings one

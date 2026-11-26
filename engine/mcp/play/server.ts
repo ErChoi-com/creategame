@@ -371,7 +371,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'cast',
-    description: 'Name anyone alive (yourself too) for a part in a film you direct while it is casting. billing 0 lead, 1 supporting, 2 small. They decide when casting runs. No limit: past the usual count adds a part. It costs its full fee, a harder shoot, a script rewrite and smaller later script gains (leads cost most), and a known name sells some tickets. To swap, first perform autofill:<film>:lead|supporting|bit.',
+    description: 'Name anyone alive (yourself too) for a part in a film you direct while it is casting. billing 0 lead, 1 supporting, 2 small. They decide when casting runs. No limit: past the usual count adds a part. It costs its full fee, a harder shoot, a script rewrite and smaller later script gains (leads cost most), and a known name sells some tickets. An added performance better than typical lifts the film\'s acting. To swap, first perform autofill:<film>:lead|supporting|bit.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a) }; },
   },

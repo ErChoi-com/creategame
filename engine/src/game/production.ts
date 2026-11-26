@@ -70,6 +70,26 @@ export function filmDraw(w: { readonly people: DrawReader; readonly films: { get
   return drawWithMoreNames(draw, others.slice(0, added));
 }
 
+/**
+ * open-calendar §14.11: what added parts can do for a film's acting. The cast average cannot rise above its best
+ * performer, so this is the way a big cast wins. Each added performance above this world's typical one takes a share
+ * of the acting still missing: how far it beats typical, times its billing weight, times the director's command of
+ * the set. The best counts most and each next one half as much. A weak one adds nothing here (it already drags the
+ * average). With no typical performance measured yet there is no lift.
+ */
+export function ensembleCraft(w: { readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number }; readonly cast: { get(c: 'person' | 'billing' | 'perf', i: number): number } }, film: number, craft: number, typical: number | undefined, command: number): number {
+  if (typical === undefined || typical >= 100) return craft;
+  const usual = KIND_SLOTS[KINDS[w.films.get('kind', film)] as FilmKind].reduce((s, x) => s + x, 0);
+  const from = w.films.get('cast0', film);
+  const added: { star: number; weight: number }[] = [];
+  for (let k = usual; k < w.films.get('castN', film); k++) {
+    if (w.cast.get('person', from + k) < 0) continue;
+    const beats = clamp((w.cast.get('perf', from + k) - typical) / (100 - typical), 0, 1);
+    added.push({ star: 100 * beats, weight: BW[w.cast.get('billing', from + k)]! * clamp(command / 100, 0, 1) });
+  }
+  return added.length ? drawWithMoreNames(craft, added) : craft;
+}
+
 type DrawReader = { get(c: 'heat' | 'prestige' | 'affection' | 'notoriety', i: number): number };
 
 /** The billings of the parts someone holds on a film. */
@@ -189,8 +209,9 @@ export function release(d: WorldDraft, seed: number): void {
       craft += bw * c.get('perf', c0 + k);
       if (lead < 0 && c.get('billing', c0 + k) === 0) lead = i;
     }
-    craft = wsum > 0 ? craft / wsum : 45;
     const dir = f.get('director', film);
+    craft = ensembleCraft(d, film, wsum > 0 ? craft / wsum : 45, d.field('norms')?.perf,
+      dir >= 0 ? directorCommand(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45);
     const dirSkill = dir >= 0 ? directorSkill(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45;
     const draw = filmDraw(d, film);
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];

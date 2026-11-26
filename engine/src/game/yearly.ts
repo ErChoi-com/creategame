@@ -306,7 +306,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   let totalGrossYear = 0;
   let installmentsYear = 0;
   // This year's parts, weighted as their Prestige and Affection gains are weighted.
-  const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0 };
+  const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0, perf: 0 };
   const cast = d.cast;
 
   for (let film = 0; film < f.size; film++) {
@@ -323,6 +323,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       part.weight += bw;
       part.critic += bw * f.get('critic', film);
       part.notices += bw * cast.get('notices', row);
+      part.perf += bw * cast.get('perf', row);
       part.seen += seen;
       part.audience += seen * f.get('audience', film);
     }
@@ -351,9 +352,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   if (part.weight > 0) {
     // The first year sets the norms. After that each year moves them halfway, so one odd year doesn't.
     const was = d.field('norms');
-    const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen };
+    const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen, perf: part.perf / part.weight };
     const move = (a: number, b: number): number => a + NORM_BLEND * (b - a);
-    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience) } : now);
+    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf) } : now);
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
