@@ -103,12 +103,12 @@ const NOT_WORK = new Set(['Meeting agents', 'Pitching', 'Developing a script', '
 
 /**
  * Actors whose asking price is under a tenth of the budget, from the same search a player has. `+bigcast` and
- * `+onecast` take the dearest names (the careless way); `+strongcast` takes the best record: wins, then nominations.
+ * `+onecast` take the dearest names (the careless way); `+strongcast` takes the most skilled, then the dearer.
  */
-function addedNames(g: Game, budget: number, n: number, by: 'name' | 'record'): number[] {
+function addedNames(g: Game, budget: number, n: number, by: 'name' | 'skill'): number[] {
   const me = g.state.player.id;
   const found = g.findPeople('', Infinity, { role: 'actor', maxSalary: budget / 10 }).filter((x) => x.id !== me);
-  if (by === 'record') found.sort((a, b) => b.wins - a.wins || b.noms - a.noms || b.salary - a.salary);
+  if (by === 'skill') found.sort((a, b) => b.skill - a.skill || b.salary - a.salary);
   return found.slice(0, n).map((x) => x.id);
 }
 
@@ -199,7 +199,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       for (const proj of g.projects()) {
         if (crowded.has(proj.film) || g.state.films.get('stage', proj.film) !== STAGE.casting) continue;
         crowded.add(proj.film);
-        for (const id of addedNames(g, g.state.films.get('budget', proj.film), off.has('+onecast') ? 1 : 4, off.has('+strongcast') ? 'record' : 'name')) {
+        for (const id of addedNames(g, g.state.films.get('budget', proj.film), off.has('+onecast') ? 1 : 4, off.has('+strongcast') ? 'skill' : 'name')) {
           try { g.castNamed(proj.film, 0, id); } catch { /* the studio picks this part */ }
         }
       }

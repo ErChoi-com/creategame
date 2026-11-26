@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
 import { SHOOT_STYLES } from '../src/director/shoot_style.ts';
 import { handle } from '../mcp/server.ts';
+import { living } from '../src/game/market.ts';
 
 describe('studio tendencies and Game facade extensions (§15.5)', () => {
   it('studioTendencies returns taste and risk parameters for all studios', () => {
@@ -568,16 +569,18 @@ describe('lean replies over stdio', () => {
   }, 60_000);
 
   // Bug: a search needed a name, so an assistant could not find anyone it had not already heard of.
-  it('browses people with no name, dearest first, with a price limit and their record', async () => {
+  it('browses working people with no name, dearest first, with a price limit, their skill and their record', async () => {
     const s = await playSession();
     try {
       const id = (await s.call('new_game', { background: 'drama_school', ambition: 'voice', size: 'small', seed: 7 })).json.game_id;
       await s.call('enable_tools', { group: 'directing' });
       const found = await s.call('find_person', { game_id: id, role: 'actor', max_salary: 1 });
-      const rows = found.json.people as { salary: number; alive: boolean; credits: number; noms: number; wins: number }[];
+      const rows = found.json.people as { id: number; salary: number; skill: number; alive: boolean; credits: number; noms: number; wins: number }[];
       expect(rows.length).toBe(10);
       expect(rows.every((r) => r.alive && r.salary <= 1 && r.credits >= 0 && r.noms >= r.wins)).toBe(true);
       expect(rows.map((r) => r.salary)).toEqual([...rows.map((r) => r.salary)].sort((a, b) => b - a));
+      expect(rows.every((r) => r.skill >= 0 && r.skill <= 100)).toBe(true);
+      expect((await s.call('person', { game_id: id, person_id: rows[0]!.id })).json.skill).toBe(rows[0]!.skill);
       expect(found.bytes).toBeLessThan(2_000);
       expect((await s.call('find_person', { game_id: id })).json.people ?? []).toEqual([]);
     } finally { s.close(); }
@@ -597,6 +600,14 @@ describe('lean replies over stdio', () => {
 });
 
 describe('an assistant can reach the whole game', () => {
+  // Bug: browsing listed retired stars first, and a film cannot cast them.
+  it('browses only people who can still be hired', () => {
+    const g = Game.create({ seed: 7, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 8 });
+    const rows = g.findPeople('', Infinity, { role: 'actor' });
+    expect(rows.length).toBeGreaterThan(100);
+    expect(rows.filter((r) => !living(g.state.people, r.id))).toEqual([]);
+  });
+
   /** Public Game methods with no call in the play server, each with how the player gets there or why they do not. */
   const NOT_CALLED: Record<string, string> = {
     selfFinanceFilm: 'perform: it is in the action list',
