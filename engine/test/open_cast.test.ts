@@ -9,6 +9,8 @@ import { billingShares, filmDraw } from '../src/game/production.ts';
 import { splitVote } from '../src/game/yearly.ts';
 import { FILMS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { Table } from '../src/core/store.ts';
+import { changeScript, partSizes } from '../src/game/inbox.ts';
+import { WorldDraft } from '../src/game/draft.ts';
 
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 2 });
 
@@ -60,7 +62,8 @@ describe('any number of parts', () => {
     // Seven of the eight are beyond the usual single lead; each who said yes was paid in full.
     const signed = leads.slice(1).filter((row) => g.state.cast.get('person', row) >= 0);
     expect(signed.every((row) => names.includes(g.state.cast.get('person', row)))).toBe(true);
-    expect(extra).toBeCloseTo(0.5 * signed.length, 3);
+    const rewrite = g.events().find((e) => e.kind === 'script_rewrite' && e.data.film === film)!.data.fee as number;
+    expect(extra).toBeCloseTo(0.5 * signed.length + rewrite, 3);
     expect(signed.length).toBeGreaterThan(0);
     expect(g.state.people.get('cash', g.state.player.id)).toBeLessThan(cash);
   });
@@ -117,6 +120,46 @@ describe('any number of parts', () => {
     expect(added).toBeGreaterThan(0);
     const lost = plain.g.state.films.get('script', plain.film) - crowd.g.state.films.get('script', crowd.film);
     expect(lost).toBeCloseTo(added * addedPartScriptLoss(BILLING_WEIGHT.lead, crowd.g.state.people.get('craft', writer)), 1);
+  });
+
+  // Bug guard: the film's writer rewrites at once, so a late or missing answer can never leave a film un-hit.
+  it('asks who rewrites for the added parts; no answer keeps the first rewrite, and another choice replaces it', () => {
+    const { g, film } = selfMade(3, [0]);
+    for (const id of others(g, 12)) g.castNamed(film, 0, id, 1);
+    const asked = () => g.inbox().find((i) => i.kind === 'rewrite');
+    advanceUntil(g, () => asked() !== undefined);
+    const item = asked()!;
+    const save = g.save();
+    const read = (x: Game) => ({ script: x.state.films.get('script', film), extra: x.state.films.get('extraPay', film), budget: x.state.films.get('budget', film), cash: x.state.people.get('cash', x.state.player.id) });
+    const kept = Game.load(structuredClone(save));
+    kept.answer(item.id, item.defaultOption);
+    expect(read(kept)).toEqual(read(g));
+
+    // Rewriting it yourself is free, so the first writer's fee comes back to the film.
+    const self = item.options.find((o) => o.id === `rewrite:${film}:${g.state.player.id}`)!;
+    const first = g.events().find((e) => e.kind === 'script_rewrite' && e.data.film === film)!.data;
+    const mine = Game.load(structuredClone(save));
+    mine.answer(item.id, self.id);
+    const people = g.state.people;
+    const loss = (who: number) => addedPartScriptLoss(partSizes(g.state, film).added, people.get('craft', who));
+    expect(read(mine).script - read(g).script).toBeCloseTo(loss(first.writer as number) - loss(g.state.player.id), 3);
+    expect(read(g).extra - read(mine).extra).toBeCloseTo(first.fee as number, 3);
+    expect(read(g).budget - read(mine).budget).toBeCloseTo(first.fee as number, 3);
+    expect(read(mine).cash - read(g).cash).toBeCloseTo(first.fee as number, 3);
+    expect(first.fee as number).toBeGreaterThan(0);
+  });
+
+  it('a film with added parts keeps less of every later script gain, and all of every loss', () => {
+    const plain = selfMade(3, [0]);
+    const crowd = selfMade(3, [0]);
+    for (const id of others(crowd.g, 12)) crowd.g.castNamed(crowd.film, 0, id, 1);
+    for (const x of [plain, crowd]) advanceUntil(x.g, () => x.g.state.films.get('castN', x.film) > 0);
+    const move = (x: { g: Game; film: number }, delta: number) => changeScript(new WorldDraft(x.g.state), x.film, delta);
+    expect(move(plain, 3)).toBeCloseTo(3, 4);
+    const { usual, added } = partSizes(crowd.g.state, crowd.film);
+    expect(added).toBeGreaterThan(0);
+    expect(move(crowd, 3)).toBeCloseTo((3 * usual) / (usual + added), 4);
+    expect(move(crowd, -3)).toBeCloseTo(-3, 4);
   });
 
   it('each added name sells less than the one before, unknowns next to nothing, and never past 100', () => {

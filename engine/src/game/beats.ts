@@ -17,7 +17,7 @@ import { affinity, ensure, nudge } from '../contacts/edges.ts';
 import { money } from '../story/money.ts';
 import { WorldAction } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
+import { changeScript, noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
 import { publicistShield } from '../life/team.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
@@ -355,7 +355,7 @@ export class PlayMoment extends WorldAction {
     const swing = o.perf + o.risk * r.gauss();
     const delta = landed ? swing : -Math.abs(o.perf) - 2;
     c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
-    if (o.script) d.films.set('script', film, clamp(d.films.get('script', film) + (landed ? o.script : -o.script), 0, 100));
+    if (o.script) changeScript(d, film, landed ? o.script : -o.script);
     const dir = d.films.get('director', film);
     if (dir >= 0 && o.director) nudge(d.edges, dir, i, landed ? o.director : -Math.abs(o.director), year);
     let costar = -1;
@@ -590,12 +590,12 @@ export class ChooseCreativeInput extends WorldAction {
       case 'character_arc': {
         delta = Math.round((4.0 + r.uniform(0, 3.5)) * 10) / 10;
         c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
-        d.films.set('script', film, clamp(d.films.get('script', film) - 2, 5, 98));
+        changeScript(d, film, -2);
         break;
       }
       case 'elevate_subtext': {
         delta = Math.round((3.0 + r.uniform(0, 3.0)) * 10) / 10;
-        d.films.set('script', film, clamp(d.films.get('script', film) + delta, 5, 98));
+        changeScript(d, film, delta);
         break;
       }
       case 'adlib_take': {
@@ -731,8 +731,8 @@ export class ChooseScriptNote extends WorldAction {
     const f = d.films;
     const p = d.people;
     const pid = player(d).id;
-    const res = resolveScriptNote(this.choice, f.get('script', this.film), f.get('momentum', this.film));
-    f.set('script', this.film, res.newScript);
+    const res = resolveScriptNote(this.choice, f.get('momentum', this.film));
+    const moved = changeScript(d, this.film, res.option.scriptDelta);
     f.set('momentum', this.film, res.newMomentum);
     if (res.prestigeDelta !== 0 && pid >= 0) {
       p.set('prestige', pid, clamp(p.get('prestige', pid) + res.prestigeDelta, 0, 100));
@@ -745,7 +745,7 @@ export class ChooseScriptNote extends WorldAction {
       film: this.film,
       choice: this.choice,
       goodwillDelta: res.goodwillDelta,
-      scriptDelta: res.option.scriptDelta,
+      scriptDelta: Math.round(moved * 10) / 10,
     });
   }
 }

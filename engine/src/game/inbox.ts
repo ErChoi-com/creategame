@@ -4,8 +4,11 @@
  * `asked` fact, so the prompt count is read from history, not kept as a counter.
  */
 import { clamp } from '../core/util.ts';
+import { KINDS, type FilmKind } from '../actor/ambition.ts';
+import { BILLING_WEIGHT } from '../actor/standing.ts';
+import { KIND_SLOTS } from '../studio/studios.ts';
 import { cutAffectionCost } from '../life/money.ts';
-import { paidYourself } from './world.ts';
+import { BILLING, paidYourself } from './world.ts';
 import type { WorldDraft } from './draft.ts';
 import type { InboxItem, PlayerState } from './player.ts';
 
@@ -34,6 +37,39 @@ export function isPlayer(d: WorldDraft, person: number): boolean {
 /** Add a log id to the player's booking for `film` (its release will cite it). */
 export function noteOnBooking(d: WorldDraft, film: number, event: number): void {
   setPlayer(d, (p) => ({ bookings: p.bookings.map((b) => (b.film === film ? { ...b, events: [...b.events, event] } : b)) }));
+}
+
+type CastView = {
+  readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number };
+  readonly cast: { get(c: 'person' | 'billing', i: number): number };
+};
+
+/**
+ * open-calendar §14.11: the size of a film's usual cast and of the signed parts added to it, each part weighing
+ * what its billing weighs. Added parts come after the usual rows.
+ */
+export function partSizes(w: CastView, film: number): { usual: number; added: number } {
+  const slots = KIND_SLOTS[KINDS[w.films.get('kind', film)] as FilmKind];
+  const usualRows = slots[0] + slots[1] + slots[2];
+  const from = w.films.get('cast0', film);
+  let added = 0;
+  for (let k = usualRows; k < w.films.get('castN', film); k++) {
+    if (w.cast.get('person', from + k) >= 0) added += BILLING_WEIGHT[BILLING[w.cast.get('billing', from + k)]!];
+  }
+  return { usual: slots.reduce((s, n, b) => s + n * BILLING_WEIGHT[BILLING[b]!], 0), added };
+}
+
+/** The share of any later script gain a film keeps: the more it carries past its usual cast, the less (§14.11). */
+export function scriptGainShare(w: CastView, film: number): number {
+  const { usual, added } = partSizes(w, film);
+  return usual / (usual + added);
+}
+
+/** The one way a finished draft gets better or worse. Added parts slow every gain; a loss counts in full. Returns what moved. */
+export function changeScript(d: WorldDraft, film: number, delta: number): number {
+  const from = d.films.get('script', film);
+  d.films.set('script', film, clamp(from + (delta > 0 ? delta * scriptGainShare(d, film) : delta), 5, 98));
+  return d.films.get('script', film) - from;
 }
 
 /** A film's budget moves (overrun, a salary you offered). If you paid for the film, you pay the difference. */

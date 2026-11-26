@@ -24,7 +24,7 @@ import { money } from '../story/money.ts';
 import { quarterName } from '../story/words.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
+import { changeLiving, changeScript, player, pushItem, setPlayer } from './inbox.ts';
 import { Autofill, commissionDraft, living, newFilm, newSequel, studioSays, willingWriters, writerFee, WRITER_REACH } from './market.ts';
 import { firstFreeStart, fitToCalendar, onBooked } from './beats.ts';
 import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
@@ -697,9 +697,9 @@ export class PolishScript extends WorldAction {
     const craft = p.get('craft', i);
     const gain = clamp(10 + 0.1 * (craft - 50) + r.gauss(0, 3), 4, 20);
     const f = d.films;
-    f.set('script', this.film, clamp(f.get('script', this.film) + gain, 10, 98));
+    const moved = changeScript(d, this.film, gain);
     f.set('momentum', this.film, clamp(f.get('momentum', this.film) + 0.12, 0.1, 0.98));
-    d.emit('script_note', [i], { film: this.film, choice: 'polish', scriptDelta: Math.round(gain), goodwillDelta: 0 });
+    d.emit('script_note', [i], { film: this.film, choice: 'polish', scriptDelta: Math.round(moved), goodwillDelta: 0 });
   }
 }
 

@@ -854,11 +854,23 @@ your bankability helps finance it, and your performance and the edit are both yo
   - An added part's whole fee goes on the budget, and you pay it on a film you pay for. It is a cost
     only: it adds nothing to the film's scale, so it sells no tickets and no overrun grows it.
   - Each added part raises the shoot's `chaos` by 0.04 to 0.13, more for a bigger name (§7.6).
-  - The script has to be written for each added person who signs, so it loses points once casting
-    ends and the writer is settled: 4 (what
-    the "Strengthen the ensemble" note gives) times the part's billing weight (lead 1, supporting
-    0.55, small 0.2), times `1.5 - writer's craft / 100`. An extra lead costs five times an extra
-    small part. Losses add up part by part.
+  - The script is rewritten for the added people once casting ends and the writer is settled (user,
+    2026-11-25). It loses 4 (what the "Strengthen the ensemble" note gives) times the billing weights
+    of the added parts that signed (lead 1, supporting 0.55, small 0.2), times
+    `1.5 - rewriter's craft / 100`. An extra lead costs five times an extra small part. Size means the
+    part, never the person's star power.
+  - The film's writer does the rewrite at once, so a missing or late answer changes nothing. A film
+    with no writer is rewritten by you. When the studio does not hold the writer job, you are then
+    asked who should do it: that writer, you, or one of the three best other writers who would take
+    your call. Another choice replaces the first rewrite and its fee. An outside rewriter's fee is a
+    draft fee on the on-screen budget, times the added size over the usual cast's size. It is a cost
+    off screen. Your own rewrite is free and takes no calendar time. A rewrite revises the draft: it
+    does not use the year's one new draft or change the writer's credit.
+  - A film with added parts also keeps only part of every later script gain (a note, an on-set
+    moment, a scene fix): usual size over usual plus added size, where size is the billing weights.
+    A studio film with four added leads keeps 38%; with one added small part, 93%. Losses count in
+    full. Polishing and new drafts come before anyone is cast, so they are not slowed. Every change
+    to a finished draft goes through one rule, with one range of 5 to 98.
   - Screen time is limited. When a billing holds more people than usual, they share its weight, so
     each gets less Standing, Persona and notices from the film.
   - The film is sold on the biggest name among its leads. Each added part someone signed brings one

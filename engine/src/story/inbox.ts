@@ -30,6 +30,10 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       title: `Studio script note: ${title}`,
       body: 'The studio sent over development notes. Conceding preserves goodwill and momentum; defending your vision protects artistic depth.',
     };
+    case 'rewrite': return {
+      title: `Rewrite: ${title}`,
+      body: 'The parts you added have to be written in before the shoot. The writer on the film does it unless you choose someone else. A better rewriter costs the script less.',
+    };
     case 'shoot_style': return {
       title: `Director's approach: ${title}`,
       body: 'Select your shoot style for principal photography. Heavy coverage is safe; long takes and improvisation demand craft and carry schedule risks.',

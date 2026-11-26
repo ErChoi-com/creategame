@@ -9,7 +9,7 @@ import { SPENDING_MIN } from '../life/money.ts';
 import { Table } from '../core/store.ts';
 import type { WorldAction } from './actions.ts';
 import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, CounterFee, DemandGrossPoints, HoldOut, PlayMoment, SelectShootStyle, SignAsIs, TakeFee, TakePoints, TradeFeeForCreativeApproval } from './beats.ts';
-import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, OpenCasting, PassRole, TakeRole } from './market.ts';
+import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, OpenCasting, PassRole, RewriteScript, TakeRole } from './market.ts';
 import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
 import { agencyKind } from '../leverage/agents.ts';
@@ -23,7 +23,7 @@ export const REVIVE: Record<string, object> = {
   deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, deal_gross_points: DemandGrossPoints.prototype,
   deal_counter: CounterFee.prototype, deal_creative: TradeFeeForCreativeApproval.prototype,
   creative_input: ChooseCreativeInput.prototype, shoot_style: SelectShootStyle.prototype,
-  script_note: ChooseScriptNote.prototype, edit_cut: ChooseEditCut.prototype,
+  script_note: ChooseScriptNote.prototype, edit_cut: ChooseEditCut.prototype, rewrite_script: RewriteScript.prototype,
   sign: SignAsIs.prototype, holdout: HoldOut.prototype,
   campaign: Campaign.prototype, sign_agent: SignAgent.prototype, no_agent: NoAgent.prototype,
   hire_publicist: HirePublicist.prototype, fire_publicist: FirePublicist.prototype,
