@@ -388,7 +388,9 @@ world is making. Each part's type fixes the ages it can be written for, and the 
 
 Measured on one actor with only the birth year changed (a mid-career standing, medium world): offers a year are about
 level from 30 to 50, about a quarter lower at 60 and about half at 70. Lead offers fall from the thirties on.
-In a whole career, fame still rises with age and hides part of this. The table above is the intent, not a lookup.
+In a whole career, fame still rises with age and hides part of this. The table above is the intent, not a lookup. So in played careers offers a year keep rising to about 64 and fall after that.
+
+**Open gap against the table:** the youngest are now the leanest. At the same standing, 22 gets about 40 to 50 percent fewer offers than 30, though the table makes 18–27 the busiest romantic-lead years. Only romantic parts are written below age 24, and every other type starts at 24 or later. The supply of young parts is what needs to change.
 
 The design response is not to remove the slope, it's to make **the transition a playable arc**: pivoting Archetype from `ingenue` toward `character_actor` or `authority` before the cliff arrives is one of the game's real strategic problems. Players who don't plan for it hit 42 and watch the board go empty. Players who spent their thirties banking Prestige and building a Rolodex land the late-career renaissance.
 
