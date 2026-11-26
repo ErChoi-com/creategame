@@ -9,7 +9,10 @@
  * Run: node --experimental-transform-types --no-warnings engine/mcp/server.ts
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createGameDir, DB_FILE, findGameFolder, gamesRoot, GameStore, listGameFolders, SnapshotFolder } from '../../node/gamedb.ts';
 import { Game, type SaveFile } from '../../src/game/index.ts';
+import { quarterOf, yearOf } from '../../src/game/world.ts';
 import { SEARCH_KINDS } from '../../src/game/search.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../../src/director/shoot_style.ts';
 import { createServer, isEntry, loadConfig, runStdio, type Tool } from '../core/server.ts';
@@ -19,6 +22,94 @@ export type { Tool };
 
 const games = new Map<string, Game>();
 let nextId = 1;
+
+interface Folder { readonly dir: string; readonly store: GameStore; readonly snapshots: SnapshotFolder }
+
+/** Where games are kept (§12.2). Null, the default for code that calls `handle()`, writes nothing. */
+let gamesDir: string | null = null;
+const folders = new WeakMap<Game, Folder>();
+export function useGameFolders(root: string | null): void { gamesDir = root; }
+
+const folderAt = (dir: string): Folder => ({ dir, store: new GameStore(join(dir, DB_FILE)), snapshots: new SnapshotFolder(join(dir, 'snapshots')) });
+const folderReply = (g: Game) => (folders.has(g) ? { folder: folders.get(g)!.dir } : {});
+
+/** Puts a game that has no folder yet into a new one. The save itself follows the tool call. */
+function giveFolder(g: Game, seed: number): void {
+  if (gamesDir !== null) folders.set(g, folderAt(createGameDir(gamesDir, g.status().name, seed)));
+}
+
+function register(g: Game): string {
+  const id = `g${nextId++}`;
+  games.set(id, g);
+  return id;
+}
+
+function loadGameFrom(path: string): Game {
+  const dir = gamesDir === null ? null : findGameFolder(gamesDir, path);
+  if (dir === null) {
+    const g = Game.load(JSON.parse(readFileSync(path, 'utf-8')) as SaveFile);
+    giveFolder(g, g.state.seed);
+    return g;
+  }
+  // Two live copies of one folder would each overwrite the other's life.
+  const open = [...games].find(([, g]) => folders.get(g)?.dir.toLowerCase() === dir.toLowerCase());
+  if (open) throw new Error(`that folder is already open as ${open[0]}`);
+  const folder = folderAt(dir);
+  const g = folder.store.load();
+  folders.set(g, folder);
+  return g;
+}
+
+/** Writes what changed. A failed save is reported with the reply: the move itself already happened. */
+function autosave(id: unknown, reply: unknown): unknown {
+  const g = games.get(String(id));
+  const folder = g && folders.get(g);
+  if (!folder) return reply;
+  try {
+    folder.store.save(g.state);
+    return reply;
+  } catch (e) {
+    return { ...(reply as object), save_error: `not saved to ${folder.dir}: ${(e as Error).message}` };
+  }
+}
+
+function snapshotTool(g: Game, a: Record<string, any>) {
+  const dbg = g.debugger;
+  const disk = folders.get(g)?.snapshots;
+  const inMemory = () => new Set(dbg.snapshotList().map((s) => String(s.name)));
+  const fetch = (name: string) => {
+    if (!disk || inMemory().has(name)) return;
+    const saved = disk.read(name);
+    if (saved) dbg.snapshotPut(name, saved);
+  };
+  switch (a.action) {
+    case 'save': {
+      if (!a.name) throw new Error('Snapshot name required to save');
+      const reply = dbg.snapshotSave(String(a.name));
+      disk?.save(String(a.name), g.state);
+      return reply;
+    }
+    case 'restore':
+      if (!a.name) throw new Error('Snapshot name required to restore');
+      fetch(String(a.name));
+      return dbg.snapshotRestore(String(a.name));
+    case 'list': {
+      const have = inMemory();
+      const stored = (disk?.names() ?? []).filter((n) => !have.has(n)).map((name) => {
+        const s = disk!.info(name);
+        return { name, year: yearOf(s.q), quarter: `Q${quarterOf(s.q) + 1}`, seed: s.seed, logEventsCount: s.events };
+      });
+      return { snapshots: [...dbg.snapshotList(), ...stored] };
+    }
+    case 'diff':
+      if (!a.name || !a.name_b) throw new Error('Both name and name_b required for diff');
+      fetch(String(a.name));
+      fetch(String(a.name_b));
+      return dbg.snapshotDiff(String(a.name), String(a.name_b));
+    default:
+      throw new Error(`Unknown snapshot action: ${a.action}`);
+  }
+}
 
 function game(id: unknown): Game {
   const g = games.get(String(id));
@@ -323,9 +414,9 @@ const TOOLS: Tool[] = [
     run: (a) => {
       const seed = Number.isInteger(a.seed) ? a.seed : Math.floor(Math.random() * 1_000_000);
       const g = Game.create({ seed, background: a.background, custom: a.custom, ambition: a.ambition, name: a.name, size: a.size === 'small' ? 'small' : 'full' });
-      const id = `g${nextId++}`;
-      games.set(id, g);
-      return { game_id: id, seed, ...hub(g, a, { actions: true }) };
+      giveFolder(g, seed);
+      const id = register(g);
+      return { game_id: id, seed, ...folderReply(g), ...hub(g, a, { actions: true }) };
     },
   },
   {
@@ -555,7 +646,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'debug_snapshot',
-    description: 'Debugger time-travel machine: save, restore, list, or diff named in-memory game state snapshots to explore divergent branches or test changes. In diff, the name "live" means the current game.',
+    description: 'Debugger time-travel machine: save, restore, list, or diff named game state snapshots (kept in the game folder) to explore divergent branches or test changes. In diff, the name "live" means the current game.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -566,24 +657,7 @@ const TOOLS: Tool[] = [
       },
       required: ['game_id', 'action'],
     },
-    run: (a) => {
-      const dbg = game(a.game_id).debugger;
-      switch (a.action) {
-        case 'save':
-          if (!a.name) throw new Error('Snapshot name required to save');
-          return dbg.snapshotSave(String(a.name));
-        case 'restore':
-          if (!a.name) throw new Error('Snapshot name required to restore');
-          return dbg.snapshotRestore(String(a.name));
-        case 'list':
-          return { snapshots: dbg.snapshotList() };
-        case 'diff':
-          if (!a.name || !a.name_b) throw new Error('Both name and name_b required for diff');
-          return dbg.snapshotDiff(String(a.name), String(a.name_b));
-        default:
-          throw new Error(`Unknown snapshot action: ${a.action}`);
-      }
-    },
+    run: (a) => snapshotTool(game(a.game_id), a),
   },
   {
     name: 'debug_patch',
@@ -602,36 +676,51 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'save_game',
-    description: 'Save a game to a JSON file.',
-    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, path: str('File path to write.') }, required: ['game_id', 'path'] },
+    description: 'Export a game to one JSON file. (A game with a folder already saves there after every change.)',
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, path: str('JSON file to write.') }, required: ['game_id', 'path'] },
     run: (a) => { writeFileSync(a.path, JSON.stringify(game(a.game_id).save())); return { saved: a.path }; },
   },
   {
     name: 'load_game',
-    description: 'Load a game saved with save_game.',
-    inputSchema: { type: 'object', properties: { path: str('File path to read.') }, required: ['path'] },
+    description: 'Load a game: a game folder (its name or path), or a JSON save, which then gets a new folder.',
+    inputSchema: { type: 'object', properties: { path: str('Game folder, or JSON file to read.') }, required: ['path'] },
     run: (a) => {
-      const g = Game.load(JSON.parse(readFileSync(a.path, 'utf-8')) as SaveFile);
-      const id = `g${nextId++}`;
-      games.set(id, g);
-      return { game_id: id, ...hub(g, a, { actions: true }) };
+      const g = loadGameFrom(String(a.path));
+      const id = register(g);
+      return { game_id: id, ...folderReply(g), ...hub(g, a, { actions: true }) };
     },
   },
   {
     name: 'list_games',
-    description: 'Games held by this server.',
+    description: 'Games open in this server, then saved game folders that are not open (load_game one by its folder).',
     inputSchema: { type: 'object', properties: {} },
-    run: () => [...games.entries()].map(([id, g]) => { const s = g.status(); return { game_id: id, name: s.name, age: s.age, over: g.isOver() }; }),
+    run: () => {
+      const open = [...games.entries()].map(([id, g]) => { const s = g.status(); return { game_id: id, name: s.name, age: s.age, over: g.isOver(), ...folderReply(g) }; });
+      const held = new Set([...games.values()].map((g) => folders.get(g)?.dir.toLowerCase()));
+      return [...open, ...(gamesDir === null ? [] : listGameFolders(gamesDir).filter((f) => !held.has(f.folder.toLowerCase())))];
+    },
   },
   {
     name: 'close_game',
     description: 'Forget a game and free its memory.',
     inputSchema: { type: 'object', properties: { game_id: { type: 'string' } }, required: ['game_id'] },
-    run: (a) => { game(a.game_id); games.delete(String(a.game_id)); return { closed: a.game_id }; },
+    run: (a) => {
+      const g = game(a.game_id);
+      // An earlier save may have failed: save before forgetting, and keep the game open if that fails too.
+      folders.get(g)?.store.save(g.state);
+      games.delete(String(a.game_id));
+      return { closed: a.game_id };
+    },
   },
 ];
 
 for (const t of TOOLS) {
+  // Saving is tied to the world changing, not to a list of tools: an unchanged world costs nothing.
+  const run = t.run;
+  t.run = (a) => {
+    const reply = run(a) as { game_id?: string } | undefined;
+    return autosave(reply?.game_id ?? a.game_id, reply);
+  };
   if (HUB_TOOLS.has(t.name)) {
     const props = t.inputSchema.properties as Record<string, unknown>;
     props.full = { type: 'boolean' }; // what it does is said once, in instructions.md
@@ -662,6 +751,7 @@ export { TOOLS };
 /** Serve over stdio for an assistant: lean replies, and only the config's default tool groups listed. */
 export function start(): void {
   defaultView = process.env.CALLBACK_MCP_FULL === '1' ? 'full' : 'lean';
+  useGameFolders(gamesRoot());
   server.lazy();
   runStdio(server);
 }

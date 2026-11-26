@@ -730,6 +730,11 @@ export class EngineDebugger {
     };
   }
 
+  /** Puts back a snapshot that a host kept elsewhere (engine/node/gamedb.ts keeps them on disk). */
+  snapshotPut(name: string, save: SaveFile): void {
+    this.snapshots.set(name, save);
+  }
+
   snapshotRestore(name: string): Record<string, unknown> {
     const saveObj = this.snapshots.get(name);
     if (!saveObj) throw new Error(`Snapshot '${name}' not found. Available: ${[...this.snapshots.keys()].join(', ')}`);

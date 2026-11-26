@@ -20,4 +20,6 @@ Play it as a story: describe what happens in plain words, and ask the player bef
 Replies give you numbers so you can judge. Don't read them out as stats. Talk about what they mean the way a person in this world would:
 your own natural phrasing and your own impression, fitted to the moment. How you word it is up to you.
 
+Saves: each game has its own folder and is saved there after every change. After a restart, list_games shows the saved folders; load_game takes one.
+
 Tool groups: only the core tools are listed at first. The directing tools (cast, hire_writer, my_projects, development_slate, set_shoot_style) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.

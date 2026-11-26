@@ -401,7 +401,11 @@ describe('lean replies over stdio', () => {
   async function playSession() {
     const { spawn } = await import('node:child_process');
     const { createInterface } = await import('node:readline');
-    const server = spawn('node', ['--experimental-transform-types', '--no-warnings', 'mcp/server.ts']);
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    // The real server keeps each game in a folder: give it a throwaway one.
+    const games = mkdtempSync(`${tmpdir()}/callback-games-`);
+    const server = spawn('node', ['--experimental-transform-types', '--no-warnings', 'mcp/server.ts'], { env: { ...process.env, CALLBACK_GAMES_DIR: games } });
     const waiting = new Map<number, (m: any) => void>();
     createInterface({ input: server.stdout }).on('line', (l) => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
     let n = 0;
@@ -410,7 +414,7 @@ describe('lean replies over stdio', () => {
       waiting.set(id, (m) => { const text = m.result.content[0].text as string; resolve({ json: JSON.parse(text), bytes: text.length, text }); });
       server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) + '\n');
     });
-    return { call, close: () => server.kill() };
+    return { call, close: () => { server.on('close', () => rmSync(games, { recursive: true, force: true })); server.kill(); } };
   }
   /** "pitch:{a|b} - Pitch {x|y} to direct - a quarter" -> ["pitch:a", "pitch:b"]; a plain line gives its id. */
   const idsOf = (line: string): string[] => {

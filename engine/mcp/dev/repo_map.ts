@@ -158,9 +158,9 @@ export const AREAS: Area[] = [
     id: 'game-loop',
     purpose: 'The TypeScript engine\'s Game facade: calendar, actions, inbox, the yearly loop, saves, the debugger.',
     keywords: ['game', 'loop', 'calendar', 'action', 'inbox', 'yearly', 'save', 'debugger', 'advance', 'quarter', 'facade'],
-    paths: ['engine/src/game/', 'engine/DESIGN.md', 'engine/scripts/play.ts', 'engine/scripts/trace.ts', 'engine/scripts/fuzz.ts'],
+    paths: ['engine/src/game/', 'engine/DESIGN.md', 'engine/scripts/play.ts', 'engine/scripts/trace.ts', 'engine/scripts/fuzz.ts', 'engine/node/', 'engine/queries/', 'engine/scripts/query.ts'],
     design: [],
-    testWords: ['game.test', 'headless', 'interactions', 'stress', 'debugger', 'budget.test', 'fuzz', 'playtest_fixes', 'playtest_review', 'calendar_and_series', 'playtest_haiku', 'spinoff', 'design_calls', 'open_cast', 'age_casting'],
+    testWords: ['gamedb', 'mcp_folders', 'game.test', 'headless', 'interactions', 'stress', 'debugger', 'budget.test', 'fuzz', 'playtest_fixes', 'playtest_review', 'calendar_and_series', 'playtest_haiku', 'spinoff', 'design_calls', 'open_cast', 'age_casting'],
     check: [
       { kind: 'play-mcp', use: 'debug_snapshot {action:"save"|"restore"|"diff"}', for: 'branch a game, try something, compare, roll back' },
       { kind: 'play-mcp', use: 'debug_advance_until {condition:"offer"|"inbox"|"metric"|...}', for: 'fast-forward to a condition' },

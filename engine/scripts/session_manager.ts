@@ -1,21 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DB_FILE, gamesRoot, GameStore } from '../node/gamedb.ts';
 import { Game, type SaveFile } from '../src/game/index.ts';
 
-const SAVE_PATH = path.resolve('c:/Users/warfr/callbackgame/save_tom_holland.json');
+// This script's one game has its own folder (§12.2). The old single-file save is imported the first time and left alone.
+const GAME_DIR = path.join(gamesRoot(), 'tom-holland');
+const OLD_SAVE = fileURLToPath(new URL('../../save_tom_holland.json', import.meta.url));
+const store = new GameStore(path.join(GAME_DIR, DB_FILE));
 
 function loadGame(): Game {
-  if (!fs.existsSync(SAVE_PATH)) {
-    throw new Error(`Save file not found at ${SAVE_PATH}. Run "init" first.`);
-  }
-  const raw = fs.readFileSync(SAVE_PATH, 'utf-8');
-  const save = JSON.parse(raw) as SaveFile;
-  return Game.load(save);
+  if (fs.existsSync(store.file)) return store.load();
+  if (!fs.existsSync(OLD_SAVE)) throw new Error(`No game in ${GAME_DIR}. Run "init" first.`);
+  return Game.load(JSON.parse(fs.readFileSync(OLD_SAVE, 'utf-8')) as SaveFile);
 }
 
 function saveGame(g: Game): void {
-  const save = g.save();
-  fs.writeFileSync(SAVE_PATH, JSON.stringify(save, null, 2), 'utf-8');
+  fs.mkdirSync(GAME_DIR, { recursive: true });
+  store.save(g.state);
 }
 
 function hub(g: Game) {

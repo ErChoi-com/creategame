@@ -11,6 +11,7 @@
     "bench": "vite-node scripts/bench.ts",
     "accept": "vite-node scripts/acceptance.ts",
     "play": "vite-node scripts/play.ts",
+    "query": "vite-node scripts/query.ts",
     "dep-graph": "vite-node tools/dependency_graph.ts",
     "audit:orphans": "vite-node tools/audit_orphans.ts",
     "vectors": "python tools/dump_vectors.py",

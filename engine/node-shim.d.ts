@@ -11,6 +11,22 @@ declare module 'node:fs' {
   export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
   export function mkdirSync(path: string | URL, options?: { recursive?: boolean }): void;
   export function existsSync(path: string | URL): boolean;
+  export function renameSync(from: string, to: string): void;
+  export function mkdtempSync(prefix: string): string;
+}
+declare module 'node:sqlite' {
+  type Value = number | string | null;
+  export class DatabaseSync {
+    constructor(path: string, options?: { readOnly?: boolean });
+    exec(sql: string): void;
+    prepare(sql: string): {
+      run(...params: Value[]): unknown;
+      get(...params: Value[]): Record<string, Value> | undefined;
+      all(...params: Value[]): Record<string, Value>[];
+      all(named: Record<string, Value>): Record<string, Value>[];
+    };
+    close(): void;
+  }
 }
 declare module 'node:path' {
   export function join(...parts: string[]): string;
@@ -37,10 +53,11 @@ declare module 'node:child_process' {
   interface Run { encoding?: 'utf-8'; cwd?: string; shell?: boolean; input?: string; timeout?: number; maxBuffer?: number; stdio?: any; env?: Record<string, string | undefined>; windowsHide?: boolean }
   export function execFileSync(cmd: string, args: string[], opts?: Run): string;
   export function spawnSync(cmd: string, args: string[], opts?: Run): { status: number | null; stdout: string; stderr: string; error?: Error };
-  export function spawn(cmd: string, args: string[], opts?: { shell?: boolean; cwd?: string }): Child;
+  export function spawn(cmd: string, args: string[], opts?: { shell?: boolean; cwd?: string; env?: Record<string, string | undefined> }): Child;
 }
 declare module 'node:os' {
   export function cpus(): unknown[];
+  export function tmpdir(): string;
 }
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
@@ -50,6 +67,7 @@ interface ImportMeta {
   readonly dirname: string;
 }
 declare const process: {
+  getBuiltinModule(id: 'node:sqlite'): typeof import('node:sqlite');
   argv: string[];
   exitCode?: number;
   env: Record<string, string | undefined>;

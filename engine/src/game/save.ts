@@ -53,14 +53,24 @@ function reviveAction(o: Record<string, unknown>): WorldAction {
   return Object.freeze(Object.assign(Object.create(proto), o)) as WorldAction;
 }
 
-export function toSave(w: World): SaveFile {
+/**
+ * What a save contains, before it is encoded: the one list of it. `toSave` encodes this to JSON;
+ * a host with a database (engine/node/gamedb.ts) writes the same parts row by row.
+ */
+export function saveParts(w: World) {
   const player = { ...w.player, inbox: w.player.inbox.map((i) => ({ ...i, options: i.options.map(plainAction) })) };
   return {
-    format: SAVE_FORMAT, v: SAVE_VERSION, seed: w.seed, log: w.log.toArray(),
-    snapshot: {
-      q: w.q, live: w.live, genreHeat: w.genreHeat, norms: w.norms, era: w.era, nextEraYear: w.nextEraYear, cursor: w.cursor, targets: w.targets, player,
-      people: w.people.snapshot(), edges: w.edges.snapshot(), films: w.films.snapshot(), cast: w.cast.snapshot(), studios: w.studios.snapshot(), franchises: w.franchises.snapshot(),
-    },
+    seed: w.seed, log: w.log,
+    meta: { q: w.q, live: w.live, genreHeat: w.genreHeat, norms: w.norms, era: w.era, nextEraYear: w.nextEraYear, cursor: w.cursor, targets: w.targets, player },
+    tables: { people: w.people, edges: w.edges, films: w.films, cast: w.cast, studios: w.studios, franchises: w.franchises },
+  };
+}
+
+export function toSave(w: World): SaveFile {
+  const { seed, log, meta, tables } = saveParts(w);
+  return {
+    format: SAVE_FORMAT, v: SAVE_VERSION, seed, log: log.toArray(),
+    snapshot: { ...meta, ...Object.fromEntries(Object.entries(tables).map(([k, t]) => [k, t.snapshot()])) },
   };
 }
 

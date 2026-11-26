@@ -467,9 +467,14 @@ the career history (§11.9) and the obituary are story-layer views over the same
   the director, the genre heat), so the story layer can explain without re-simulating.
 - The log is append-only and is the single source of history (it replaces §11.9's separate
   per-person career log: a person's history is the log filtered by their id).
-- **Storage:** in Node, written as JSON Lines, one file per world-year (`world/<seed>/<year>.jsonl`);
-  in the browser, the same records kept in IndexedDB and exportable as one `.json` download. A
-  save is the seed + state snapshot + log.
+- **Storage:** a save is the seed + state snapshot + log. In Node each game has its own folder,
+  `games/<date>-<name>-<seed>/` (not the seed alone, which two games can share): `game.db` (SQLite,
+  Node's built-in module) holds the snapshot as real rows and columns and the log as `events`,
+  written after every change, only what changed and all or nothing; the first write after a load is
+  complete. Debugger snapshots are `snapshots/<name>.db`. One JSON file stays the export and import
+  form, and `scripts/export-log.ts` writes JSON Lines, one file per world-year, into
+  `exports/`. In the browser the same save is kept in IndexedDB and exportable as one `.json`
+  download.
 - **Scale:** at ~600 films and ~12,000 people a year the log is large. Detail is levelled like the
   simulation (world-sim §3): full events for the player and anyone within two steps of them;
   coarse summary events for the rest (credits, signings, deaths, award results). The README states

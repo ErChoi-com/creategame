@@ -5,6 +5,6 @@
 import { isEntry } from './core/server.ts';
 import { start } from './play/server.ts';
 
-export { TOOLS, handle, server } from './play/server.ts';
+export { TOOLS, handle, server, useGameFolders } from './play/server.ts';
 
 if (isEntry('engine/mcp/server.ts')) start();
