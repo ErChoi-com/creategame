@@ -117,31 +117,35 @@ It checks shapes, never target numbers. The first two years are left out.
 - **Each line** also shows its direction and how much of its movement falls in its busiest 5 years.
 - **Waxing and waning:** for each kind of thing, the share that both rose and fell.
 
-- **No creep:** the last decade's average of each 0 to 100 score sits within 5 points of the first
-  (people's and films'). Only averages are judged: a few extreme people or films are wanted. The
-  median budget of original films must not climb steadily by a fifth or more.
+- **No creep:** an average 0 to 100 score (people's, films', genre demand) does not drift steadily one
+  way by more than 5 points. Swings, however wide, pass: only one-way drift is judged, and only for
+  averages, since a few extreme people or films are wanted. The median budget of original films must
+  not climb steadily by a fifth or more.
 
-Fixed 2026-11-25: Prestige and Affection were measured from review scores this world never reaches,
-so ordinary work drained both (part-04 §4.3 now measures them from the world's own films). Prestige
-holds level in six medium worlds (average 18 to 16). Craft, gift, film scores and original budgets
-hold steady (gift rises about 3 points). No average comes near 70.
+Fixed 2026-11-25:
+- Prestige and Affection were measured from review scores this world never reaches, so ordinary work
+  drained both (part-04 §4.3 now measures them from the world's own films).
+- Genre demand only climbed (about 53 to 62): a genre's year was scored against break-even, and the
+  market earns a little more. Genres now compete (part-09 §9.3). In six medium worlds average demand
+  holds at 50 and the gap between hot and cold genres is as wide as before.
 
-Known faults, 2026-11-25:
-- **Affection** falls from about 12 to 3. Actors who debut during the game hold level at about 3.
-  The starting cast is given more than the rules ever produce, and the fall is that cast retiring.
-- **More work, so more Heat.** With Prestige held up, more films earn money. Over six medium worlds,
-  sequels go from 17% of releases (before this fix) to 26%, films a year from 227 to 291, and parts
-  per actor from 0.31 to 0.39. Series making films double (about 160 to 320). Studios get much richer
-  (blockbuster cash about $3,500M to $18,000M a studio), and the yearly money rule does not hold them
-  back. Average Heat goes from 25 to 35, and the share of actors reaching 100 from 2% to 5%. No Heat
-  rule changed. Series endings and phase 1's real books are the brakes; measure Heat again after them.
-- **Stars** (Standing 60 or more) rise from about 70 to 100 in a medium world, then hold.
-- **Series** counted as alive grow about sevenfold. A series ends
-only after poor audiences at its third film or later. After six years with no film it can get no
-sequel, but it still counts as alive, and each year every studio looks at bidding on it. A late year
-takes about 1.3 times as long as an early one, probably for that reason. Stars fall by about half. Producers,
-executives and critics never rise or fall. **Goal (user, 2026-11-25): every kind of thing in the
-world can wax and wane.**
+Known faults, 2026-11-25, six medium worlds, first decade to last:
+- **Series** counted as alive grow about sixfold (150 to 905; about 260 still make films). A series
+  ends only after poor audiences at its third film or later. After six years with no film it gets no
+  sequel but still counts as alive, and each year every studio looks at bidding on it. A late year
+  takes about 1.4 times as long as an early one, probably for that reason.
+- **Studio money:** blockbuster studios go from about $2,700M to $9,400M each and streamers from
+  $1,500M to $2,900M. Nothing costs a studio money but its films. Phase 1 (real books) is the brake.
+- **More work:** sequels go from 13% of releases to 24%. Average Heat rises from 27 to 31, inside the
+  creep limit. About a tenth of actors can still reach 100 in some worlds. No Heat rule changed;
+  measure again after series endings and phase 1.
+- **Affection** falls from about 12 to 3. Accepted (2026-11-25): actors who debut during the game
+  hold level at about 3. The fall is the starting cast retiring, which was given more than the rules
+  produce.
+- A star's pull on ticket sales costs the studio nothing extra: pay sits inside a budget set before
+  casting.
+- Producers, executives and critics never rise or fall. **Goal (user, 2026-11-25): every kind of
+  thing in the world can wax and wane.**
 
 Later phases are also measured over full-size worlds:
 - Returns by tier are near §8.2.

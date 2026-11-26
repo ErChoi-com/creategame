@@ -74,6 +74,12 @@ function report(all: CareerStats[]): void {
     const per100 = (f: (c: CareerStats) => number): number => Math.round((100 * mine.reduce((s, c) => s + f(c), 0)) / Math.max(1, mine.length));
     console.log(`  ${a}: ${pct(mine.filter((c) => c.noms > 0).length, mine.length)}; ${pct(mine.filter((c) => c.noms >= 3).length, mine.length)}; ${pct(mine.filter((c) => c.wins > 0).length, mine.length)}; ${per100((c) => c.noms)} and ${per100((c) => c.wins)} (${mine.length} careers)`);
   }
+  // How often a career goes wrong, by ambition. Reported, not judged: the rate may differ between worlds.
+  console.log('\nSetbacks before 60, by ambition (fell from "a star" to "in demand" or lower; a dry spell of 3 or more years; median longest dry spell, years):');
+  for (const a of AMBITIONS) {
+    const mine = all.filter((c) => c.ambition === a);
+    console.log(`  ${a}: ${pct(mine.filter((c) => c.fellFromStar).length, mine.length)}; ${pct(mine.filter((c) => c.drySpell >= 3).length, mine.length)}; ${median(mine.map((c) => c.drySpell))}`);
+  }
   console.log('\nCareer shape (part-14 §14.9):');
   console.log(`  Heat over 80 at some point: ${pct(all.filter((c) => c.peakHeat > 80).length, n)} (target ~18%); median leads ${median(all.map((c) => c.leads))}`);
   console.log(`  median working years ${median(all.map((c) => c.workingYears))}; median credits ${median(all.map((c) => c.credits))}; zero nominations ${pct(all.filter((c) => c.noms === 0).length, n)}; wins per 100 careers ${Math.round((100 * all.reduce((s, c) => s + c.wins, 0)) / n)}; median peak money $${median(all.map((c) => c.peakMoney)).toFixed(1)}M`);

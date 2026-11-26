@@ -62,6 +62,10 @@ export interface CareerStats {
   readonly firstYearEmpty: boolean;
   readonly peakBand: number;
   readonly finalBand: number;
+  /** Reached "a star", then dropped to "in demand" or lower before 60. Old age doesn't count. */
+  readonly fellFromStar: boolean;
+  /** The longest run of years with no work, after the first year with some and before 60. */
+  readonly drySpell: number;
   readonly milestones: number;
   readonly firstMilestone: boolean;
   readonly score: Record<string, number>;
@@ -90,6 +94,10 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   const busyYears: boolean[] = [];
   let peakBand = 0;
   let peakHeat = 0;
+  let fellFromStar = false;
+  let worked = false;
+  let dry = 0;
+  let drySpell = 0;
   let awardsAsked = false;
   let forkAsked = false;
   let busyThisYear = false;
@@ -146,9 +154,13 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     const now = g.status();
     peakBand = Math.max(peakBand, now.standingRank);
     peakHeat = Math.max(peakHeat, now.meters.heat);
+    if (now.age < 60 && peakBand >= 4 && now.standingRank <= 2) fellFromStar = true;
     if (out.recap) {
       prompts.push(out.recap.prompts);
       busyYears.push(busyThisYear || out.recap.films.length > 0);
+      if (now.age < 60) {
+        if (busyYears[busyYears.length - 1]) { worked = true; dry = 0; } else if (worked) drySpell = Math.max(drySpell, ++dry);
+      }
       busyThisYear = false;
     }
   }
@@ -158,7 +170,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   // A release's cast rows are [person, billing, type, notices, ...].
   const rows = g.events().filter((e) => e.kind === 'released').flatMap((e) => e.data.cast as number[][]).filter((x) => x[0] === me);
   return {
-    seed, ambition, background, years: prompts.length, firstYearEmpty: busyYears[0] === false, peakBand, finalBand: st.standingRank,
+    seed, ambition, background, years: prompts.length, firstYearEmpty: busyYears[0] === false, peakBand, finalBand: st.standingRank, fellFromStar, drySpell,
     milestones: ob.ambition.reached.length, firstMilestone: ob.ambition.reached.length >= 1, score: scoreAll(g), prompts, busyYears,
     awardsAsked, forkAsked, credits: ob.credits.length, noms: ob.honours.nominations, wins: ob.honours.wins, peakMoney: ob.peakMoney, workingYears: ob.workingYears,
     leads: ob.credits.filter((c) => c.part === 'the lead').length, peakHeat,

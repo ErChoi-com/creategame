@@ -57,9 +57,9 @@ describe('a whole game', () => {
     for (const f of bad) console.log(`${f.check}: ${f.detail}\n  ${graph(line(f.check.split(': ')[1] as string))}`);
     const failed = bad.map((f) => f.check);
     // Faults this test found and nobody has fixed yet (studio-economy-plan.md §5): series pile up and almost
-    // never end, stars multiply in the first decades, and the starting cast holds more Affection than the rules
-    // ever give. The list must match exactly, so a fix or a new fault shows.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_affection_mean']);
+    // never end. The starting cast also holds more Affection than the rules ever give; that fall is accepted.
+    // The list must match exactly, so a fix or a new fault shows.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_affection_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

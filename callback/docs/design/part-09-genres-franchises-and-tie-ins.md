@@ -53,6 +53,11 @@ Every quarter, for each genre g:
     GenreDemand[g] clamped to [15, 95]
 ```
 
+*TypeScript engine:* demand moves once a year. It drifts back toward 50 with noise, takes the era's
+turns, and follows the year's films. Each genre's films are scored by how far they earned above or
+below cost, then measured against the average genre that year. A genre rises only by doing better
+than the others, so average demand doesn't climb when the whole market does well.
+
 **Verified over 400 genre-histories of 60 years each:**
 
 | Metric | Result |

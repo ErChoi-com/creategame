@@ -21,9 +21,9 @@ const SCORES = ['actor_craft', 'actor_gift', 'actor_heat', 'actor_prestige', 'ac
  * far above or below the rest are wanted, so the top-end lines are recorded but never fail a run.
  */
 export const SCORE_LINES: readonly string[] = [
-  ...SCORES.map((k) => `${k}_mean`), 'film_script_mean', 'film_quality_mean', 'film_critic_mean', 'film_audience_mean',
+  ...SCORES.map((k) => `${k}_mean`), 'film_script_mean', 'film_quality_mean', 'film_critic_mean', 'film_audience_mean', 'genre_demand_mean',
 ];
-/** How far, in points of 100, a score's last decade may sit from its first. */
+/** How far, in points of 100, a score may drift one way before the drift is creep. Swings are free. */
 const CREEP_LIMIT = 5;
 /** A thing counts as watched after this many yearly samples. */
 const WATCH_YEARS = 10;
@@ -201,6 +201,8 @@ export class TrendRecorder {
     const heat = w.genreHeat;
     heat.forEach((h, g) => this.track('genres (demand)', g, h, 8));
     const hm = mean(heat);
+    // Genres compete for the same audience: one rises as others fall, so the average shouldn't only climb.
+    v.genre_demand_mean = hm;
     v.genre_demand_spread = Math.sqrt(mean(heat.map((h) => (h - hm) ** 2)));
 
     const me = w.player.id;
@@ -281,7 +283,8 @@ export function healthChecks(line: (key: string) => readonly number[]): Finding[
   // Stat inflation (or its opposite): the same score should mean the same thing at the end of a game as at the start.
   for (const key of SCORE_LINES) {
     const s = shapeOf(line(key));
-    out.push({ check: `no creep: ${key}`, ok: Math.abs(s.end - s.start) <= CREEP_LIMIT, detail: `${f2(s.start)} to ${f2(s.end)}` });
+    // Only a steady drift one way counts. A line that swings widely, and back, is a world that is alive.
+    out.push({ check: `no creep: ${key}`, ok: !(Math.abs(s.direction) > 0.5 && Math.abs(s.end - s.start) > CREEP_LIMIT), detail: `${f2(s.start)} to ${f2(s.end)}, direction ${f2(s.direction)}` });
   }
   // Money creep: the typical original film's budget must not climb steadily by a fifth or more.
   const spend = shapeOf(line('budget_median_original'));

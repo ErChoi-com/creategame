@@ -15,7 +15,7 @@ import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage
 import { deathChance, retireChance } from '../life/mortality.ts';
 import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendingPaid, spendYear } from '../life/money.ts';
 import { clashed } from '../contacts/edges.ts';
-import { nextHeat, turnEra } from '../world/genres.ts';
+import { nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
@@ -328,7 +328,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       studioProfits[st] = (studioProfits[st] as number) + profit;
     }
   }
-  const hits = sums.map((s, g) => ((counts[g] as number) ? s / (counts[g] as number) : 0));
+  const hits = relativeHits(sums, counts);
   const r = stream(seed, Purpose.era, 0, year);
   let heat = nextHeat(d.field('genreHeat'), hits, r);
   if (year >= d.field('nextEraYear')) {

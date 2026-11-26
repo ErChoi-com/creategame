@@ -1,6 +1,7 @@
 /** design/studio-economy-plan.md and part-08 §8.2: studios decide with money in mind. */
 import { describe, expect, it } from 'vitest';
 import { budgetReach, slateBudget } from '../src/game/market.ts';
+import { relativeHits } from '../src/world/genres.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../src/studio/studios.ts';
@@ -38,6 +39,18 @@ describe('studio economy', () => {
       });
       expect(under).toBeCloseTo(place, 2);
     }
+  });
+
+  // Bug: a genre's year was scored against a fixed break-even, and the market earns a little over it, so
+  // demand for every genre climbed year after year (about 53 to 62), which lifted every film's run again.
+  it('moves demand between genres, not up for all of them', () => {
+    // Every genre did equally well: none moves, however well that was.
+    expect(relativeHits([2.4, 1.2, 0.6], [8, 4, 2])).toEqual([0, 0, 0]);
+    const hits = relativeHits([4, 1, -2, 0], [5, 5, 5, 0]);
+    expect(hits[0]).toBeGreaterThan(hits[1] as number);
+    expect(hits[1]).toBeGreaterThan(hits[2] as number);
+    expect((hits[0] as number) + (hits[1] as number) + (hits[2] as number)).toBeCloseTo(0);
+    expect(hits[3]).toBe(0);
   });
 
   it('measures a budget from the Micro tier to the Tentpole tier', () => {
