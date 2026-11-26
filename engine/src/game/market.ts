@@ -90,8 +90,9 @@ export function willingness(p: Reader, i: number, kind: number): number {
   return clamp(0.35 + p.get(`k${kind}` as Col, i) / 40, 0.35, 2.5);
 }
 
+/** The ages each type of part is written for (part-04 §4.9). Everyman and character parts, most of the small ones, start at 18. */
 const TYPE_AGES: Record<string, readonly [number, number]> = {
-  hero: [24, 46], romantic: [19, 36], villain: [28, 62], everyman: [24, 58], character: [26, 78], authority: [44, 80],
+  hero: [24, 46], romantic: [19, 36], villain: [28, 62], everyman: [18, 58], character: [18, 78], authority: [44, 80],
 };
 
 interface Band { ids: number[]; cum: number[]; names: number[] }
