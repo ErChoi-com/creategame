@@ -431,6 +431,15 @@ function directing(g: Game, r: () => number): Move[] {
   return out;
 }
 
+/**
+ * Extra leads on the film you direct. The usual parts fill first and only a name past them forces a rewrite (§14.11),
+ * so one random casting a turn seldom gets there: these are named together, at prices the film can carry.
+ */
+function extraLeads(g: Game): Move[] {
+  return g.projects().slice(0, 1).flatMap((p) => g.find('person', { role: 'actor', salary: { max: g.state.films.get('budget', p.film) / 10 } }, { sort: '-salary', limit: 5 })
+    .rows.filter((x) => x.id !== me(g)).map((x): Move => ({ op: 'cast', film: p.film, billing: 0, person: Number(x.id) })));
+}
+
 const OPTIONAL_UNIT: Partial<Record<Move['op'], string>> = { cast: 'action:name_cast', style: 'action:shoot_style' };
 
 export interface RunConfig {
@@ -579,6 +588,7 @@ export function career(seed: number, profile: string, cfg: RunConfig, cov: Cover
         const choices = performs(g).filter((c) => !c.units.includes('action:retire'));
         if (choices.length) play(weighted(r, choices, (c) => c.units[0]!, cov).move);
       }
+      if (!cov.count('action:rewrite_script')) for (const m of extraLeads(g)) play(m, true);
       const extra = directing(g, r);
       // A facade method not yet called goes first.
       const fresh = extra.find((m) => m.op === 'call' && !cov.count(`method:${m.method}`));
