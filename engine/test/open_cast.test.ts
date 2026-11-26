@@ -1,0 +1,147 @@
+/** open-calendar §14.3: a film you direct can have any number of parts, and extra ones cost something (§7.4, §7.6). */
+import { describe, expect, it } from 'vitest';
+import { Game } from '../src/game/index.ts';
+import { resolveReception } from '../src/actor/reception.ts';
+import { fromSave, toSave } from '../src/game/save.ts';
+import { addedPartScriptLoss } from '../src/director/notes.ts';
+import { BILLING_WEIGHT } from '../src/actor/standing.ts';
+import { billingShares } from '../src/game/production.ts';
+import { splitVote } from '../src/game/yearly.ts';
+import { FILMS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
+import { Table } from '../src/core/store.ts';
+
+const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 2 });
+
+/** A film you paid for, with you named for each billing given. */
+function selfMade(seed: number, billings: readonly number[]): { g: Game; film: number } {
+  const g = start(seed);
+  g.adminSetPlayer({ cash: 500 });
+  g.perform('pitch:self_finance');
+  const film = g.state.player.bookings.find((b) => b.directing)!.film;
+  for (const billing of billings) g.castNamed(film, billing, g.state.player.id);
+  return { g, film };
+}
+
+const advanceUntil = (g: Game, done: () => boolean): void => {
+  for (let k = 0; k < 24 && !done(); k++) {
+    for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
+    g.advance();
+  }
+};
+
+const rows = (g: Game, film: number): number[] => {
+  const from = g.state.films.get('cast0', film);
+  return Array.from({ length: g.state.films.get('castN', film) }, (_, k) => from + k);
+};
+
+/** Working actors who are not you. */
+function others(g: Game, n: number): number[] {
+  const out: number[] = [];
+  const p = g.state.people;
+  for (let i = 0; i < p.count && out.length < n; i++) {
+    if (i !== g.state.player.id && p.get('role', i) & ROLE.actor && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) out.push(i);
+  }
+  return out;
+}
+
+describe('any number of parts', () => {
+  // Bug: naming one more person than the film usually has silently dropped the first one named.
+  it('keeps everyone you name, makes the extra parts, and puts their fees on the budget and your bill', () => {
+    const { g, film } = selfMade(3, []);
+    const names = others(g, 8);
+    for (const id of names) g.castNamed(film, 0, id, 0.5);
+    expect(g.state.player.named.filter((n) => n.film === film).map((n) => n.person)).toEqual(names);
+    const cash = g.state.people.get('cash', g.state.player.id);
+    advanceUntil(g, () => g.state.films.get('castN', film) > 0 || g.state.films.get('stage', film) === STAGE.dead);
+    expect(g.state.films.get('stage', film)).not.toBe(STAGE.dead);
+    const leads = rows(g, film).filter((row) => g.state.cast.get('billing', row) === 0);
+    expect(leads.length).toBe(names.length);
+    const extra = g.state.films.get('extraPay', film);
+    // Seven of the eight are beyond the usual single lead; each who said yes was paid in full.
+    const signed = leads.slice(1).filter((row) => g.state.cast.get('person', row) >= 0);
+    expect(signed.every((row) => names.includes(g.state.cast.get('person', row)))).toBe(true);
+    expect(extra).toBeCloseTo(0.5 * signed.length, 3);
+    expect(signed.length).toBeGreaterThan(0);
+    expect(g.state.people.get('cash', g.state.player.id)).toBeLessThan(cash);
+  });
+
+  it('naming the same person again changes the offer and adds no part', () => {
+    const { g, film } = selfMade(3, []);
+    const id = others(g, 1)[0]!;
+    g.castNamed(film, 1, id, 0.2);
+    g.castNamed(film, 1, id, 0.4);
+    expect(g.state.player.named.filter((n) => n.film === film)).toEqual([{ film, billing: 1, person: id, salary: 0.4 }]);
+  });
+
+  it('extra salaries are a cost, and sell no more tickets', () => {
+    const base = { script: 60, directorSkill: 60, craft: 60, genre: 'drama', budget: 20, directorPrestige: 50, staleness: 0, starPower: 40, demand: 50 };
+    const plain = resolveReception(base, [0, 0, 0, 0]);
+    const crowded = resolveReception({ ...base, extraPay: 10 }, [0, 0, 0, 0]);
+    expect(crowded.gross).toBe(plain.gross);
+    expect(crowded.roi).toBeLessThan(plain.roi);
+  });
+
+  it('a crowded billing shares the screen, and the film saves and loads', () => {
+    // You hold every extra part yourself, so each one is certain to be filled.
+    const usual = selfMade(3, [0]);
+    const { g, film } = selfMade(3, [0]);
+    for (const id of others(g, 30)) g.castNamed(film, 2, id, 0.01);
+    for (const x of [usual, { g, film }]) advanceUntil(x.g, () => !x.g.state.live.includes(x.film));
+    const released = (x: Game, id: number) => x.events().find((e) => e.kind === 'released' && e.data.film === id);
+    expect(released(g, film)).toBeDefined();
+    const cast = released(g, film)!.data.cast as number[][];
+    expect(cast.filter((r) => r[1] === 2).length).toBeGreaterThan(rows(usual.g, usual.film).filter((r) => usual.g.state.cast.get('billing', r) === 2).length);
+    const back = fromSave(toSave(g.state));
+    expect(back.films.get('castN', film)).toBe(g.state.films.get('castN', film));
+    expect(back.films.get('extraPay', film)).toBe(g.state.films.get('extraPay', film));
+  });
+
+  it('extra leads strain a script far more than extra small parts, and a better writer loses less', () => {
+    const { lead, bit } = BILLING_WEIGHT;
+    expect(addedPartScriptLoss(lead, 50)).toBeCloseTo(4);
+    expect(addedPartScriptLoss(lead, 50)).toBeCloseTo(5 * addedPartScriptLoss(bit, 50));
+    expect(addedPartScriptLoss(lead, 90)).toBeLessThan(addedPartScriptLoss(lead, 40));
+    expect(addedPartScriptLoss(lead, 100)).toBeGreaterThan(0);
+  });
+
+  // Bug: an automatic writer, hired after the extras signed, wrote over the loss.
+  it('each added lead who signs takes their share off the finished script, once', () => {
+    const plain = selfMade(3, [0]);
+    const crowd = selfMade(3, [0]);
+    for (const id of others(crowd.g, 12)) crowd.g.castNamed(crowd.film, 0, id, 1);
+    for (const x of [plain, crowd]) advanceUntil(x.g, () => x.g.state.films.get('castN', x.film) > 0);
+    const writer = crowd.g.state.films.get('writer', crowd.film);
+    expect(writer).toBe(plain.g.state.films.get('writer', plain.film));
+    // You hold the usual lead, so every other lead who signed is an added one.
+    const added = rows(crowd.g, crowd.film).filter((row) => crowd.g.state.cast.get('billing', row) === 0 && ![-1, crowd.g.state.player.id].includes(crowd.g.state.cast.get('person', row))).length;
+    expect(added).toBeGreaterThan(0);
+    const lost = plain.g.state.films.get('script', plain.film) - crowd.g.state.films.get('script', crowd.film);
+    expect(lost).toBeCloseTo(added * addedPartScriptLoss(BILLING_WEIGHT.lead, crowd.g.state.people.get('craft', writer)), 1);
+  });
+
+  it('a billing shares the screen only past its usual size', () => {
+    // A studio picture usually has one lead, two supporting and two small parts.
+    expect(billingShares('studio', [0, 1, 1, 2])).toEqual(billingShares('studio', [0, 1, 1, 2, 2]));
+    const [lead, supporting, bit] = billingShares('studio', [0, 1, 1, 2, 2]);
+    expect(billingShares('studio', [0, 0, 0, 0, 1, 1, 2, 2])).toEqual([lead! / 4, supporting, bit]);
+  });
+
+  it('two nominees from one film split the vote, and a rival can pass them', () => {
+    const out = splitVote([{ film: 1, buzz: 80 }, { film: 2, buzz: 75 }, { film: 1, buzz: 70 }]);
+    expect(out.map((e) => [e.film, e.buzz])).toEqual([[2, 75], [1, 71], [1, 61]]);
+  });
+
+  it('a save from before this, with one byte per cast size, loads with the same casts', () => {
+    const g = start(3);
+    const s = toSave(g.state);
+    const narrow = Table.restore(FILMS, s.snapshot.films as { count: number; cols: Record<string, string> });
+    const sizes = Array.from({ length: narrow.count }, (_, i) => narrow.get('castN', i));
+    const cols = { ...(s.snapshot.films as { cols: Record<string, string> }).cols };
+    cols.castN = btoa(String.fromCharCode(...sizes));
+    delete cols.extraPay;
+    const old = { ...s, snapshot: { ...s.snapshot, films: { count: narrow.count, cols } } };
+    const back = fromSave(old);
+    expect(Array.from({ length: narrow.count }, (_, i) => back.films.get('castN', i))).toEqual(sizes);
+    expect(back.films.get('budget', 0)).toBe(g.state.films.get('budget', 0));
+  });
+});

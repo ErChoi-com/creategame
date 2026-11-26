@@ -7,9 +7,9 @@
  */
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
-import { drift, nextDrive, type Weights } from '../actor/ambition.ts';
+import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
 import { legibility, topIndex } from '../actor/persona.ts';
-import { AFFECTION_DECAY, BILLING_WEIGHT, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
+import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
@@ -21,7 +21,8 @@ import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
-import { BILLING, FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { FLAG, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { billingShares, filledBillings } from './production.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -63,6 +64,13 @@ function entries(d: WorldDraft, seed: number, year: number): Entry[] {
     }
   }
   return out;
+}
+
+/** §4.11: two nominees from one film in one category split its voters. Both lose ground, which can cost them the win. */
+export const VOTE_SPLIT = 9;
+export function splitVote<T extends { readonly film: number; buzz: number }>(nominees: readonly T[]): T[] {
+  const split = nominees.map((e) => (nominees.some((o) => o !== e && o.film === e.film) ? { ...e, buzz: e.buzz - VOTE_SPLIT } : e));
+  return split.sort((a, b) => b.buzz - a.buzz);
 }
 
 /** Phase 1: if the player is in contention, they are asked whether to campaign (§4.11). */
@@ -109,7 +117,7 @@ export function awards(d: WorldDraft, seed: number): void {
   for (const cat of ['lead', 'supporting'] as const) {
     const ranked = all.filter((e) => e.category === cat).sort((a, b) => b.buzz - a.buzz);
     const seen = new Set<number>();
-    const nominees = ranked.filter((e) => (seen.has(e.person) ? false : (seen.add(e.person), true))).slice(0, 5);
+    const nominees = splitVote(ranked.filter((e) => (seen.has(e.person) ? false : (seen.add(e.person), true))).slice(0, 5));
     for (const e of ranked.slice(5, 9)) {
       honour(d, e.person, 1);
       d.emit('honour', [e.person], { film: e.film, kind: 'critics', category: cat }, [f.get('ev', e.film)]);
@@ -307,9 +315,10 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const gross = f.get('gross', film);
     const budget = f.get('budget', film);
     totalGrossYear += gross;
+    const share = billingShares(KINDS[f.get('kind', film)] as FilmKind, filledBillings(d, film));
     for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) {
       if (cast.get('person', row) < 0) continue;
-      const bw = BILLING_WEIGHT[BILLING[cast.get('billing', row)] ?? 'bit'];
+      const bw = share[cast.get('billing', row)] as number;
       const seen = bw * reach(budget);
       part.weight += bw;
       part.critic += bw * f.get('critic', film);

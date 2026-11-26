@@ -848,14 +848,34 @@ your bankability helps finance it, and your performance and the edit are both yo
   same way a fee already does; no new formula.
 - **Crew follows the same rules.** Cinematographer, editor, composer, production designer and first
   AD are named by you, or filled for you.
+- **A film can have any number of parts** (user, 2026-11-25; TypeScript engine). Each kind has a usual
+  cast. Naming more people than that adds parts. Naming someone never replaces another name: to
+  swap, hand the billing back first. The costs and gains:
+  - An added part's whole fee goes on the budget, and you pay it on a film you pay for. It is a cost
+    only: it adds nothing to the film's scale, so it sells no tickets and no overrun grows it.
+  - Each added part raises the shoot's `chaos` by 0.04 to 0.13, more for a bigger name (§7.6).
+  - The script has to be written for each added person who signs, so it loses points once casting
+    ends and the writer is settled: 4 (what
+    the "Strengthen the ensemble" note gives) times the part's billing weight (lead 1, supporting
+    0.55, small 0.2), times `1.5 - writer's craft / 100`. An extra lead costs five times an extra
+    small part. Losses add up part by part.
+  - Screen time is limited. When a billing holds more people than usual, they share its weight, so
+    each gets less Standing, Persona and notices from the film.
+  - The film is sold on the biggest name among its leads.
+  - Two nominees from one film in one category both lose 9 (§4.11). This applies to every film.
+  - Everyone you work with takes one of your contact places, so a big cast can push out weaker ones.
+  - If someone you add says no, the part is dropped. Nobody else is cast in it.
+  - Not built: a studio has no say over what you add to its film beyond judging the result, and §7.6's
+    25%-over-budget penalty is not wired. Without a shoot style, `chaos` changes only which on-set
+    moments happen, because the overrun is computed only for a styled shoot.
 - **If you skip casting, a casting director fills the parts.** The automatic filling in `castFilm`
   is that casting director. A news line says so.
 - **Studios have their own tendencies.** Each studio greenlights by its own taste and risk, and
   gives notes through development and shooting. Notes are news; at most one prompted note per
   film per phase.
 
-Status: naming (including yourself) and the casting director are built. Salary offers, crew and
-studio tendencies are not built yet.
+Status: naming (including yourself), any number of parts and the casting director are built. Salary
+offers, crew and studio tendencies: see §15.
 
 ### 14.10 Prompt budget
 

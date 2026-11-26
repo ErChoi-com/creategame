@@ -138,3 +138,8 @@ export function resolveEditCut(
     notorietyGain: 0,
   };
 }
+
+/** §7.6: each name added to a package raises chaos, more for a bigger name. */
+export function ensembleChaos(bankability: number): number {
+  return 0.04 + (0.13 - 0.04) * Math.min(1, Math.max(0, bankability) / 100);
+}

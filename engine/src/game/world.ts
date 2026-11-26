@@ -41,7 +41,7 @@ export const FILMS = {
   studio: 'i16', director: 'i32', genre: 'u8', kind: 'u8', budget: 'f32', script: 'f32', stage: 'u8',
   start: 'i32', quarters: 'u8', release: 'i32', franchise: 'i32', installment: 'u8',
   quality: 'f32', critic: 'f32', audience: 'f32', gross: 'f32', roi: 'f32',
-  cast0: 'i32', castN: 'u8', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
+  cast0: 'i32', castN: 'u16', honours: 'u8', chaos: 'f32', reserved: 'i32', ev: 'i32',
   momentum: 'f32', shootStyle: 'u8', dirFee: 'f32', dirPoints: 'f32',
   /** Who wrote the script (§7.4); -1 for nobody we know. */
   writer: 'i32',
@@ -49,6 +49,8 @@ export const FILMS = {
   draftQ: 'i32',
   /** The jobs the studio fills itself on your film (bits, studio/tendencies JOBS); set when you take the film. */
   studioPicks: 'u8',
+  /** Fees of the parts you added beyond the usual cast, in $M. In `budget`, but they put nothing on screen. */
+  extraPay: 'f32',
 } as const satisfies Schema;
 
 export const CAST = {

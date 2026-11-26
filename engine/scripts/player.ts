@@ -5,7 +5,8 @@
  * player wants, the way a person reads an offer card.
  */
 import type { Ambition, ChoiceView, Game, InboxView } from '../src/game/index.ts';
-import { FILM_FLAGS } from '../src/game/world.ts';
+import { FILM_FLAGS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
+import { quote } from '../src/actor/standing.ts';
 
 function offerScore(o: ChoiceView, ambition: Ambition): number {
   const t = `${o.label} ${o.detail}`;
@@ -89,14 +90,29 @@ export interface CareerStats {
   readonly peakHeat: number;
   readonly partNotices: readonly number[];
   readonly bitNotices: readonly number[];
-  /** [script, critic] of each released film you directed. */
-  readonly directed: readonly (readonly [number, number])[];
+  /** [script, critic, return on cost, fees of added parts] of each released film you directed. */
+  readonly directed: readonly (readonly [number, number, number, number])[];
   /** Main-line sequels released in this world during the career, and how many kept the previous lead. */
   readonly sequels: readonly [number, number];
 }
 
 /** Calendar reasons that fill a quarter without being work. */
 const NOT_WORK = new Set(['Meeting agents', 'Pitching', 'Developing a script', 'Polishing a script', 'Away from it all', 'Recovering from the transformation', 'Busy']);
+
+/**
+ * The biggest names whose asking price is under a tenth of the budget, best first. An experiment's
+ * reading of the world (`+bigcast`), not something the UI-like player does.
+ */
+function biggestAffordable(g: Game, budget: number, n: number): number[] {
+  const p = g.state.people;
+  const found: [number, number][] = [];
+  for (let i = 0; i < p.count; i++) {
+    if (i === g.state.player.id || !(p.get('role', i) & ROLE.actor) || (p.get('flags', i) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    const asks = quote({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) }, 50);
+    if (asks <= budget / 10) found.push([asks, i]);
+  }
+  return found.sort((a, b) => b[0] - a[0]).slice(0, n).map((x) => x[1]);
+}
 
 /** Play one whole career with the UI-like policy. */
 export function playCareer(g: Game, ambition: Ambition, background: string, seed: number, off: Off = new Set(), afterAdvance: (g: Game) => void = () => {}): CareerStats {
@@ -119,6 +135,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   let busyThisYear = false;
   let lastPitch = -10;
   let lastSeek = -10;
+  const crowded = new Set<number>();
   for (let guard = 0; guard < 6000 && !g.isOver(); guard++) {
     // Re-read the inbox after each answer: one answer can make another item's options clash (a booked quarter).
     for (let guard = 0, item = g.inbox()[0]; item && guard < 20; guard++, item = g.inbox()[0]) {
@@ -167,6 +184,16 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       }
     }
     for (const x of g.calendar().quarters) if (x.what && !NOT_WORK.has(x.what)) workYears.add(Number(x.label.split(' ')[1]));
+    // on=bigcast: name four leads on every film you direct, the biggest names the budget allows.
+    if (off.has('+bigcast')) {
+      for (const proj of g.projects()) {
+        if (crowded.has(proj.film) || g.state.films.get('stage', proj.film) !== STAGE.casting) continue;
+        crowded.add(proj.film);
+        for (const id of biggestAffordable(g, g.state.films.get('budget', proj.film), 4)) {
+          try { g.castNamed(proj.film, 0, id); } catch { /* the studio picks this part */ }
+        }
+      }
+    }
     const out = g.advance();
     afterAdvance(g);
     const now = g.status();
@@ -210,7 +237,7 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     leads: ob.credits.filter((c) => c.part === 'the lead').length, peakHeat,
     partNotices: rows.filter((x) => (x[1] as number) <= 1).map((x) => x[3] as number), bitNotices: rows.filter((x) => (x[1] as number) > 1).map((x) => x[3] as number),
     sequels: leadKept(g),
-    directed: g.events().filter((e) => e.kind === 'released' && e.data.director === g.state.player.id).map((e) => [g.state.films.get('script', e.data.film as number), e.data.critic as number] as const),
+    directed: g.events().filter((e) => e.kind === 'released' && e.data.director === g.state.player.id).map((e) => [g.state.films.get('script', e.data.film as number), e.data.critic as number, g.state.films.get('roi', e.data.film as number), g.state.films.get('extraPay', e.data.film as number)] as const),
   };
 }
 

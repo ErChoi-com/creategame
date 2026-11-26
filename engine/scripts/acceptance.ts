@@ -12,18 +12,31 @@ import { playCareer, type CareerStats } from './player.ts';
 const BACKGROUNDS: BackgroundKey[] = ['drama_school', 'internet_famous', 'stage_veteran', 'industry_family'];
 
 /** Seeds are 1000 + offset + k. A second offset checks a result is not fitted to one seed set. */
-function job(k: number, offset = 0): { seed: number; ambition: Ambition; background: BackgroundKey } {
-  return { seed: 1000 + offset + k, ambition: AMBITIONS[k % 6] as Ambition, background: BACKGROUNDS[Math.floor(k / 6) % 4] as BackgroundKey };
+function job(k: number, offset = 0, only?: Ambition): { seed: number; ambition: Ambition; background: BackgroundKey } {
+  return { seed: 1000 + offset + k, ambition: only ?? (AMBITIONS[k % 6] as Ambition), background: BACKGROUNDS[Math.floor(k / 6) % 4] as BackgroundKey };
 }
 
-/** Parses `off=a,b` into a set of switched-off behaviours (see scripts/player.ts). */
+/**
+ * Parses `off=a,b` (behaviours switched off) and `on=c` (experiments switched on, stored as `+c`);
+ * see scripts/player.ts. `only=voice` plays every career with that ambition.
+ */
 function offSet(args: readonly string[]): Set<string> {
-  return new Set((args.find((a) => a.startsWith('off=')) ?? '').slice(4).split(',').filter(Boolean));
+  const list = (key: string): string[] => (args.find((a) => a.startsWith(key)) ?? '').slice(key.length).split(',').filter(Boolean);
+  return new Set([...list('off='), ...list('on=').map((x) => `+${x}`), ...list('only=').map((x) => `only:${x}`)]);
+}
+
+/** The switches as arguments again, for the worker processes. */
+function switchArgs(off: ReadonlySet<string>): string[] {
+  const pick = (key: string, test: (x: string) => boolean, strip: number): string[] => {
+    const found = [...off].filter(test).map((x) => x.slice(strip));
+    return found.length ? [`${key}=${found.join(',')}`] : [];
+  };
+  return [...pick('off', (x) => !x.startsWith('+') && !x.startsWith('only:'), 0), ...pick('on', (x) => x.startsWith('+'), 1), ...pick('only', (x) => x.startsWith('only:'), 5)];
 }
 
 async function worker(from: number, to: number, size: 'small' | 'medium' | 'full', offset: number, off: Set<string>): Promise<void> {
   for (let k = from; k < to; k++) {
-    const j = job(k, offset);
+    const j = job(k, offset, [...off].find((x) => x.startsWith('only:'))?.slice(5) as Ambition | undefined);
     // A career that throws must say so: a silent drop skews every measure.
     try {
       const g = Game.create({ seed: j.seed, background: j.background, ambition: j.ambition, size });
@@ -102,7 +115,7 @@ function report(all: CareerStats[]): void {
   const own = all.filter((c) => c.ambition === 'voice').flatMap((c) => c.directed);
   const sequels = all.reduce((s, c) => s + c.sequels[0], 0);
   console.log(`  sequels that kept their lead: ${pct(all.reduce((s, c) => s + c.sequels[1], 0), sequels)} of ${sequels}`);
-  console.log(`  voice careers, films you directed: ${own.length}; mean script ${mean(own.map((x) => x[0]))}; mean critic ${mean(own.map((x) => x[1]))}`);
+  console.log(`  voice careers, films you directed: ${own.length}; mean script ${mean(own.map((x) => x[0]))}; mean critic ${mean(own.map((x) => x[1]))}; median return on cost ${median(own.map((x) => x[2])).toFixed(2)}; with added parts that signed ${pct(own.filter((x) => x[3] > 0).length, own.length)}`);
 }
 
 async function main(): Promise<void> {
@@ -116,8 +129,7 @@ async function main(): Promise<void> {
   const size = args[2] ?? 'medium';
   const offset = Number(args[3] ?? 0);
   const off = offSet(args);
-  const offList = [...off].join(',');
-  if (off.size) console.log(`switched off: ${offList}`);
+  if (off.size) console.log(`switches: ${switchArgs(off).join(' ')}`);
   const per = Math.ceil(careers / workers);
   const t0 = performance.now();
   const results: CareerStats[] = [];
@@ -125,7 +137,7 @@ async function main(): Promise<void> {
     const from = w * per;
     const to = Math.min(careers, from + per);
     if (from >= to) return resolve();
-    const child = spawn('npx', ['vite-node', 'scripts/acceptance.ts', '--worker', String(from), String(to), size, String(offset), ...(off.size ? [`off=${offList}`] : [])], { shell: true });
+    const child = spawn('npx', ['vite-node', 'scripts/acceptance.ts', '--worker', String(from), String(to), size, String(offset), ...switchArgs(off)], { shell: true });
     let buf = '';
     child.stdout.on('data', (b) => {
       buf += b.toString();

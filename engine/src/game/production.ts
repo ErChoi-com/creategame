@@ -18,7 +18,7 @@ import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
 import { condition } from '../life/mortality.ts';
 import { ensure, workedTogether } from '../contacts/edges.ts';
-import { KIND_GATEKEEPER } from '../studio/studios.ts';
+import { KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeBudget, isPlayer, player, setPlayer } from './inbox.ts';
@@ -33,6 +33,23 @@ const r1 = (x: number): number => Math.round(x * 10) / 10;
 const r2 = (x: number): number => Math.round(x * 100) / 100;
 /** Money in $M to three decimals: $1K resolution, so a $8K fee logs as 0.008, not 0.01. */
 const r3 = (x: number): number => Math.round(x * 1000) / 1000;
+
+/**
+ * What each billing counts for on this film. Screen time is limited: when a billing holds more people
+ * than a film of its kind usually has, they share it (open-calendar §14.3).
+ */
+export function billingShares(kind: FilmKind, billings: readonly number[]): number[] {
+  const held = [0, 0, 0];
+  for (const b of billings) held[b]!++;
+  return BW.map((w, b) => w * Math.min(1, KIND_SLOTS[kind][b]! / Math.max(1, held[b]!)));
+}
+
+/** The billings of the parts someone holds on a film. */
+export function filledBillings(w: { readonly films: { get(c: 'cast0' | 'castN', i: number): number }; readonly cast: { get(c: 'person' | 'billing', i: number): number } }, film: number): number[] {
+  const out: number[] = [];
+  for (let row = w.films.get('cast0', film), end = row + w.films.get('castN', film); row < end; row++) if (w.cast.get('person', row) >= 0) out.push(w.cast.get('billing', row));
+  return out;
+}
 
 function vec(d: WorldDraft, i: number, prefix: 'g' | 't', n: number): number[] {
   return Array.from({ length: n }, (_, k) => d.people.get(`${prefix}${k}` as Col, i));
@@ -88,7 +105,8 @@ export function shoot(d: WorldDraft, seed: number): void {
       const rStyle = stream(seed, Purpose.shootStyle, film, q);
       const overagePct = calculateOverage(p.get('drive', dir), f.get('chaos', film), p.get('craft', dir), rStyle.gauss(0, 0.05));
       if (overagePct > 0) {
-        changeBudget(d, film, f.get('budget', film) * (1 + overagePct * 0.4));
+        // An overrun is on what reaches the screen. The added parts' fees are already agreed.
+        changeBudget(d, film, (f.get('budget', film) - f.get('extraPay', film)) * (1 + overagePct * 0.4) + f.get('extraPay', film));
       }
     }
     f.set('stage', film, STAGE.post);
@@ -125,16 +143,20 @@ export function release(d: WorldDraft, seed: number): void {
     const r = stream(seed, Purpose.release, film);
     const kind = KINDS[f.get('kind', film)] as FilmKind;
     const genre = GENRES[f.get('genre', film)] ?? 'drama';
-    const budget = f.get('budget', film);
+    // `spent` is the money. `budget` is what of it reaches the screen: the film's scale.
+    const spent = f.get('budget', film);
+    const extraPay = f.get('extraPay', film);
+    const budget = spent - extraPay;
     const c0 = f.get('cast0', film);
     const n = f.get('castN', film);
+    const share = billingShares(kind, filledBillings(d, film));
     let wsum = 0;
     let craft = 0;
     let lead = -1;
     for (let k = 0; k < n; k++) {
       const i = c.get('person', c0 + k);
       if (i < 0) continue;
-      const bw = BW[c.get('billing', c0 + k)] as number;
+      const bw = share[c.get('billing', c0 + k)] as number;
       wsum += bw;
       craft += bw * c.get('perf', c0 + k);
       if (lead < 0 && c.get('billing', c0 + k) === 0) lead = i;
@@ -142,7 +164,13 @@ export function release(d: WorldDraft, seed: number): void {
     craft = wsum > 0 ? craft / wsum : 45;
     const dir = f.get('director', film);
     const dirSkill = dir >= 0 ? directorSkill(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45;
-    const leadStanding = lead >= 0 ? { heat: p.get('heat', lead), prestige: p.get('prestige', lead), affection: p.get('affection', lead), notoriety: p.get('notoriety', lead) } : { heat: 10, prestige: 10, affection: 10, notoriety: 5 };
+    // The film is sold on its biggest lead name (§7.4: the best of the attached roster).
+    let draw = -1;
+    for (let row = c0; row < c0 + n; row++) {
+      const i = c.get('person', row);
+      if (i >= 0 && c.get('billing', row) === 0) draw = Math.max(draw, starPower({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) }));
+    }
+    if (draw < 0) draw = starPower({ heat: 10, prestige: 10, affection: 10, notoriety: 5 });
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
     const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
     const studio = f.get('studio', film);
@@ -160,7 +188,7 @@ export function release(d: WorldDraft, seed: number): void {
     // Derive organic theatrical run dynamics (opening vs legs)
     const postLuck = 52 + 14 * z[0];
     const qualityEst = clamp(0.31 * f.get('script', film) + 0.22 * dirSkill + 0.29 * craft + 0.08 * productionValue(budget) + 0.1 * postLuck, 0, 100);
-    const audienceEst = clamp(0.62 * qualityEst + 0.17 * demand + 0.11 * starPower(leadStanding) + 0.06 * (100 - qualityEst) + 4.5 * z[2], 0, 100);
+    const audienceEst = clamp(0.62 * qualityEst + 0.17 * demand + 0.11 * draw + 0.06 * (100 - qualityEst) + 4.5 * z[2], 0, 100);
     const zeitgeistEst = audienceEst + 0.5 * (demand - 50) + 12 * z[3];
     const legsEst = clamp(1.7 + 0.048 * (audienceEst - 50) + 0.032 * Math.pow(Math.max(0, zeitgeistEst - 70), 1.5), 1.15, 8);
 
@@ -172,7 +200,7 @@ export function release(d: WorldDraft, seed: number): void {
       : (dir >= 0 ? Math.round((p.get('prestige', dir) - 40) * 0.5) : 0);
     const genreIdx = f.get('genre', film);
     const genreTaste = tend?.genreTaste[genreIdx] ?? 1.0;
-    const sPower = starPower(leadStanding);
+    const sPower = draw;
     const favorability = calculateStudioFavorability({
       genreTaste,
       previewQuality: qualityEst,
@@ -186,7 +214,7 @@ export function release(d: WorldDraft, seed: number): void {
     const rightsShare = calculateRightsShare(budget, distributionLeverage, legsEst, rightsNoise);
     const rec = resolveReception({
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
-      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: sPower, demand,
+      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: sPower, demand, extraPay,
     }, z, rightsShare, mktShare);
     f.set('quality', film, rec.quality);
     f.set('critic', film, rec.critic);
@@ -201,8 +229,8 @@ export function release(d: WorldDraft, seed: number): void {
     if (yours) {
       const me = player(d).id;
       // shortcut: money back is untaxed and a loss is not deductible; do taxes per film if that matters.
-      p.set('cash', me, p.get('cash', me) + Math.min(proceeds, budget));
-      p.set('yIncome', me, p.get('yIncome', me) + Math.max(0, proceeds - budget));
+      p.set('cash', me, p.get('cash', me) + Math.min(proceeds, spent));
+      p.set('yIncome', me, p.get('yIncome', me) + Math.max(0, proceeds - spent));
     }
 
     // Prestige and Affection are measured from what this world's films score (§4.3).
@@ -226,7 +254,7 @@ export function release(d: WorldDraft, seed: number): void {
       if (i < 0) continue;
       const b = c.get('billing', row);
       const billing = (BILLING[b] ?? 'bit') as Billing;
-      const bw = BW[b] as number;
+      const bw = share[b] as number;
       const nt = notices(c.get('perf', row), rec.critic, bw, r.gauss());
       c.set('notices', row, nt);
       const heat0 = p.get('heat', i);
@@ -273,7 +301,7 @@ export function release(d: WorldDraft, seed: number): void {
       const points = yours ? 0 : c.get('points', row);
       const isGross = (c.get('flags', row) & CAST_FLAGS.grossPoints) !== 0;
       const pointsKind = isGross ? 'first_dollar_gross' : 'net_points';
-      const backend = points > 0 ? calculateBackendBonus(rec.gross, budget, points, pointsKind) : 0;
+      const backend = points > 0 ? calculateBackendBonus(rec.gross, spent, points, pointsKind) : 0;
       if (backend > 0) p.set('yIncome', i, p.get('yIncome', i) + backend);
       backendPaid += backend;
       if (counts) {
@@ -334,7 +362,7 @@ export function release(d: WorldDraft, seed: number): void {
       const isDirGross = (f.get('honours', film) & FILM_FLAGS.grossPoints) !== 0;
       const dirPointsKind = isDirGross ? 'first_dollar_gross' : 'net_points';
       const dirBackend = (!yours && !isDisowned && dirPoints > 0)
-        ? calculateBackendBonus(rec.gross, budget, dirPoints, dirPointsKind)
+        ? calculateBackendBonus(rec.gross, spent, dirPoints, dirPointsKind)
         : 0;
       if (!yours) p.set('yIncome', dir, p.get('yIncome', dir) + dirBase + dirBackend);
       backendPaid += dirBackend;
@@ -353,7 +381,7 @@ export function release(d: WorldDraft, seed: number): void {
         met = rec.critic >= 66;
         deltaTrust = met ? 8 : -8;
       } else if (expectation === 'blockbuster') {
-        met = rec.roi >= 1.40 && rec.gross >= budget * 1.6;
+        met = rec.roi >= 1.40 && rec.gross >= spent * 1.6;
         deltaTrust = met ? 10 : -14;
       } else {
         met = rec.roi >= 1.05;
@@ -373,7 +401,7 @@ export function release(d: WorldDraft, seed: number): void {
         d.emit('studio_expectation', [dir], { film, expectation, met, deltaTrust, inJail });
       }
     }
-    const profit = (yours ? proceeds : rec.rightsShare * rec.gross - rec.marketing) - budget - backendPaid;
+    const profit = (yours ? proceeds : rec.rightsShare * rec.gross - rec.marketing) - spent - backendPaid;
     if (!yours) d.studios.set('cash', f.get('studio', film), d.studios.get('cash', f.get('studio', film)) + profit);
     // The writer's name is on it too (§7.4). A writer who also directed is already counted above.
     const writer = f.get('writer', film);
@@ -387,7 +415,7 @@ export function release(d: WorldDraft, seed: number): void {
     const mine = player(d).bookings.find((b) => b.film === film);
     const causes = [...(mine?.events ?? []), ...(prevRelease >= 0 ? [prevRelease] : [])];
     const ev = d.emit('released', [...new Set([...(dir >= 0 ? [dir] : []), ...(writer >= 0 ? [writer] : []), ...castOut.map((x) => x[0] as number)])], {
-      writer, film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(budget), director: dir,
+      writer, film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(spent), director: dir,
       franchise: f.get('franchise', film), installment: f.get('installment', film),
       quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r3(rec.gross), roi: r2(rec.roi),
       edit: r2(z[0]), demand: r1(demand), cast: castOut, marketing: r3(rec.marketing), profit: r3(profit), ...(yours ? { selfFinanced: true } : {}),

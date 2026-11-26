@@ -12,7 +12,9 @@ import type { ActionView } from '../core/interfaces.ts';
 import { appeal, KINDS, type FilmKind, type RoleFacts } from '../actor/ambition.ts';
 import { fee, fitScore, offerProbability, quartersFor, utility, DIRECT_OFFER_MARGIN, roleVolume, BREAKING_TYPE_THRESHOLD, typecastingPenalty } from '../actor/casting.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
-import { quote, standingScore, type Standing } from '../actor/standing.ts';
+import { BILLING_WEIGHT, bankability, quote, standingScore, type Standing } from '../actor/standing.ts';
+import { ensembleChaos } from '../director/shoot_style.ts';
+import { addedPartScriptLoss } from '../director/notes.ts';
 import { directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
@@ -598,9 +600,9 @@ export class NameCast extends WorldAction {
   override blocked(w: World): string | null {
     const f = w.films;
     if (f.get('director', this.film) !== w.player.id || f.get('stage', this.film) !== STAGE.casting) return 'You can only cast your own film while it is casting.';
-    const [nl, ns, nb] = KIND_SLOTS[KINDS[f.get('kind', this.film)] as FilmKind];
-    const slots = [nl, ns, nb][this.billing] ?? 0;
-    if (slots <= 0) return 'This film has no part like that.';
+    if (!BILLING[this.billing]) return 'There is no part like that.';
+    // `castN` is 16 bits: a count that wrapped would cut the film off from its cast.
+    if (w.player.named.filter((n) => n.film === this.film).length >= 65000) return 'No film can hold more parts than this.';
     const held = studioSays(w, this.film, BILLING[this.billing]!);
     if (held) return held;
     if (this.salary !== undefined && !(this.salary >= 0)) return 'A salary cannot be negative.';
@@ -615,23 +617,16 @@ export class NameCast extends WorldAction {
       id: this.id,
       group: 'directing',
       label: `Cast ${name} as ${BILLING[this.billing] ?? 'part'}`,
-      detail: isSelf ? 'Star in your own film. You take the role directly.' : `Name ${name} for ${BILLING[this.billing] ?? 'part'}. They decide for themselves.`,
+      detail: `${isSelf ? 'Star in your own film. You take the role directly.' : `Name ${name} for ${BILLING[this.billing] ?? 'part'}. They decide for themselves.`} Name more than a film usually has and you add parts. Each added part puts its full fee on the budget and makes the shoot harder to control. The script has to be written for them too: it gets weaker, much more for a lead than a small part, and less with a better writer. A crowded billing shares the screen, and two nominees from one film split the vote. Your biggest lead name sells the film. Everyone you work with takes a place among your contacts, so a big cast can push out weaker ones. If someone you add says no, that part is dropped.`,
       cost: 'free',
     };
   }
   apply(d: WorldDraft): void {
     const pid = player(d).id;
-    const f = d.films;
-    const kind = KINDS[f.get('kind', this.film)] as FilmKind;
-    const [nl, ns, nb] = KIND_SLOTS[kind];
-    const maxSlots = [nl, ns, nb][this.billing] ?? 1;
-    const other = player(d).named.filter((n) => !(n.film === this.film && n.billing === this.billing));
-    const sameBilling = player(d).named.filter((n) => n.film === this.film && n.billing === this.billing && n.person !== this.person);
-    while (sameBilling.length >= maxSlots) {
-      sameBilling.shift();
-    }
+    // Naming the same person for the same billing again changes the offer. Anyone else is one more part.
+    const other = player(d).named.filter((n) => !(n.film === this.film && n.billing === this.billing && n.person === this.person));
     const newEntry = { film: this.film, billing: this.billing, person: this.person, ...(this.salary !== undefined ? { salary: this.salary } : {}) };
-    setPlayer(d, () => ({ named: [...other, ...sameBilling, newEntry] }));
+    setPlayer(d, () => ({ named: [...other, newEntry] }));
     d.emit('cast_named', [pid, ...(this.person !== pid ? [this.person] : [])], { film: this.film, billing: this.billing, person: this.person });
   }
 }
@@ -1001,6 +996,12 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const gatekeeper = KIND_GATEKEEPER[kind];
   const [nLead, nSup, nBit] = KIND_SLOTS[kind];
   const slots = [...Array(nLead).fill(0), ...Array(nSup).fill(1), ...Array(nBit).fill(2)] as number[];
+  // Whoever you name beyond the usual cast is one more part. Added parts come last, so the usual draws do not move.
+  const usual = slots.length;
+  [nLead, nSup, nBit].forEach((n, billing) => {
+    const more = player(d).named.filter((x) => x.film === film && x.billing === billing).length - n;
+    for (let k = 0; k < more; k++) slots.push(billing);
+  });
   // People the director already knows are put up for parts directly (§3.4).
   const known: number[] = [];
   for (const row of slotsOf(d.edges, director)) {
@@ -1016,7 +1017,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   const playerDirects = f.get('director', film) === playerId;
   const openRows: number[] = []; // parts you left to the casting director
   const usedNamed = new Set<number>();
-  for (const billing of slots) {
+  /** The billings of the added parts that signed. */
+  const written: number[] = [];
+  for (const [slot, billing] of slots.entries()) {
+    const extra = slot >= usual;
     let type = pickType(r, kind, billing);
     const [lo, hi] = TYPE_AGES[TYPES[type] ?? 'everyman'] ?? [25, 60];
     let charAge = r.int(lo, hi);
@@ -1106,7 +1110,7 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
     // You can book something else after naming yourself: check your calendar again when casting runs.
     const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), f.get('quarters', film), film) !== null;
-    if ((!named || selfBusy) && playerDirects) openRows.push(row);
+    if (!extra && (!named || selfBusy) && playerDirects) openRows.push(row);
     if (named && !selfBusy && living(p, named.person)) {
       const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, named.person)) / 100, r.gauss());
       // A salary you offer replaces the standard fee (§14.11). The budget takes the difference, so it is not counted twice.
@@ -1115,12 +1119,22 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
       // You are always a yes. Anyone else reads the offer as any NPC would, and a busy person cannot take it.
       const says = named.person === playerId || (!busy(p, named.person, mask) && roleAppeal(d, named.person, film, billing, offer, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel());
       if (says) {
-        if (offer !== theFee) changeBudget(d, film, Math.max(0, f.get('budget', film) + offer - theFee));
+        // A usual part's standard fee is already in the budget. An added part's whole fee is new money.
+        const more = extra ? offer : offer - theFee;
+        if (more !== 0) changeBudget(d, film, Math.max(0, f.get('budget', film) + more));
+        if (extra) {
+          f.set('extraPay', film, f.get('extraPay', film) + offer);
+          written.push(billing);
+          const rise = ensembleChaos(bankability(standing(p, named.person), 50));
+          f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
+        }
         new TakeRole(row, named.person).apply(d);
         continue;
       }
       learn(p, named.person, kindIdx, false);
     }
+    // Nobody else is cast in a part you added.
+    if (extra) continue;
     for (const s of scored) {
       const cand = s.id;
       // A part you did not apply for is only offered outright, when it clears the margin (no audition).
@@ -1173,6 +1187,13 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   if (filled > 0 && f.get('stage', film) !== STAGE.dead) d.emit('cast_filled', [playerId], { film, open: filled });
   // Any job you left open is filled when casting runs, the writer included (§7.5).
   if (playerDirects && f.get('stage', film) !== STAGE.dead && f.get('writer', film) < 0) autoWriter(d, film);
+  // The script has to be written for each added person. It comes after the writer, whose draft this is.
+  if (written.length) {
+    const writer = f.get('writer', film);
+    const writerCraft = writer >= 0 ? p.get('craft', writer) : 60;
+    const loss = written.reduce((s, b) => s + addedPartScriptLoss(BILLING_WEIGHT[BILLING[b]!], writerCraft), 0);
+    f.set('script', film, clamp(f.get('script', film) - loss, 5, 98));
+  }
   if (f.get('stage', film) === STAGE.casting) f.set('stage', film, STAGE.booked);
   return offered;
 }

@@ -19,6 +19,8 @@ export interface ReceptionInputs {
   readonly staleness: number;
   readonly starPower: number;
   readonly demand: number;
+  /** Money spent that puts nothing on screen (parts added beyond the usual cast): a cost only. */
+  readonly extraPay?: number;
 }
 
 export interface Reception {
@@ -172,7 +174,7 @@ export function resolveReception(
   const zeitgeist = audience + 0.5 * (i.demand - 50) + 12 * z[3];
   const legs = clamp(1.7 + 0.048 * (audience - 50) + 0.032 * Math.pow(Math.max(0, zeitgeist - 70), 1.5), 1.15, 8);
   const gross = opening * legs;
-  const cost = i.budget + marketing;
+  const cost = i.budget + (i.extraPay ?? 0) + marketing;
   const rShare = rightsShare ?? RIGHTS_SHARE;
   const roi = cost > 0 ? (rShare * gross) / cost : 0;
   return { quality, critic, audience, opening, zeitgeist, legs, gross, roi, marketing, rightsShare: rShare };

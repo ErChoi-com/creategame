@@ -87,9 +87,18 @@ function teamFor(saved: { team?: TeamState; id: number }, people: Table<typeof P
   return { agent: { person: agent, terms: standardAgentTerms(agencyKind(quality)), quality }, publicist: null };
 }
 
+/** Saves from before any number of parts could be added hold `castN` as one byte. `extraPay` arrived with it. */
+function wideCast(snap: Snap): Table<typeof FILMS> {
+  if (snap.cols.extraPay !== undefined) return Table.restore(FILMS, snap);
+  const narrow = Table.restore({ ...FILMS, castN: 'u8' as const }, snap);
+  const d = Table.restore(FILMS, { count: snap.count, cols: { ...snap.cols, castN: '' } }).draft();
+  for (let i = 0; i < snap.count; i++) d.set('castN', i, narrow.get('castN', i));
+  return d.seal();
+}
+
 /** Saves from before writers existed: their films have no known writer (not person 0). */
 function filmsFor(snap: Snap): Table<typeof FILMS> {
-  const films = Table.restore(FILMS, snap);
+  const films = wideCast(snap);
   if (snap.cols.writer !== undefined) return films;
   const d = films.draft();
   for (let i = 0; i < films.count; i++) d.set('writer', i, -1);

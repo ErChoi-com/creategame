@@ -68,6 +68,16 @@ export const SCRIPT_NOTE_OPTIONS: Record<ScriptNoteKey, ScriptNoteOption> = {
   },
 };
 
+/**
+ * Script points lost by writing one more part into a film (open-calendar §14.11). A part weighs what its
+ * billing weighs, so a lead asks far more of the script than a small part, and each one adds its own
+ * share (§7.4: summed, not multiplied pairwise). One extra lead undoes what the ensemble note gives,
+ * for a writer of craft 50. A better writer juggles more.
+ */
+export function addedPartScriptLoss(billingWeight: number, writerCraft: number): number {
+  return SCRIPT_NOTE_OPTIONS.whole_film.scriptDelta * billingWeight * (1.5 - clamp(writerCraft, 0, 100) / 100);
+}
+
 export function resolveScriptNote(choiceKey: ScriptNoteKey, currentScript: number, currentMomentum: number) {
   const opt = SCRIPT_NOTE_OPTIONS[choiceKey] ?? SCRIPT_NOTE_OPTIONS.clarity;
   return {
