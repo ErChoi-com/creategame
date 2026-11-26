@@ -7,11 +7,13 @@ How a turn works:
      the ledger and why some actions are blocked. answer/perform/advance send the news, what is waiting in the inbox, and ONLY the status fields that changed since
      the last reply ("none" means it was cleared); no status means nothing about you changed, and {"ok":true} alone means the move worked and nothing else changed. They
      never repeat the action list. An option with no cost is free. An option named Pass means the
-     parts go to someone else, and the town notices. Contacts: history(people). Pass full:true for the complete old reply.
+     parts go to someone else, and the town notices. Contacts: history(people). Any tool that returns the hub takes full:true for the complete reply
+     (every contact, the ledger, every action with its description); it is large, so use it only when you need it.
   2. Answer every inbox item with answer(item_id, option_id). Unanswered items take their default.
   3. Optionally perform(action_id) (small work, find an agent, pitch a film...) or set_stance.
   4. advance moves time forward. It stops early when someone asks you something.
-  5. history shows your films, timeline, roads not taken and people. obituary at the end.
+  5. history looks things up: your films, a film's reviews, timeline, roads not taken, people, studios (trust and habits), ambition scores,
+     trade news (format "articles" for full pieces). obituary at the end.
 Play it as a story: describe what happens in plain words, and ask the player before every choice.
 
 Tool groups: only the core tools are listed at first. The directing tools (cast, hire_writer, my_projects, development_slate, set_shoot_style, find_person) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.

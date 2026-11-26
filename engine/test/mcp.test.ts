@@ -541,4 +541,67 @@ describe('lean replies over stdio', () => {
       expect(Array.isArray(full.actions)).toBe(true);
     } finally { s.close(); }
   }, 60_000);
+
+  it('looks up a film\'s reviews, the studios and every ambition score', async () => {
+    const s = await playSession();
+    try {
+      const id = (await s.call('new_game', { background: 'industry_family', ambition: 'voice', size: 'small', seed: 7 })).json.game_id;
+      const studios = await s.call('history', { game_id: id, view: 'studios', limit: 5 });
+      expect(studios.json.items[0]).toMatchObject({ id: expect.any(Number), name: expect.any(String), trust: expect.any(Number), risk: expect.any(Number) });
+      expect(studios.bytes).toBeLessThan(1_500);
+      const scores = await s.call('history', { game_id: id, view: 'ambitions' });
+      expect(Object.keys(scores.json).length).toBe(6);
+      for (let k = 0; k < 30; k++) {
+        const films = (await s.call('history', { game_id: id, view: 'films' })).json.items;
+        if (films.length > 0) {
+          const reviews = await s.call('history', { game_id: id, view: 'reviews', film: films[0].film });
+          expect(reviews.json).toMatchObject({ filmId: films[0].film, tomatometer: expect.any(Number) });
+          expect(reviews.json.items.length).toBeLessThanOrEqual(5);
+          return;
+        }
+        // Take whatever comes first: an offer taken becomes a film.
+        const turn = (await s.call('advance', { game_id: id, steps: 4 })).json;
+        for (const item of turn.inbox ?? []) await s.call('answer', { game_id: id, item_id: item.id, option_id: item.options[0].id });
+      }
+      throw new Error('no film was released in this life, so reviews were never read');
+    } finally { s.close(); }
+  }, 60_000);
+
+  // Bug guard: the tool list is sent with every request, so what it costs is a budget.
+  it('keeps the tool list small', async () => {
+    const { server } = await import('../mcp/play/server.ts');
+    const size = () => JSON.stringify((server.handle({ method: 'tools/list' }) as any).tools).length;
+    try {
+      server.lazy('');
+      expect(size()).toBeLessThan(9_000);
+      server.lazy('directing');
+      expect(size()).toBeLessThan(13_000);
+    } finally { server.enableAll(); }
+  });
+});
+
+describe('an assistant can reach the whole game', () => {
+  /** Public Game methods with no call in the play server, each with how the player gets there or why they do not. */
+  const NOT_CALLED: Record<string, string> = {
+    selfFinanceFilm: 'perform: it is in the action list',
+    developProject: 'perform: it is in the action list',
+    polishScript: 'perform: it is in the action list',
+    attachStar: 'perform: it is in the action list',
+    adminSetPlayer: 'cheat, for tests; debug_patch does this',
+    adminSetStudioTrust: 'cheat, for tests; debug_patch does this',
+    adopt: 'used by the debugger',
+    logSize: 'bookkeeping, not part of play',
+    debug: 'the debug tools reach the same thing through g.debugger',
+  };
+
+  // Bug guard: reviews, studio trust and ambition scores existed in the game with no way for an assistant to read them.
+  it('every public Game method is used by the play server, or says why not', async () => {
+    const { readFileSync } = await import('node:fs');
+    const game = readFileSync('src/game/game.ts', 'utf-8');
+    const server = readFileSync('mcp/play/server.ts', 'utf-8');
+    const methods = [...game.slice(game.indexOf('export class Game')).matchAll(/^  (?:static |async )?([a-zA-Z]\w*)\(.*\{\r?$/gm)].map((m) => m[1]!).filter((m) => m !== 'constructor');
+    expect(methods.length).toBeGreaterThan(30);
+    const unreached = methods.filter((m) => !(m in NOT_CALLED) && !new RegExp(`(?:\\bg|Game|\\)|game\\(a\\.game_id\\))\\.${m}\\b`).test(server));
+    expect(unreached).toEqual([]);
+  });
 });

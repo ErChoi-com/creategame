@@ -103,6 +103,18 @@ function filmPage(all: any[], a: Record<string, any>) {
   return pageItems(rows.map(project), a, 20);
 }
 
+/** One row per studio: how much it trusts you and how it behaves. Studios that have a view of you come first. */
+function studioRows(g: Game): Record<string, unknown>[] {
+  const habits = new Map(g.studioTendencies().map((s) => [s.id, s]));
+  const two = (x: number) => Math.round(x * 100) / 100;
+  return g.studioExpectations()
+    .sort((a, b) => Math.abs(b.trust) - Math.abs(a.trust) || a.studioId - b.studioId)
+    .map((s) => {
+      const h = habits.get(s.studioId)!;
+      return { id: s.studioId, name: s.name, kind: h.kind, trust: Math.round(s.trust), ...(s.inDirectorJail ? { directorJail: true } : {}), risk: two(h.riskAppetite), wantsStars: two(h.starReliance), notes: two(h.noteFrequency) };
+    });
+}
+
 function lean(person: { owesYou: boolean; alive: boolean; favours: number; fallings: number; films: readonly unknown[] }) {
   const { owesYou, alive, favours, fallings, films, ...rest } = person;
   return {
@@ -175,7 +187,10 @@ function leanHub(g: Game, detail: boolean, withActions: boolean, category: strin
   };
   const listing = withActions || detail; // look, new_game, load_game: the whole picture. A move gets only what changed.
   const status = listing ? full : statusDelta(g, full);
-  const out: Record<string, unknown> = { inbox: slimInbox(g.inbox()) };
+  const waiting = g.inbox();
+  const out: Record<string, unknown> = { inbox: slimInbox(waiting) };
+  const needsDirecting = waiting.some((i) => i.kind === 'casting') || (listing && g.projects().length > 0);
+  if (needsDirecting && !server.listedNames().includes('cast')) out.hint = 'To name your cast, call enable_tools {"group":"directing"}.';
   if (Object.keys(status).length > 0) out.status = status; // a move that changed nothing about you sends no status at all
   if (listing) {
     lastStatus.set(g, snapshot(full));
@@ -356,7 +371,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'cast',
-    description: 'Name anyone alive for a part in a film you direct while it is casting. billing: 0 lead, 1 supporting, 2 small part. There is no limit. Naming someone does not replace anyone: past the usual count it adds a part: its full fee goes on the budget, the shoot is harder to control and the script gets weaker (much more for a lead than a small part, less with a better writer). A known name added this way also sells some tickets, less with each one. To swap someone, first perform autofill:<film>:lead (or supporting, bit) to clear that billing, then name them. You can name yourself. The named person decides for themselves when casting runs; you always say yes.',
+    description: 'Name anyone alive (yourself too) for a part in a film you direct while it is casting. billing 0 lead, 1 supporting, 2 small. They decide when casting runs. No limit: past the usual count adds a part. It costs its full fee, a harder shoot, a script rewrite and smaller later script gains (leads cost most), and a known name sells some tickets. To swap, first perform autofill:<film>:lead|supporting|bit.',
     inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a) }; },
   },
@@ -412,12 +427,13 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'history',
-    description: 'Look back over the career (never asks anything): films, timeline, road (roles passed on and what became of them), people, eras, trades, milestones, or events.',
+    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, studios (their trust in you and their habits), ambitions (your score on each), or events.',
     inputSchema: {
       type: 'object',
       properties: {
         game_id: str('Game id.'),
-        view: str('Which view.', { enum: ['films', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'events'] }),
+        view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'studios', 'ambitions', 'events'] }),
+        film: { type: 'integer', description: 'Reviews: the film id, from view films.' },
         year: { type: 'integer', description: 'Optional calendar year. Trades: that year. Films: only films from that year.' },
         from: { type: 'integer', description: 'Films: first year to include.' },
         to: { type: 'integer', description: 'Films: last year to include.' },
@@ -446,6 +462,14 @@ const TOOLS: Tool[] = [
         case 'eras': return pageItems(trim(g.eras()) as unknown[], a, 20);
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : pageItems(g.trades(a.year) as unknown[], a, 20);
         case 'milestones': return pageItems(trim(g.milestones()) as unknown[], a, 20);
+        case 'studios': return pageItems(studioRows(g), a, 20);
+        case 'ambitions': return g.ambitionScores();
+        case 'reviews': {
+          const summary = g.filmReviews(Number(a.film));
+          if (!summary) throw new Error(`no reviews for film ${JSON.stringify(a.film)}: pass a released film's id (history view films lists them)`);
+          const { reviews, ...head } = summary;
+          return { ...head, ...pageItems(reviews as unknown[], a, 5) };
+        }
         case 'events': return pageItems(trim(g.events()) as unknown[], a, 50);
         default: throw new Error(`unknown view ${a.view}`);
       }
@@ -613,7 +637,7 @@ const TOOLS: Tool[] = [
 for (const t of TOOLS) {
   if (HUB_TOOLS.has(t.name)) {
     const props = t.inputSchema.properties as Record<string, unknown>;
-    props.full = { type: 'boolean', description: 'Return the complete hub (every contact, the ledger, every action with its description). Default false: only what the next decision needs.' };
+    props.full = { type: 'boolean' }; // what it does is said once, in instructions.md
     if (t.name === 'look') props.detail = { type: 'boolean', description: 'Add action descriptions, the money ledger, and the actions you cannot take with their reasons. Default false.' };
   }
 }
