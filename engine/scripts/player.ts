@@ -189,12 +189,12 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
       }
     }
     for (const x of g.calendar().quarters) if (x.what && !NOT_WORK.has(x.what)) workYears.add(Number(x.label.split(' ')[1]));
-    // on=bigcast: name four leads on every film you direct, the biggest names the budget allows.
-    if (off.has('+bigcast')) {
+    // on=bigcast names four more leads on every film you direct, on=onecast one: the biggest names the budget allows.
+    if (off.has('+bigcast') || off.has('+onecast')) {
       for (const proj of g.projects()) {
         if (crowded.has(proj.film) || g.state.films.get('stage', proj.film) !== STAGE.casting) continue;
         crowded.add(proj.film);
-        for (const id of biggestAffordable(g, g.state.films.get('budget', proj.film), 4)) {
+        for (const id of biggestAffordable(g, g.state.films.get('budget', proj.film), off.has('+bigcast') ? 4 : 1)) {
           try { g.castNamed(proj.film, 0, id); } catch { /* the studio picks this part */ }
         }
       }

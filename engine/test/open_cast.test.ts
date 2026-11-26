@@ -4,8 +4,8 @@ import { Game } from '../src/game/index.ts';
 import { resolveReception } from '../src/actor/reception.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { addedPartScriptLoss } from '../src/director/notes.ts';
-import { BILLING_WEIGHT } from '../src/actor/standing.ts';
-import { billingShares } from '../src/game/production.ts';
+import { BILLING_WEIGHT, drawWithMoreNames, starPower } from '../src/actor/standing.ts';
+import { billingShares, filmDraw } from '../src/game/production.ts';
 import { splitVote } from '../src/game/yearly.ts';
 import { FILMS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { Table } from '../src/core/store.ts';
@@ -117,6 +117,30 @@ describe('any number of parts', () => {
     expect(added).toBeGreaterThan(0);
     const lost = plain.g.state.films.get('script', plain.film) - crowd.g.state.films.get('script', crowd.film);
     expect(lost).toBeCloseTo(added * addedPartScriptLoss(BILLING_WEIGHT.lead, crowd.g.state.people.get('craft', writer)), 1);
+  });
+
+  it('each added name sells less than the one before, unknowns next to nothing, and never past 100', () => {
+    const star = { star: 60, weight: BILLING_WEIGHT.lead };
+    const draw = (n: number): number => drawWithMoreNames(70, Array.from({ length: n }, () => star));
+    expect(draw(0)).toBe(70);
+    expect(draw(1) - draw(0)).toBeGreaterThan(draw(2) - draw(1));
+    expect(draw(2) - draw(1)).toBeGreaterThan(draw(3) - draw(2));
+    expect(draw(500)).toBeLessThan(100);
+    expect(drawWithMoreNames(70, [{ star: 60, weight: BILLING_WEIGHT.bit }])).toBeLessThan(draw(1));
+    const unknowns = drawWithMoreNames(70, Array.from({ length: 40 }, () => ({ star: 12, weight: BILLING_WEIGHT.bit })));
+    expect(unknowns - 70).toBeLessThan(2);
+  });
+
+  it('a film sells on its biggest lead, and added names add to it', () => {
+    const plain = selfMade(3, [0]);
+    const crowd = selfMade(3, [0]);
+    for (const id of others(crowd.g, 12)) crowd.g.castNamed(crowd.film, 0, id, 1);
+    for (const x of [plain, crowd]) advanceUntil(x.g, () => x.g.state.films.get('castN', x.film) > 0);
+    const biggestLead = (x: { g: Game; film: number }): number => Math.max(...rows(x.g, x.film)
+      .filter((row) => x.g.state.cast.get('billing', row) === 0 && x.g.state.cast.get('person', row) >= 0)
+      .map((row) => { const i = x.g.state.cast.get('person', row); const p = x.g.state.people; return starPower({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) }); }));
+    expect(filmDraw(plain.g.state, plain.film)).toBe(biggestLead(plain));
+    expect(filmDraw(crowd.g.state, crowd.film)).toBeGreaterThan(biggestLead(crowd));
   });
 
   it('a billing shares the screen only past its usual size', () => {

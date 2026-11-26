@@ -606,7 +606,7 @@ export class NameCast extends WorldAction {
       id: this.id,
       group: 'directing',
       label: `Cast ${name} as ${BILLING[this.billing] ?? 'part'}`,
-      detail: `${isSelf ? 'Star in your own film. You take the role directly.' : `Name ${name} for ${BILLING[this.billing] ?? 'part'}. They decide for themselves.`} Name more than a film usually has and you add parts. Each added part puts its full fee on the budget and makes the shoot harder to control. The script has to be written for them too: it gets weaker, much more for a lead than a small part, and less with a better writer. A crowded billing shares the screen, and two nominees from one film split the vote. Your biggest lead name sells the film. Everyone you work with takes a place among your contacts, so a big cast can push out weaker ones. If someone you add says no, that part is dropped.`,
+      detail: `${isSelf ? 'Star in your own film. You take the role directly.' : `Name ${name} for ${BILLING[this.billing] ?? 'part'}. They decide for themselves.`} Name more than a film usually has and you add parts. Each added part puts its full fee on the budget and makes the shoot harder to control. The script has to be written for them too: it gets weaker, much more for a lead than a small part, and less with a better writer. A crowded billing shares the screen, and two nominees from one film split the vote. Your biggest lead name sells the film, and each added part with a known name sells some more, less with each one. Everyone you work with takes a place among your contacts, so a big cast can push out weaker ones. If someone you add says no, that part is dropped.`,
       cost: 'free',
     };
   }

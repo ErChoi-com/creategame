@@ -89,6 +89,17 @@ export function starPower(s: Standing): number {
   return 0.45 * s.heat + 0.3 * s.affection + 0.25 * s.prestige;
 }
 
+/**
+ * open-calendar §14.11: the draw of a film with more names than usual. Each added name takes a share of the draw
+ * still missing, sized by its own pull and its billing, and each counts half as much as the one before, strongest
+ * first. So a first big name adds real sales, a fifth adds almost none, a crowd of unknowns adds little, and the
+ * draw never passes 100.
+ */
+export function drawWithMoreNames(draw: number, names: readonly { readonly star: number; readonly weight: number }[]): number {
+  const pulls = names.map((n) => clamp(n.star / 100, 0, 1) * n.weight).sort((a, b) => b - a);
+  return 100 - pulls.reduce((missing, pull, k) => missing * (1 - pull / 2 ** k), 100 - draw);
+}
+
 /** StarPower net of scandal: the one scalar every gate reads. */
 export function standingScore(s: Standing): number {
   return clamp(starPower(s) - 0.2 * Math.max(0, s.notoriety - 55), 0, 100);

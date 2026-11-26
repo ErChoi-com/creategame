@@ -12,7 +12,7 @@ import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { calculateMarketingShare, calculateRightsShare, productionValue, resolveReception } from '../actor/reception.ts';
-import { BILLING_WEIGHT, DOC_NORMS, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, starPower, type Billing } from '../actor/standing.ts';
+import { BILLING_WEIGHT, DOC_NORMS, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, drawWithMoreNames, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain, directorCommand, directorSkill } from '../director/director.ts';
 import { calculateOverage, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength } from '../genre/franchise.ts';
@@ -43,6 +43,34 @@ export function billingShares(kind: FilmKind, billings: readonly number[]): numb
   for (const b of billings) held[b]!++;
   return BW.map((w, b) => w * Math.min(1, KIND_SLOTS[kind][b]! / Math.max(1, held[b]!)));
 }
+
+/**
+ * What sells a film (§7.4, open-calendar §14.11): its biggest lead name. Each part added past the usual cast that
+ * someone signed brings one more name, taken from the other leads and the added parts, strongest first.
+ */
+export function filmDraw(w: { readonly people: DrawReader; readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number }; readonly cast: { get(c: 'person' | 'billing', i: number): number } }, film: number): number {
+  const power = (i: number): number => starPower({ heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) });
+  const usual = KIND_SLOTS[KINDS[w.films.get('kind', film)] as FilmKind].reduce((s, x) => s + x, 0);
+  const from = w.films.get('cast0', film);
+  const names: { star: number; weight: number }[] = [];
+  let top: { star: number; weight: number } | undefined;
+  let added = 0;
+  for (let k = 0; k < w.films.get('castN', film); k++) {
+    const i = w.cast.get('person', from + k);
+    const billing = w.cast.get('billing', from + k);
+    if (i < 0 || (billing !== 0 && k < usual)) continue;
+    if (k >= usual) added++;
+    const name = { star: power(i), weight: BW[billing] ?? 0 };
+    names.push(name);
+    if (billing === 0 && (!top || name.star > top.star)) top = name;
+  }
+  const draw = top ? top.star : starPower({ heat: 10, prestige: 10, affection: 10, notoriety: 5 });
+  if (!added) return draw;
+  const others = names.filter((x) => x !== top).sort((a, b) => b.star * b.weight - a.star * a.weight);
+  return drawWithMoreNames(draw, others.slice(0, added));
+}
+
+type DrawReader = { get(c: 'heat' | 'prestige' | 'affection' | 'notoriety', i: number): number };
 
 /** The billings of the parts someone holds on a film. */
 export function filledBillings(w: { readonly films: { get(c: 'cast0' | 'castN', i: number): number }; readonly cast: { get(c: 'person' | 'billing', i: number): number } }, film: number): number[] {
@@ -164,13 +192,7 @@ export function release(d: WorldDraft, seed: number): void {
     craft = wsum > 0 ? craft / wsum : 45;
     const dir = f.get('director', film);
     const dirSkill = dir >= 0 ? directorSkill(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45;
-    // The film is sold on its biggest lead name (§7.4: the best of the attached roster).
-    let draw = -1;
-    for (let row = c0; row < c0 + n; row++) {
-      const i = c.get('person', row);
-      if (i >= 0 && c.get('billing', row) === 0) draw = Math.max(draw, starPower({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) }));
-    }
-    if (draw < 0) draw = starPower({ heat: 10, prestige: 10, affection: 10, notoriety: 5 });
+    const draw = filmDraw(d, film);
     const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
     const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
     const studio = f.get('studio', film);

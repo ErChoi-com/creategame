@@ -861,7 +861,12 @@ your bankability helps finance it, and your performance and the edit are both yo
     small part. Losses add up part by part.
   - Screen time is limited. When a billing holds more people than usual, they share its weight, so
     each gets less Standing, Persona and notices from the film.
-  - The film is sold on the biggest name among its leads.
+  - The film is sold on the biggest name among its leads. Each added part someone signed brings one
+    more name, taken from the other leads and the added parts, strongest first. Each takes a share
+    of the draw still missing: its own pull (its star power out of 100) times its billing weight,
+    halved for each name before it. The first big name adds real sales, later ones little, unknowns
+    next to nothing, and the draw never passes 100. A film with the usual number of parts sells as
+    before.
   - Two nominees from one film in one category both lose 9 (§4.11). This applies to every film.
   - Everyone you work with takes one of your contact places, so a big cast can push out weaker ones.
   - If someone you add says no, the part is dropped. Nobody else is cast in it.
