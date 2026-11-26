@@ -80,6 +80,16 @@ function report(all: CareerStats[]): void {
     const mine = all.filter((c) => c.ambition === a);
     console.log(`  ${a}: ${pct(mine.filter((c) => c.fellFromStar).length, mine.length)}; ${pct(mine.filter((c) => c.drySpell >= 3).length, mine.length)}; ${median(mine.map((c) => c.drySpell))}`);
   }
+  // Where the work comes from: does it ever stop arriving, or does the scripted player fill every gap?
+  const sum = (f: (c: CareerStats) => number): number => all.reduce((s, c) => s + f(c), 0);
+  const quarters = sum((c) => c.byAge.reduce((s, x) => s + x[0], 0));
+  const offers = sum((c) => c.offersBy.applied + c.offersBy.direct + c.offersBy.seen);
+  console.log(`\nOffers before 60: offers per year ${((4 * offers) / quarters).toFixed(1)} (applied ${pct(sum((c) => c.offersBy.applied), offers)}, direct ${pct(sum((c) => c.offersBy.direct), offers)}, seen ${pct(sum((c) => c.offersBy.seen), offers)}); parts taken per year ${((4 * sum((c) => c.partsTaken)) / quarters).toFixed(2)}; bit parts among parts taken, once a star ${pct(sum((c) => c.starBitParts), sum((c) => c.partsTaken))}`);
+  // §4.4 says offers fall hard with age past the mid-40s, and that some quarters bring none.
+  for (const [k, ages] of [[0, 'under 45'], [1, '45 to 59']] as const) {
+    const total = (j: 0 | 1 | 2): number => sum((c) => c.byAge[k]?.[j] ?? 0);
+    console.log(`  ${ages}: quarters with no offer ${pct(total(0) - total(1), total(0))}; offers per year ${((4 * total(2)) / total(0)).toFixed(1)}`);
+  }
   console.log('\nCareer shape (part-14 §14.9):');
   console.log(`  Heat over 80 at some point: ${pct(all.filter((c) => c.peakHeat > 80).length, n)} (target ~18%); median leads ${median(all.map((c) => c.leads))}`);
   console.log(`  median working years ${median(all.map((c) => c.workingYears))}; median credits ${median(all.map((c) => c.credits))}; zero nominations ${pct(all.filter((c) => c.noms === 0).length, n)}; wins per 100 careers ${Math.round((100 * all.reduce((s, c) => s + c.wins, 0)) / n)}; median peak money $${median(all.map((c) => c.peakMoney)).toFixed(1)}M`);

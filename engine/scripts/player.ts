@@ -64,8 +64,15 @@ export interface CareerStats {
   readonly finalBand: number;
   /** Reached "a star", then dropped to "in demand" or lower before 60. Old age doesn't count. */
   readonly fellFromStar: boolean;
-  /** The longest run of years with no work, after the first year with some and before 60. */
+  /** The longest run of years with no paid or screen work, after the first year with some and before 60. */
   readonly drySpell: number;
+  /** Before 45, then 45 to 59: quarters played, quarters in which an offer arrived, and offers. */
+  readonly byAge: readonly (readonly [quarters: number, offerQuarters: number, offers: number])[];
+  /** Offers before 60 by how they came: you applied, a director handed it over, or you were seen. */
+  readonly offersBy: Readonly<Record<'applied' | 'direct' | 'seen', number>>;
+  /** Parts taken before 60, and how many of them were bit parts taken after reaching "a star". */
+  readonly partsTaken: number;
+  readonly starBitParts: number;
   readonly milestones: number;
   readonly firstMilestone: boolean;
   readonly score: Record<string, number>;
@@ -88,6 +95,9 @@ export interface CareerStats {
   readonly sequels: readonly [number, number];
 }
 
+/** Calendar reasons that fill a quarter without being work. */
+const NOT_WORK = new Set(['Meeting agents', 'Pitching', 'Developing a script', 'Polishing a script', 'Away from it all', 'Recovering from the transformation', 'Busy']);
+
 /** Play one whole career with the UI-like policy. */
 export function playCareer(g: Game, ambition: Ambition, background: string, seed: number, off: Off = new Set(), afterAdvance: (g: Game) => void = () => {}): CareerStats {
   const prompts: number[] = [];
@@ -96,6 +106,12 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   let peakHeat = 0;
   let fellFromStar = false;
   let worked = false;
+  /** Years with a quarter of work on the calendar. The calendar looks 8 quarters ahead, so none is missed. */
+  const workYears = new Set<number>();
+  const q0 = g.state.q;
+  let q45 = Infinity;
+  let q60 = Infinity;
+  let starAt = Infinity;
   let dry = 0;
   let drySpell = 0;
   let awardsAsked = false;
@@ -121,7 +137,8 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
     }
     const s = g.status();
     const cal = g.calendar();
-    if (cal.quarters[0]?.state !== 'free' || cal.quarters[0]?.what) busyThisYear = true;
+    // The first quarter's state is always 'now', so only its reason says whether it is taken.
+    if (cal.quarters[0]?.what) busyThisYear = true;
     const acts = g.availableActions();
     const free = (id: string) => acts.find((a) => a.id === id && !a.blocked);
     const nowFree = !(cal.quarters[0]?.what);
@@ -149,17 +166,21 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
         if (me && !proj.slots.some((x) => x.part === 'lead' && x.person === s.name)) { try { g.castNamed(proj.film, 0, me.id); } catch { /* not casting any more */ } }
       }
     }
+    for (const x of g.calendar().quarters) if (x.what && !NOT_WORK.has(x.what)) workYears.add(Number(x.label.split(' ')[1]));
     const out = g.advance();
     afterAdvance(g);
     const now = g.status();
     peakBand = Math.max(peakBand, now.standingRank);
     peakHeat = Math.max(peakHeat, now.meters.heat);
     if (now.age < 60 && peakBand >= 4 && now.standingRank <= 2) fellFromStar = true;
+    if (peakBand >= 4) starAt = Math.min(starAt, g.state.q);
+    if (now.age >= 45) q45 = Math.min(q45, g.state.q);
+    if (now.age >= 60) q60 = Math.min(q60, g.state.q);
     if (out.recap) {
       prompts.push(out.recap.prompts);
       busyYears.push(busyThisYear || out.recap.films.length > 0);
       if (now.age < 60) {
-        if (busyYears[busyYears.length - 1]) { worked = true; dry = 0; } else if (worked) drySpell = Math.max(drySpell, ++dry);
+        if (workYears.has(g.calendar().year - 1)) { worked = true; dry = 0; } else if (worked) drySpell = Math.max(drySpell, ++dry);
       }
       busyThisYear = false;
     }
@@ -169,7 +190,20 @@ export function playCareer(g: Game, ambition: Ambition, background: string, seed
   const me = g.findPeople(st.name).find((h) => h.name === st.name)?.id;
   // A release's cast rows are [person, billing, type, notices, ...].
   const rows = g.events().filter((e) => e.kind === 'released').flatMap((e) => e.data.cast as number[][]).filter((x) => x[0] === me);
+  const end = Math.min(q60, g.state.q);
+  const mid = Math.min(q45, end);
+  const offerQ = new Set<number>();
+  const offersAt: number[] = [];
+  const offersBy = { applied: 0, direct: 0, seen: 0 };
+  let partsTaken = 0, starBitParts = 0;
+  for (const e of g.events()) {
+    if (e.t >= end) continue;
+    if (e.kind === 'offer') { offerQ.add(e.t); offersAt.push(e.t); offersBy[e.data.via as keyof typeof offersBy]++; }
+    if (e.kind === 'took_role' && e.actors[0] === me) { partsTaken++; if (e.data.billing === 2 && e.t >= starAt) starBitParts++; }
+  }
+  const span = (from: number, to: number) => [to - from, [...offerQ].filter((t) => t >= from && t < to).length, offersAt.filter((t) => t >= from && t < to).length] as const;
   return {
+    byAge: [span(q0, mid), span(mid, end)], offersBy, partsTaken, starBitParts,
     seed, ambition, background, years: prompts.length, firstYearEmpty: busyYears[0] === false, peakBand, finalBand: st.standingRank, fellFromStar, drySpell,
     milestones: ob.ambition.reached.length, firstMilestone: ob.ambition.reached.length >= 1, score: scoreAll(g), prompts, busyYears,
     awardsAsked, forkAsked, credits: ob.credits.length, noms: ob.honours.nominations, wins: ob.honours.wins, peakMoney: ob.peakMoney, workingYears: ob.workingYears,
