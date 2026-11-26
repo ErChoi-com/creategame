@@ -846,9 +846,14 @@ your bankability helps finance it, and your performance and the edit are both yo
 - **Offer a salary.** When you name someone, you are shown their average salary (their quote). You
   may offer more or less. The salary is added to the film's budget. Acceptance uses the offer the
   same way a fee already does; no new formula.
-- **Finding people** (user, 2026-11-25; TypeScript engine). Search by name, or browse those still
-  working by role and price. A result shows salary, record and skill (craft, 0 to 100). An assistant
-  playing the game gets the number and tells the player in words, never as a figure.
+- **Finding things** (user, 2026-11-26: all sorts of criteria; TypeScript engine). One search covers
+  people, films, studios and franchises. A field can be an exact value, any one of a list, a range,
+  an exclusion, a piece of text, or present or missing. Groups combine with any, all and not. Results
+  sort by several fields. Links find the people on a film, the people who worked with someone, and a
+  person's films. A search that is not for particular people lists only those still working. It shows
+  only what a player could know: reputation, skill, quotes and records, and a film's scores and money
+  only once it is out. Drive, hidden taste weights, other people's cash and unreleased results stay
+  with the debugger. An assistant playing the game gets numbers and tells the player in words.
 - **Crew follows the same rules.** Cinematographer, editor, composer, production designer and first
   AD are named by you, or filled for you.
 - **A film can have any number of parts** (user, 2026-11-25; TypeScript engine). Each kind has a usual

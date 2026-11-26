@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "groups": {
     "core": {
-      "about": "play a life: start, look, answer, perform, advance, history, saves",
+      "about": "play a life: start, look, answer, perform, advance, history, find, saves",
       "default": true,
       "tools": [
         "options",
@@ -15,6 +15,7 @@
         "set_stance",
         "set_spending",
         "history",
+        "find",
         "person",
         "obituary",
         "save_game",
@@ -24,15 +25,14 @@
       ]
     },
     "directing": {
-      "about": "cast, hire writers, find people, development slate, shoot styles (only when directing a film)",
+      "about": "cast, hire writers, development slate, shoot styles (only when directing a film)",
       "default": false,
       "tools": [
         "cast",
         "hire_writer",
         "my_projects",
         "development_slate",
-        "set_shoot_style",
-        "find_person"
+        "set_shoot_style"
       ]
     },
     "debug": {

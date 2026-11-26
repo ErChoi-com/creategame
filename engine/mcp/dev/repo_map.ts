@@ -136,7 +136,7 @@ export const AREAS: Area[] = [
     testWords: ['rolodex'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"network"} / {target:"contacts"}', for: 'the relationship graph around the player' },
-      { kind: 'play-mcp', use: 'find_person {name} then person {person_id}', for: 'anyone in the world, and your history together' },
+      { kind: 'play-mcp', use: 'find {kind:"person", where:{name}} then person {person_id}', for: 'anyone in the world, and your history together' },
       { kind: 'play-mcp', use: 'history {view:"people"}', for: 'the people in your career' },
     ],
   },

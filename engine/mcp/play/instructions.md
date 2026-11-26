@@ -12,10 +12,12 @@ How a turn works:
   2. Answer every inbox item with answer(item_id, option_id). Unanswered items take their default.
   3. Optionally perform(action_id) (small work, find an agent, pitch a film...) or set_stance.
   4. advance moves time forward. It stops early when someone asks you something.
-  5. history looks things up: your films, a film's reviews, timeline, roads not taken, people, studios (trust and habits), ambition scores,
-     trade news (format "articles" for full pieces). obituary at the end.
+  5. history looks things up: your films, a film's reviews, timeline, roads not taken, people, ambition scores,
+     trade news (format "articles" for full pieces). find searches the world: any person, film, studio or franchise, by any mix of criteria.
+     Call it with fields:true to see what a kind can be searched by (links too: castId, filmId, workedWith).
+     obituary at the end.
 Play it as a story: describe what happens in plain words, and ask the player before every choice.
 Replies give you numbers so you can judge. Don't read them out as stats. Talk about what they mean the way a person in this world would:
 your own natural phrasing and your own impression, fitted to the moment. How you word it is up to you.
 
-Tool groups: only the core tools are listed at first. The directing tools (cast, hire_writer, my_projects, development_slate, set_shoot_style, find_person) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.
+Tool groups: only the core tools are listed at first. The directing tools (cast, hire_writer, my_projects, development_slate, set_shoot_style) and the debug tools stay hidden until you need them: call enable_tools {"group":"directing"} (or "debug", or "all"), then re-list.

@@ -10,6 +10,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Game, type SaveFile } from '../../src/game/index.ts';
+import { SEARCH_KINDS } from '../../src/game/search.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../../src/director/shoot_style.ts';
 import { createServer, isEntry, loadConfig, runStdio, type Tool } from '../core/server.ts';
 
@@ -101,18 +102,6 @@ function filmPage(all: any[], a: Record<string, any>) {
     return detail === 'brief' ? brief : { ...brief, kind: f.kind, director: f.director, reviews: f.reviews, audience: f.audience, costars: f.costars, whatItDid: f.whatItDid };
   };
   return pageItems(rows.map(project), a, 20);
-}
-
-/** One row per studio: how much it trusts you and how it behaves. Studios that have a view of you come first. */
-function studioRows(g: Game): Record<string, unknown>[] {
-  const habits = new Map(g.studioTendencies().map((s) => [s.id, s]));
-  const two = (x: number) => Math.round(x * 100) / 100;
-  return g.studioExpectations()
-    .sort((a, b) => Math.abs(b.trust) - Math.abs(a.trust) || a.studioId - b.studioId)
-    .map((s) => {
-      const h = habits.get(s.studioId)!;
-      return { id: s.studioId, name: s.name, kind: h.kind, trust: Math.round(s.trust), ...(s.inDirectorJail ? { directorJail: true } : {}), risk: two(h.riskAppetite), wantsStars: two(h.starReliance), notes: two(h.noteFrequency) };
-    });
 }
 
 function lean(person: { owesYou: boolean; alive: boolean; favours: number; fallings: number; films: readonly unknown[] }) {
@@ -342,73 +331,82 @@ const TOOLS: Tool[] = [
   {
     name: 'look',
     description: 'The hub: status, calendar, stance, inbox (things waiting on you) and available actions.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), category: str('Only one group of actions, in full, one row per action (e.g. "small work", "directing", "team").') }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, category: str('Only one group of actions, in full, one row per action (e.g. "small work", "directing", "team").') }, required: ['game_id'] },
     run: (a) => hub(game(a.game_id), a, { actions: true }),
   },
   {
     name: 'answer',
     description: 'Answer an inbox item with one of its options. Returns what happened and the updated hub. A blocked option is refused with the reason, and the item stays.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), item_id: str('Inbox item id.'), option_id: str('Option id from that item.') }, required: ['game_id', 'item_id', 'option_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, item_id: str('Inbox item id.'), option_id: str('Option id from that item.') }, required: ['game_id', 'item_id', 'option_id'] },
     run: (a) => { const g = game(a.game_id); const news = g.answer(a.item_id, a.option_id); return { news, ...hub(g, a) }; },
   },
   {
     name: 'perform',
     description: 'Do one of the available actions (small work, find an agent, pitch a film, call in a favour...).',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), action_id: str('Action id from look().actions.') }, required: ['game_id', 'action_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, action_id: str('Action id from look().actions.') }, required: ['game_id', 'action_id'] },
     run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g, a) }; },
   },
   {
-    name: 'find_person',
-    description: 'Find people by name, or leave the name out and give a role or max_salary to browse those still working, dearest first. Rows: id, role, age, salary ($M), skill (0-100), and their record (credits, noms, wins). Use an id with cast().',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), name: str('Part or all of a name.'), max_salary: { type: 'number', description: 'Only people asking this much or less, in $M.' }, role: str('Only this role.', { enum: ['actor', 'director', 'writer', 'agent', 'producer'] }), alive: { type: 'boolean', description: 'Only people who are alive.' }, min_age: { type: 'integer' }, max_age: { type: 'integer' }, limit: { type: 'integer', description: 'Matches per page (default 10).' }, offset: { type: 'integer', description: 'Matches to skip; pass the last reply\'s next_offset.' } }, required: ['game_id'] },
-    run: (a) => { const p = pageItems(game(a.game_id).findPeople(String(a.name ?? ''), Infinity, { role: a.role, alive: a.alive, minAge: a.min_age, maxAge: a.max_age, maxSalary: a.max_salary === undefined ? undefined : Number(a.max_salary) }) as unknown[], a, 10); return { people: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
+    name: 'find',
+    description: 'Search people, films, studios or franchises. where: {field: value | [any of] | {min,max,not,contains,exists}}, and any/all/not groups. fields:true lists the fields.',
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, kind: { type: 'string', enum: [...SEARCH_KINDS] }, where: { type: 'object', description: 'e.g. {"role":"actor","salary":{"max":5}}' }, sort: str('e.g. "-skill,salary".'), show: { type: 'array', items: { type: 'string' }, description: 'Extra columns.' }, fields: { type: 'boolean' }, limit: { type: 'integer', description: 'Default 10.' }, offset: { type: 'integer', description: 'Pass next_offset.' } }, required: ['game_id', 'kind'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      if (a.fields) return g.findFields(a.kind);
+      const offset = Math.max(0, Math.floor(Number(a.offset) || 0));
+      const limit = Math.max(1, Math.min(Math.floor(Number(a.limit) || 10), 200));
+      const found = g.find(a.kind, a.where ?? {}, { sort: a.sort, show: a.show, offset, limit });
+      const page = pageItems(found.rows, { limit }, limit); // the byte budget may cut the page short
+      const next = offset + page.items.length;
+      return { total: found.total, offset, next_offset: next < found.total ? next : null, items: page.items };
+    },
   },
   {
     name: 'my_projects',
     description: 'Films you direct that are still casting, with the part slots and who holds each. Use the film id with cast(). Pages of 10; pass next_offset to see more.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
     run: (a) => { const p = pageItems(game(a.game_id).projects() as unknown[], a, 10); return { projects: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'cast',
     description: 'Name anyone alive (yourself too) for a part in a film you direct while it is casting. billing 0 lead, 1 supporting, 2 small. They decide when casting runs. No limit: past the usual count adds a part. It costs its full fee, a harder shoot, a script rewrite and smaller later script gains (leads cost most), and a known name sells some tickets. An added performance better than typical lifts the film\'s acting. To swap, first perform autofill:<film>:lead|supporting|bit.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find_person.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a) }; },
   },
   {
     name: 'hire_writer',
     description: 'Bring a writer to a film you direct while it is in development or casting, or write it yourself. The new draft can be better or worse, and a script takes one a year. The fee goes on the budget (you pay it if the film is your money). Writers with far more Prestige than you refuse.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, person: { type: 'integer', description: 'A writer id from find_person with role "writer", or your own id.' } }, required: ['game_id', 'film', 'person'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, film: { type: 'integer', description: 'Film id from my_projects.' }, person: { type: 'integer', description: 'A writer id from find (role writer), or your own id.' } }, required: ['game_id', 'film', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.hireWriter(Number(a.film), Number(a.person)); return { news, ...hub(g, a) }; },
   },
   {
     name: 'set_shoot_style',
     description: 'Set a shoot style for a film you direct (§14.3).',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), film: { type: 'integer', description: 'Film id from my_projects.' }, style: str('Shoot style key.', { enum: Object.keys(SHOOT_STYLES) }) }, required: ['game_id', 'film', 'style'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, film: { type: 'integer', description: 'Film id from my_projects.' }, style: str('Shoot style key.', { enum: Object.keys(SHOOT_STYLES) }) }, required: ['game_id', 'film', 'style'] },
     run: (a) => { const g = game(a.game_id); const news = g.setShootStyle(Number(a.film), a.style as ShootStyleKey); return { news, ...hub(g, a) }; },
   },
   {
     name: 'development_slate',
     description: 'Projects you direct currently in development hell (§14.2), showing momentum words, package strength, difficulty, and greenlight probability.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
     run: (a) => { const p = pageItems(game(a.game_id).developmentSlate() as unknown[], a, 10); return { slate: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'set_spending',
     description: 'Set how much you spend a year, in thousands of dollars: any amount from $60K up. The amount is fixed until you change it. A higher spend gives a yearly bonus to heat, prestige and notoriety (+1 at $150K, +2 at $300K, levelling off toward +3), paid only for what you can really cover. Cutting it costs Affection, more for a deeper cut. You cannot raise it while you owe money.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), thousands: { type: 'number', description: 'Yearly spending, in thousands of dollars.' } }, required: ['game_id', 'thousands'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, thousands: { type: 'number', description: 'Yearly spending, in thousands of dollars.' } }, required: ['game_id', 'thousands'] },
     run: (a) => { const g = game(a.game_id); const news = g.setSpending(a.thousands); return { news, ...hub(g, a) }; },
   },
   {
     name: 'set_stance',
     description: 'Choose what your free quarters do: keep auditioning, take side work, or lie low.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), stance: str('Stance key.', { enum: opts.stances.map((s) => s.key) }) }, required: ['game_id', 'stance'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, stance: str('Stance key.', { enum: opts.stances.map((s) => s.key) }) }, required: ['game_id', 'stance'] },
     run: (a) => { const g = game(a.game_id); g.setStance(a.stance); return { stance: g.stance() }; },
   },
   {
     name: 'advance',
     description: 'Let time pass. Stops as soon as someone asks you something, at a year-end Recap, or when the life ends. Unanswered inbox items take their defaults.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), steps: { type: 'integer', description: 'How many advances to try (default 1, max 40). Stops early if the inbox fills.' } }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, steps: { type: 'integer', description: 'How many advances to try (default 1, max 40). Stops early if the inbox fills.' } }, required: ['game_id'] },
     run: (a) => {
       const g = game(a.game_id);
       const steps = Math.max(1, Math.min(40, Number.isInteger(a.steps) ? a.steps : 1));
@@ -427,22 +425,22 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'history',
-    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, studios (their trust in you and their habits), ambitions (your score on each), or events.',
+    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, ambitions (your score on each), or events.',
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
-        view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'studios', 'ambitions', 'events'] }),
-        film: { type: 'integer', description: 'Reviews: the film id, from view films.' },
-        year: { type: 'integer', description: 'Optional calendar year. Trades: that year. Films: only films from that year.' },
-        from: { type: 'integer', description: 'Films: first year to include.' },
-        to: { type: 'integer', description: 'Films: last year to include.' },
-        role: str('Films: only credits in this department.', { enum: ['acting', 'directing', 'writing'] }),
-        query: str('Films and people: keep rows whose text contains this (case-insensitive), e.g. a title, a genre, a costar.'),
-        detail: str('Films: "brief" (default: title, year, part, roles, genre, box office, awards), "normal" (adds kind, director, reviews, audience, costars, what it did), or "full" (everything).', { enum: ['brief', 'normal', 'full'] }),
-        limit: { type: 'integer', description: 'Rows per page (default 20 for films and people, 50 for events, max 200).' },
-        offset: { type: 'integer', description: 'Rows to skip. Pass the previous reply\'s next_offset to get the next page.' },
-        format: str('Optional format for trades: "headlines" (default) or "articles" (rich trade press pieces with review digests, feuds, and rumors).', { enum: ['headlines', 'articles'] }),
+        game_id: { type: 'string' },
+        view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'ambitions', 'events'] }),
+        film: { type: 'integer', description: 'Reviews: a film id from view films.' },
+        year: { type: 'integer', description: 'Trades or films: one calendar year.' },
+        from: { type: 'integer', description: 'Films: first year.' },
+        to: { type: 'integer', description: 'Films: last year.' },
+        role: str('Films: one department.', { enum: ['acting', 'directing', 'writing'] }),
+        query: str('Films, people: rows containing this text.'),
+        detail: str('Films: brief (default), normal (adds reviews, costars, what it did) or full.', { enum: ['brief', 'normal', 'full'] }),
+        limit: { type: 'integer', description: 'Rows per page (max 200).' },
+        offset: { type: 'integer', description: 'Pass next_offset.' },
+        format: str('Trades: headlines (default) or full articles.', { enum: ['headlines', 'articles'] }),
       },
       required: ['game_id', 'view'],
     },
@@ -462,7 +460,6 @@ const TOOLS: Tool[] = [
         case 'eras': return pageItems(trim(g.eras()) as unknown[], a, 20);
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : pageItems(g.trades(a.year) as unknown[], a, 20);
         case 'milestones': return pageItems(trim(g.milestones()) as unknown[], a, 20);
-        case 'studios': return pageItems(studioRows(g), a, 20);
         case 'ambitions': return g.ambitionScores();
         case 'reviews': {
           const summary = g.filmReviews(Number(a.film));
@@ -478,7 +475,7 @@ const TOOLS: Tool[] = [
   {
     name: 'person',
     description: 'Everything you know about one person in the world (their career, your history together).',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), person_id: { type: 'integer', description: 'Person id from history(people) or status().people.' }, limit: { type: 'integer', description: 'Films per page (default 10).' }, offset: { type: 'integer', description: 'Films to skip; pass films_next_offset to see more.' } }, required: ['game_id', 'person_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, person_id: { type: 'integer', description: 'Person id from history(people) or status().people.' }, limit: { type: 'integer', description: 'Films per page (default 10).' }, offset: { type: 'integer', description: 'Films to skip; pass films_next_offset to see more.' } }, required: ['game_id', 'person_id'] },
     run: (a) => {
       const p: any = game(a.game_id).person(a.person_id);
       if (!p || !Array.isArray(p.films)) return p;
@@ -489,7 +486,7 @@ const TOOLS: Tool[] = [
   {
     name: 'obituary',
     description: 'The life, judged against what you wanted. Available any time; final once the life is over.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' } }, required: ['game_id'] },
     run: (a) => game(a.game_id).obituary(),
   },
   {
@@ -498,7 +495,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
+        game_id: { type: 'string' },
         target: str('Inspection target.', { enum: ['player', 'person', 'film', 'studio', 'world', 'network', 'contacts'] }),
         id: { type: 'integer', description: 'Entity ID (optional for player and world).' },
       },
@@ -512,7 +509,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
+        game_id: { type: 'string' },
         topic: str('Formula topic to explain.', { enum: ['pitch', 'development', 'negotiation', 'box_office'] }),
         scale: str('Scale for pitch breakdown (micro, indie, prestige, studio, tentpole).'),
         film: { type: 'integer', description: 'Film id for development or box office breakdown.' },
@@ -529,7 +526,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
+        game_id: { type: 'string' },
         condition: str('Breakpoint condition type.', { enum: ['inbox', 'offer', 'directing_offer', 'film_stage', 'event', 'metric', 'director_jail'] }),
         kind: str('Event kind for event breakpoint (e.g. won, nominated, festival_premiere, studio_expectation).'),
         film: { type: 'integer', description: 'Film id for film_stage breakpoint.' },
@@ -562,7 +559,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
+        game_id: { type: 'string' },
         action: str('Snapshot action.', { enum: ['save', 'restore', 'list', 'diff'] }),
         name: str('Snapshot name.'),
         name_b: str('Second snapshot name for diff action.'),
@@ -594,7 +591,7 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        game_id: str('Game id.'),
+        game_id: { type: 'string' },
         table: str('Target table.', { enum: ['people', 'films', 'studios', 'edges'] }),
         id: { type: 'integer', description: 'Row ID.' },
         fields: { type: 'object', description: 'Key-value map of columns and values to update.' },
@@ -606,7 +603,7 @@ const TOOLS: Tool[] = [
   {
     name: 'save_game',
     description: 'Save a game to a JSON file.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.'), path: str('File path to write.') }, required: ['game_id', 'path'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, path: str('File path to write.') }, required: ['game_id', 'path'] },
     run: (a) => { writeFileSync(a.path, JSON.stringify(game(a.game_id).save())); return { saved: a.path }; },
   },
   {
@@ -629,7 +626,7 @@ const TOOLS: Tool[] = [
   {
     name: 'close_game',
     description: 'Forget a game and free its memory.',
-    inputSchema: { type: 'object', properties: { game_id: str('Game id.') }, required: ['game_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' } }, required: ['game_id'] },
     run: (a) => { game(a.game_id); games.delete(String(a.game_id)); return { closed: a.game_id }; },
   },
 ];

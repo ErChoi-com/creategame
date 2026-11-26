@@ -49,7 +49,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       'debug_patch',
       'debug_snapshot',
       'development_slate',
-      'find_person',
+      'find',
       'hire_writer',
       'history',
       'list_games',
@@ -547,7 +547,8 @@ describe('lean replies over stdio', () => {
     const s = await playSession();
     try {
       const id = (await s.call('new_game', { background: 'industry_family', ambition: 'voice', size: 'small', seed: 7 })).json.game_id;
-      const studios = await s.call('history', { game_id: id, view: 'studios', limit: 5 });
+      const studios = await s.call('find', { game_id: id, kind: 'studio', limit: 5 });
+      expect((await s.call('find', { game_id: id, kind: 'film', fields: true })).json.genre).toMatch(/^text; drama\|/);
       expect(studios.json.items[0]).toMatchObject({ id: expect.any(Number), name: expect.any(String), trust: expect.any(Number), risk: expect.any(Number) });
       expect(studios.bytes).toBeLessThan(1_500);
       const scores = await s.call('history', { game_id: id, view: 'ambitions' });
@@ -573,17 +574,86 @@ describe('lean replies over stdio', () => {
     const s = await playSession();
     try {
       const id = (await s.call('new_game', { background: 'drama_school', ambition: 'voice', size: 'small', seed: 7 })).json.game_id;
-      await s.call('enable_tools', { group: 'directing' });
-      const found = await s.call('find_person', { game_id: id, role: 'actor', max_salary: 1 });
-      const rows = found.json.people as { id: number; salary: number; skill: number; alive: boolean; credits: number; noms: number; wins: number }[];
+      const found = await s.call('find', { game_id: id, kind: 'person', where: { role: 'actor', salary: { max: 1 } } });
+      const rows = found.json.items as { id: number; salary: number; skill: number; alive: boolean; credits: number; noms: number; wins: number }[];
       expect(rows.length).toBe(10);
       expect(rows.every((r) => r.alive && r.salary <= 1 && r.credits >= 0 && r.noms >= r.wins)).toBe(true);
       expect(rows.map((r) => r.salary)).toEqual([...rows.map((r) => r.salary)].sort((a, b) => b - a));
       expect(rows.every((r) => r.skill >= 0 && r.skill <= 100)).toBe(true);
       expect((await s.call('person', { game_id: id, person_id: rows[0]!.id })).json.skill).toBe(rows[0]!.skill);
       expect(found.bytes).toBeLessThan(2_000);
-      expect((await s.call('find_person', { game_id: id })).json.people ?? []).toEqual([]);
+      const next = await s.call('find', { game_id: id, kind: 'person', where: { role: 'actor', salary: { max: 1 } }, offset: found.json.next_offset });
+      expect((next.json.items as { id: number }[]).some((r) => rows.some((x) => x.id === r.id))).toBe(false);
     } finally { s.close(); }
+  }, 60_000);
+
+  // Bug: only people could be searched, so a film or a franchise had no way to be found by what it is.
+  it('searches every kind by any mix of criteria, and hides how an unreleased film turned out', () => {
+    const g = Game.create({ seed: 7, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 8 });
+    const all = (kind: Parameters<Game['find']>[0], where = {}, options = {}) => g.find(kind, where, { limit: 100_000, ...options });
+    const out = all('film', { stage: 'released', genre: ['drama', 'crime'], critic: { min: 60 } }, { sort: '-critic,gross' });
+    expect(out.total).toBeGreaterThan(0);
+    expect(out.rows.every((r) => ['drama', 'crime'].includes(String(r.genre)) && Number(r.critic) >= 60)).toBe(true);
+    expect(out.rows.map((r) => r.critic)).toEqual([...out.rows.map((r) => r.critic)].sort((a, b) => Number(b) - Number(a)));
+    const first = out.rows[0]!;
+    expect(all('film', { title: String(first.title).toUpperCase(), directorId: first.directorId }).rows.map((r) => r.id)).toContain(first.id);
+
+    // Unreleased films carry no results, and none slips through a score filter.
+    const unreleased = all('film', { stage: { not: 'released' } }, { show: ['roi'] });
+    expect(unreleased.total).toBeGreaterThan(0);
+    for (const hidden of ['critic', 'audience', 'gross', 'roi', 'quality', 'script']) expect(unreleased.rows.filter((r) => hidden in r)).toEqual([]);
+    expect(all('film', { stage: { not: 'released' }, critic: { min: 0 } }).total).toBe(0);
+    expect(all('film', { critic: { exists: false } }).total).toBe(unreleased.total);
+
+    // Groups: any, all and not split the same set cleanly.
+    const films = all('film').total;
+    const a = { genre: 'drama' }, b = { budget: { min: 20 } };
+    expect(all('film', { any: [a, b] }).total).toBe(all('film', a).total + all('film', b).total - all('film', { all: [a, b] }).total);
+    expect(all('film', { not: a }).total).toBe(films - all('film', a).total);
+    // A yes/no field matches false as well as true.
+    expect(all('film', { sequel: false }).total + all('film', { sequel: true }).total).toBe(films);
+
+    // Links between kinds.
+    const cast = all('person', { filmId: first.id, working: [true, false] }).rows;
+    expect(cast.length).toBeGreaterThan(1);
+    const actor = cast.find((p) => all('film', { castId: p.id }).total > 0)!;
+    expect(all('film', { castId: actor.id }).rows.map((r) => r.id)).toContain(first.id);
+    expect(all('film', { personId: actor.id }).total).toBeGreaterThanOrEqual(all('film', { castId: actor.id }).total);
+    const colleagues = all('person', { workedWith: actor.id, working: [true, false] }).rows.map((r) => r.id);
+    for (const other of cast) if (other.id !== actor.id) expect(colleagues).toContain(other.id);
+    expect(colleagues).not.toContain(actor.id);
+
+    const studio = g.find('studio', {}, { sort: '-released', limit: 1 }).rows[0]!;
+    expect(all('film', { studioId: studio.id, stage: 'released' }).total).toBe(studio.released);
+    expect(all('film', { studio: String(studio.name) }).total).toBe(all('film', { studioId: studio.id }).total);
+    const series = all('franchise', { films: { min: 2 } });
+    expect(series.total).toBeGreaterThan(0);
+    expect(series.rows.every((r) => Number(r.films) >= 2 && typeof r.title === 'string')).toBe(true);
+    expect(all('film', { franchiseId: series.rows[0]!.id }).total).toBeGreaterThanOrEqual(1);
+
+    // Every listed field can be searched, sorted and shown.
+    for (const kind of ['person', 'film', 'studio', 'franchise'] as const) {
+      for (const [field, about] of Object.entries(g.findFields(kind))) {
+        expect(() => g.find(kind, { [field]: about.startsWith('number') || about.startsWith('link') ? 1 : about.startsWith('yes') ? true : 'a' }, { limit: 1 }), `${kind}.${field}`).not.toThrow();
+        if (!about.startsWith('link')) expect(() => g.find(kind, {}, { sort: `-${field}`, show: [field], limit: 3 }), `${kind}.${field}`).not.toThrow();
+      }
+    }
+
+    // Mistakes are refused, never silently matching everything or nothing.
+    expect(() => g.find('film', { quality: { min: 1 } })).toThrow(/no field "quality": use one of .*title/);
+    expect(() => g.find('film', {}, { sort: '-salary' })).toThrow(/no field "salary"/);
+    expect(() => g.find('film', { budget: { mn: 5 } as never })).toThrow(/not "mn"/);
+    expect(() => g.find('film', { title: { min: 5 } })).toThrow(/needs a number/);
+    expect(() => g.find('film', { budget: 'cheap' })).toThrow(/is a number/);
+    expect(() => g.find('film', { any: [] })).toThrow(/list of criteria/);
+    expect(() => g.find('planet' as never)).toThrow(/unknown kind/);
+
+    // A search for someone to hire lists only those still working, whatever else is asked.
+    for (const where of [{ role: 'actor' }, { role: 'actor', alive: true }, { any: [{ age: { min: 60 } }, { skill: { min: 70 } }] }]) {
+      expect(all('person', where).rows.filter((r) => !living(g.state.people, Number(r.id)))).toEqual([]);
+    }
+    expect(all('person', { alive: false }).total).toBeGreaterThan(0);
+    expect(all('person', { working: false }).total).toBeGreaterThan(0);
   }, 60_000);
 
   // Bug guard: the tool list is sent with every request, so what it costs is a budget.
@@ -611,6 +681,10 @@ describe('an assistant can reach the whole game', () => {
   /** Public Game methods with no call in the play server, each with how the player gets there or why they do not. */
   const NOT_CALLED: Record<string, string> = {
     selfFinanceFilm: 'perform: it is in the action list',
+    findPeople: 'find, kind person',
+    findFields: 'find, fields:true',
+    studioExpectations: 'find, kind studio',
+    studioTendencies: 'find, kind studio',
     developProject: 'perform: it is in the action list',
     polishScript: 'perform: it is in the action list',
     attachStar: 'perform: it is in the action list',

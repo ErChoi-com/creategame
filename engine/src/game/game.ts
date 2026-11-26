@@ -11,7 +11,7 @@ import type { WorldEvent } from '../core/events.ts';
 import { personName, studioName } from '../core/names.ts';
 import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
-import { quote, standingBand, standingRank, standingScore } from '../actor/standing.ts';
+import { standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
@@ -29,7 +29,8 @@ import { WorldDraft } from './draft.ts';
 import { changeLiving, setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
 import { payWords, playerActions, type PitchScale, HireWriter } from './playeractions.ts';
-import { living, NameCast } from './market.ts';
+import { NameCast } from './market.ts';
+import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where } from './search.ts';
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
@@ -67,9 +68,6 @@ export interface ProjectView { readonly film: number; readonly title: string; re
 export interface PersonMatch { readonly id: number; readonly name: string; readonly role: string; readonly age: number; readonly alive: boolean; /** Their average salary, $M (their quote, §14.11). */ readonly salary: number; /** Their craft, 0 to 100 (open-calendar §14.11). Whoever narrates puts it in words. */ readonly skill: number; /** Their record. */ readonly credits: number; readonly noms: number; readonly wins: number }
 export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number; readonly maxSalary?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
-function roleWord(role: number): string {
-  return role & ROLE.director ? 'director' : role & ROLE.writer ? 'writer' : role & ROLE.agent ? 'agent' : role & ROLE.producer ? 'producer' : 'actor';
-}
 export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
@@ -554,31 +552,29 @@ export class Game {
     return { studioId, trust: clampedTrust };
   }
 
+  /** Search people, films, studios or franchises by any field a player could know (search.ts). */
+  find(kind: SearchKind, where: Where = {}, options: SearchOptions = {}): { total: number; rows: SearchRow[] } {
+    return search(this.w, kind, where, options);
+  }
+
+  /** What each kind can be searched by. */
+  findFields(kind: SearchKind): Record<string, string> {
+    return searchFields(this.w, kind);
+  }
+
   /**
    * Everyone whose name contains `name` (names repeat, so every match is returned). With no name but a role or a
-   * price limit, you browse the living who match, the dearest first.
+   * price limit, you browse those still working who match, the dearest first.
    */
   findPeople(name: string, limit = 25, only: PersonFilter = {}): PersonMatch[] {
-    const w = this.w;
-    const q = name.trim().toLowerCase();
-    const browsing = !q;
-    if (browsing && !only.role && only.maxSalary === undefined) return [];
-    // Browsing is looking for someone to hire, so it lists only those still working.
-    const found: { i: number; salary: number }[] = [];
-    for (let i = 0; i < w.people.count && (browsing || found.length < limit); i++) {
-      const alive = (w.people.get('flags', i) & FLAG.alive) !== 0;
-      const age = yearOf(w.q) - w.people.get('born', i);
-      // A person can hold several roles: filter on the role itself, not on the one word shown.
-      if ((only.role && !(w.people.get('role', i) & ROLE[only.role])) || (only.alive && !alive) || (browsing && !living(w.people, i)) || age < (only.minAge ?? -Infinity) || age > (only.maxAge ?? Infinity)) continue;
-      const salary = quote({ heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) }, 50);
-      if (salary > (only.maxSalary ?? Infinity) || (!browsing && !nameOf(w, i).toLowerCase().includes(q))) continue;
-      found.push({ i, salary });
-    }
-    if (browsing) found.sort((a, b) => b.salary - a.salary || a.i - b.i);
-    return found.slice(0, limit).map(({ i, salary }) => ({
-      id: i, name: nameOf(w, i), role: roleWord(w.people.get('role', i)), age: yearOf(w.q) - w.people.get('born', i), alive: (w.people.get('flags', i) & FLAG.alive) !== 0, salary, skill: Math.round(w.people.get('craft', i)),
-      credits: w.people.get('credits', i), noms: w.people.get('noms', i), wins: w.people.get('wins', i),
-    }));
+    const q = name.trim();
+    if (!q && !only.role && only.maxSalary === undefined) return [];
+    const where: Where = {
+      name: q || undefined, role: only.role, alive: only.alive || undefined,
+      age: only.minAge === undefined && only.maxAge === undefined ? undefined : { min: only.minAge, max: only.maxAge === Infinity ? undefined : only.maxAge },
+      salary: only.maxSalary === undefined || only.maxSalary === Infinity ? undefined : { max: only.maxSalary },
+    };
+    return this.find('person', where, { sort: q ? 'id' : '-salary', limit }).rows as unknown as PersonMatch[];
   }
 
   /** Bring any writer to your film, or yourself, for a new draft (§7.4). */
