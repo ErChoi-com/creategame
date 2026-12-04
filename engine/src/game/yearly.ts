@@ -5,6 +5,8 @@
  * (genre cycle and the Era, pillar 5), agents signing by their own utility (§11.3, §12.3), and the
  * year's summary fact for the player. Every outcome is a fact in the log; no prose.
  */
+import { kindBooks, libraryYear, payout, worldBooks } from '../studio/books.ts';
+import { awardsMemory, crowdOf, releaseMarket } from '../world/seasons.ts';
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
@@ -17,12 +19,16 @@ import { forcedCut, forcedSpendCut, npcMoneyYear, spendingBonus, spendingPaid, s
 import { clashed } from '../contacts/edges.ts';
 import { nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
+import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
-import { FLAG, MAX_AGE, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
-import { billingShares, filledBillings } from './production.ts';
+import { CAST_FLAGS, FLAG, MAX_AGE, paidYourself, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
+import { billingShares, bookedFilms, filledBillings, loseFromFilm } from './production.ts';
+import { addCash, setCash, setFloor } from './cash.ts';
+import { addStat, setStat } from './stats.ts';
+import { addRole, setAgent } from './identity.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -43,6 +49,7 @@ function entries(d: WorldDraft, seed: number, year: number): Entry[] {
   const c = d.cast;
   const p = d.people;
   const out: Entry[] = [];
+  const forgetting = releaseMarket(seed).forgetting;
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
     const c0 = f.get('cast0', film);
@@ -52,11 +59,13 @@ function entries(d: WorldDraft, seed: number, year: number): Entry[] {
       const i = c.get('person', row);
       if (b > 1 || i < 0) continue;
       const narrative = narrativeBonus({
-        priorNominations: p.get('noms', i), priorWins: p.get('wins', i), transformation: (c.get('flags', row) & 1) !== 0, heatYearsBelow25: 0,
+        priorNominations: p.get('noms', i), priorWins: p.get('wins', i), transformation: (c.get('flags', row) & CAST_FLAGS.transformation) !== 0, heatYearsBelow25: 0,
         age: year - p.get('born', i), announcedRetirement: false, firstNomination: p.get('noms', i) === 0, posthumous: false, tentpolesLast3Years: 0, creditsThisSeason: 1,
       });
       const z = stream(seed, Purpose.awards, row, year).gauss();
-      const entry: Entry = { row, person: i, film, category: b === 0 ? 'lead' : 'supporting', buzz: buzzScore(c.get('notices', row), f.get('critic', film), 0, p.get('prestige', i), narrative, 0, z) };
+      // Voters remember a late film better than an early one (part-10, §8.6).
+      const memory = awardsMemory(forgetting, f.get('release', film));
+      const entry: Entry = { row, person: i, film, category: b === 0 ? 'lead' : 'supporting', buzz: memory * buzzScore(c.get('notices', row), f.get('critic', film), 0, p.get('prestige', i), narrative, 0, z) };
       // Two parts in one film and one category are one performance to the voters: the stronger stands.
       const twin = out.findIndex((e) => e.person === i && e.film === film && e.category === entry.category);
       if (twin < 0) out.push(entry);
@@ -110,7 +119,7 @@ export function awards(d: WorldDraft, seed: number): void {
     } else if (e.person !== pl.id && p.get('w1', e.person) >= 0.25 && p.get('cash', e.person) >= 1 && e.buzz >= 45) {
       // A Prize-leaning NPC with money and a real chance campaigns, by their own weights.
       campaign = 40;
-      p.set('cash', e.person, p.get('cash', e.person) - 0.8);
+      addCash(d, 'person', e.person, -0.8);
     }
     e.buzz += 0.14 * campaign + 0.1 * category;
   }
@@ -124,16 +133,16 @@ export function awards(d: WorldDraft, seed: number): void {
     }
     nominees.forEach((e, idx) => {
       p.set('noms', e.person, Math.min(255, p.get('noms', e.person) + 1));
-      p.set('prestige', e.person, clamp(p.get('prestige', e.person) + 4, 0, 100));
-      p.set('heat', e.person, clamp(p.get('heat', e.person) + 3, 0, 100));
+      addStat(d, e.person, 'prestige', 4);
+      addStat(d, e.person, 'heat', 3);
       honour(d, e.person, idx === 0 ? 13 : 3);
       if (idx === 0) {
         p.set('wins', e.person, Math.min(255, p.get('wins', e.person) + 1));
-        p.set('prestige', e.person, clamp(p.get('prestige', e.person) + 8, 0, 100));
-        p.set('heat', e.person, clamp(p.get('heat', e.person) + 5, 0, 100));
+        addStat(d, e.person, 'prestige', 8);
+        addStat(d, e.person, 'heat', 5);
         // Major annual award win elevates presence/gift
         const awardGift = clamp(1.0 * ((100 - p.get('gift', e.person)) / 100), 0.1, 1.0);
-        p.set('gift', e.person, clamp(p.get('gift', e.person) + awardGift, 0, 100));
+        addStat(d, e.person, 'gift', awardGift);
       }
       for (const other of nominees) if (other.person !== e.person) clashed(d.edges, e.person, other.person, year);
       d.emit(idx === 0 ? 'won' : 'nominated', [e.person, ...nominees.filter((x) => x.person !== e.person).map((x) => x.person)], { film: e.film, category: cat }, [f.get('ev', e.film)]);
@@ -151,7 +160,7 @@ export function awards(d: WorldDraft, seed: number): void {
     for (const who of [lead, dir]) if (who >= 0) honour(d, who, 1);
     d.emit('honour', [lead, dir].filter((x) => x >= 0), { film, kind: 'festival', category: 'film' }, [f.get('ev', film)]);
   }
-  if (pl.campaign && pl.campaign.spend > 0) p.set('cash', pl.id, p.get('cash', pl.id) - pl.campaign.spend);
+  if (pl.campaign && pl.campaign.spend > 0) addCash(d, 'person', pl.id, -pl.campaign.spend);
   setPlayer(d, () => ({ campaign: null }));
 }
 
@@ -162,6 +171,8 @@ export function life(d: WorldDraft, seed: number): void {
   const pl = player(d);
   let yearDeaths = 0;
   let yearRetirements = 0;
+  // Who is on which film not yet shot, built once (only the cast rows of live films): whoever dies or retires leaves it.
+  const onFilm = bookedFilms(d);
   for (let i = 0; i < p.size; i++) {
     if (!(p.get('flags', i) & FLAG.alive)) continue;
     const r = stream(seed, Purpose.life, i, year);
@@ -171,6 +182,7 @@ export function life(d: WorldDraft, seed: number): void {
       p.set('flags', i, p.get('flags', i) & ~FLAG.alive);
       yearDeaths++;
       d.emit('died', [i], { age, credits: p.get('credits', i), wins: p.get('wins', i), noms: p.get('noms', i) });
+      for (const film of onFilm.get(i) ?? []) loseFromFilm(d, film, i, 'died');
       if (isPlayer) setPlayer(d, () => ({ endedAt: d.field('q'), endReason: 'age' }));
       continue;
     }
@@ -180,6 +192,7 @@ export function life(d: WorldDraft, seed: number): void {
       p.set('flags', i, p.get('flags', i) | FLAG.retired);
       yearRetirements++;
       if (p.get('credits', i) > 0 || d.near(i)) d.emit('retired', [i], { age, drive: Math.round(p.get('drive', i)), idle, credits: p.get('credits', i) });
+      for (const film of onFilm.get(i) ?? []) loseFromFilm(d, film, i, 'retired');
       continue;
     }
     const agent = p.get('agent', i);
@@ -191,10 +204,10 @@ export function life(d: WorldDraft, seed: number): void {
     const gross = p.get('yIncome', i);
     // The player spends a fixed amount they chose (§11.6 analog); everyone else keeps the income ratchet.
     const m = isPlayer ? forcedSpendCut(spendYear(before, gross, u, pl.team)) : forcedCut(npcMoneyYear(before, gross * (1 - agentRate), 0, u));
-    p.set('cash', i, m.cash);
+    setCash(d, 'person', i, m.cash);
     p.set('peak', i, m.peak);
     if (isPlayer) changeLiving(d, m.floor); // a creditor's cut is felt like any other
-    else p.set('floor', i, m.floor);
+    else setFloor(d, i, m.floor);
     p.set('peakCash', i, Math.max(p.get('peakCash', i), m.cash));
     if (isPlayer) {
       // Spending buys a little standing each year; the meters' own decay (ambitions) takes it back over time.
@@ -229,7 +242,7 @@ export function ambitions(d: WorldDraft): void {
     if (!working(p, i) || (p.get('role', i) & (ROLE.actor | ROLE.director)) === 0) continue;
     const w = [p.get('w0', i), p.get('w1', i), p.get('w2', i), p.get('w3', i), p.get('w4', i), p.get('w5', i)] as Weights;
     const prog = progress(p, i);
-    p.set('drive', i, nextDrive(p.get('drive', i), w, prog));
+    setStat(d, i, 'drive', nextDrive(p.get('drive', i), w, prog));
     drift(w, { age: year - p.get('born', i), progress: prog, moneyTrouble: p.get('cash', i) < p.get('floor', i) }).forEach((x, k) => p.set(`w${k}` as Col, i, x));
     const flags = p.get('yFlags', i);
     if (flags & 1) p.set('workYears', i, Math.min(255, p.get('workYears', i) + 1));
@@ -238,12 +251,12 @@ export function ambitions(d: WorldDraft): void {
     const away = i === pl.id && pl.awayYear === year;
     const keep = away ? 0.95 : billing === 3 ? HEAT_KEEP.lead : billing === 2 ? HEAT_KEEP.supporting : billing === 1 ? HEAT_KEEP.bit : HEAT_KEEP.idle;
     p.set('heatLast', i, p.get('heat', i));
-    p.set('heat', i, p.get('heat', i) * keep);
-    p.set('prestige', i, p.get('prestige', i) * PRESTIGE_DECAY);
-    p.set('affection', i, p.get('affection', i) * AFFECTION_DECAY);
-    p.set('notoriety', i, p.get('notoriety', i) * NOTORIETY_DECAY);
-    p.set('recognition', i, p.get('recognition', i) * (standingScore(standing(p, i)) >= 45 ? 0.8 : 0.9));
-    if (year - p.get('born', i) > 55) p.set('gift', i, Math.max(0, p.get('gift', i) - 0.5));
+    setStat(d, i, 'heat', p.get('heat', i) * keep);
+    setStat(d, i, 'prestige', p.get('prestige', i) * PRESTIGE_DECAY);
+    setStat(d, i, 'affection', p.get('affection', i) * AFFECTION_DECAY);
+    setStat(d, i, 'notoriety', p.get('notoriety', i) * NOTORIETY_DECAY);
+    setStat(d, i, 'recognition', p.get('recognition', i) * (standingScore(standing(p, i)) >= 45 ? 0.8 : 0.9));
+    if (year - p.get('born', i) > 55) setStat(d, i, 'gift', Math.max(0, p.get('gift', i) - 0.5));
   }
 }
 
@@ -279,7 +292,7 @@ export function population(d: WorldDraft, seed: number): void {
   for (let i = 0; i < p.size && need > 0; i++) {
     if (!working(p, i) || (p.get('role', i) & ROLE.director) || !(p.get('role', i) & ROLE.actor) || i === player(d).id) continue;
     if (p.get('w5', i) >= 0.3 && p.get('credits', i) >= 4 && year - p.get('born', i) >= 28 && r.chance(0.2)) {
-      p.set('role', i, p.get('role', i) | ROLE.director);
+      addRole(d, i, ROLE.director);
       d.emit('became_director', [i], { age: year - p.get('born', i) });
       need--;
     }
@@ -290,10 +303,34 @@ export function population(d: WorldDraft, seed: number): void {
   }
 }
 
-/** Phase 6: the genre cycle, the Era, studio fortunes. */
 /** How far each year moves the norms toward that year's releases (§4.3). */
 const NORM_BLEND = 0.5;
 
+/**
+ * The competition a typical release meets when every studio makes the slate it was built for (§8.6): its kind's
+ * films a year at its usual size, a quarter of them each quarter, spread over the genres as studios pick them (by
+ * demand). This is the size of the audience: a fact of the world's studios, not of the films out this year, so an
+ * industry that makes more than it was built for crowds itself (seasons.ts audienceRoom).
+ */
+function plannedCrowd(d: WorldDraft, crossGenre: number): number | undefined {
+  let money = 0, films = 0;
+  for (let st = 0; st < d.studios.size; st++) {
+    const kind = STUDIO_KINDS[d.studios.get('kind', st)];
+    if (!kind) continue;
+    money += (kind.filmsPerYear / 4) * Math.sqrt(kind.budget[0] * kind.budget[1]);
+    films += kind.filmsPerYear / 4;
+  }
+  if (!films) return undefined;
+  const weights = d.field('genreHeat').map((h) => Math.pow(h, 1.5));
+  const all = weights.reduce((a, b) => a + b, 0);
+  const size = money / films;
+  return weights.reduce((sum, w) => {
+    const share = w / all;
+    return sum + share * crowdOf(money, money * share, size, crossGenre);
+  }, 0);
+}
+
+/** Phase 6: the genre cycle, the Era, studio fortunes. */
 export function worldTurn(d: WorldDraft, seed: number): void {
   const year = yearOf(d.field('q'));
   const f = d.films;
@@ -303,16 +340,21 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const counts = Array(10).fill(0) as number[];
   const studioFilms = Array(s.size).fill(0) as number[];
   const studioProfits = Array(s.size).fill(0) as number[];
+  const studioSpend = Array(s.size).fill(0) as number[];
   let filmsReleasedYear = 0;
+  const studioReleases: StudioRelease[] = [];
   let totalGrossYear = 0;
   let installmentsYear = 0;
   // This year's parts, weighted as their Prestige and Affection gains are weighted.
   const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0, perf: 0 };
+  const helm = { films: 0, voice: 0, command: 0 };
+  const rois: number[] = [];
   const cast = d.cast;
 
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
     filmsReleasedYear++;
+    rois.push(f.get('roi', film));
     const gross = f.get('gross', film);
     const budget = f.get('budget', film);
     totalGrossYear += gross;
@@ -328,15 +370,22 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       part.seen += seen;
       part.audience += seen * f.get('audience', film);
     }
+    const dir = f.get('director', film);
+    if (dir >= 0) { helm.films++; helm.voice += p.get('w5', dir); helm.command += commandOf(p, dir); }
     if (f.get('installment', film) >= 2) installmentsYear++;
     const g = f.get('genre', film);
     sums[g] = (sums[g] as number) + clamp((f.get('roi', film) - 1) / 2, -1, 1);
     counts[g] = (counts[g] as number) + 1;
     const st = f.get('studio', film);
     if (st >= 0 && st < s.size) {
-      studioFilms[st] = (studioFilms[st] as number) + 1;
-      const profit = 0.62 * gross - budget;
-      studioProfits[st] = (studioProfits[st] as number) + profit;
+      // A film somebody paid for themselves says nothing about how the studio does, and is not its money.
+      if (!paidYourself(f.get('honours', film))) {
+        studioFilms[st] = (studioFilms[st] as number) + 1;
+        // One profit formula: the one the film's release paid the studio (production.ts).
+        studioProfits[st] = (studioProfits[st] as number) + f.get('profit', film);
+        studioSpend[st] = (studioSpend[st] as number) + budget;
+        studioReleases.push({ studio: st, kind: f.get('kind', film), roi: f.get('roi', film) });
+      }
     }
   }
   const hits = relativeHits(sums, counts);
@@ -355,24 +404,48 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const was = d.field('norms');
     const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen, perf: part.perf / part.weight };
     const move = (a: number, b: number): number => a + NORM_BLEND * (b - a);
-    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf) } : now);
+    const voice = helm.films ? move(was?.voice ?? helm.voice / helm.films, helm.voice / helm.films) : was?.voice;
+    const command = helm.films ? move(was?.command ?? helm.command / helm.films, helm.command / helm.films) : was?.command;
+    // The audience's size comes from the industry the world was built for, once: after that it follows moviegoing, not the films (audienceRoom).
+    const crowd = was?.crowd ?? plannedCrowd(d, releaseMarket(seed).crossGenre);
+    rois.sort((a, b) => a - b);
+    const medianRoi = (rois[(rois.length - 1) >> 1]! + rois[rois.length >> 1]!) / 2;
+    const roi = move(was?.roi ?? medianRoi, medianRoi);
+    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), voice, command, crowd, roi } : { ...now, voice, command, crowd, roi });
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
+  moveStudioSizes(d, studioReleases);
+
+  // The year's books (studio-economy-plan phase 1): the films' own profits are already in the cash; here come the
+  // older films' earnings, the cost of running the place, and interest on what was borrowed.
   let studioCashTotal = 0;
+  const wb = worldBooks(seed);
+  const r1 = (x: number): number => Math.round(x * 10) / 10;
   for (let st = 0; st < s.size; st++) {
-    const oldCash = s.get('cash', st);
-    const newCash = oldCash * 0.9 + 30;
-    s.set('cash', st, newCash);
-    studioCashTotal += newCash;
-    const cashDelta = newCash - oldCash;
-    d.emit('studio_year', [], {
-      studio: st,
-      year,
-      cashDelta: Math.round(cashDelta * 10) / 10,
-      films: studioFilms[st] as number,
-      profit: Math.round((studioProfits[st] as number) * 10) / 10,
-    });
+    const kb = kindBooks(seed, s.get('kind', st));
+    const lib = libraryYear(s.get('library', st), wb.libraryDecay);
+    s.set('library', st, lib.next);
+    const overhead = kb.overhead * (studioSpend[st] as number);
+    const interest = wb.interest * Math.max(0, -s.get('cash', st));
+    addCash(d, 'studio', st, lib.income - overhead - interest);
+    const paid = payout(s.get('cash', st), studioSpend[st] as number, STUDIO_KINDS[s.get('kind', st)]?.startCash ?? 0, wb.reserveYears, wb.payout);
+    addCash(d, 'studio', st, -paid);
+    // Borrowing is limited by what the library will still earn (studio-economy-plan §3, phase 2). A studio owing more
+    // than that is bankrupt: its creditors take the library and write off the rest, and it starts again with nothing,
+    // making fewer films until it earns its way back. Debt never compounds without end.
+    const worth = s.get('library', st) / wb.libraryDecay;
+    const debt = -s.get('cash', st);
+    if (debt > worth) {
+      s.set('library', st, 0);
+      setCash(d, 'studio', st, 0);
+      d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(debt), library: r1(worth) });
+    }
+    studioCashTotal += s.get('cash', st);
+    // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − interest − payout.
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), payout: r1(paid) };
+    const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
+    if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
 
   let alive = 0;
@@ -407,7 +480,7 @@ function clientFacts(p: Reader, i: number, year: number): ClientFacts {
 /** Phase 7: agents sign and drop clients by their own utility (§11.3, §12.3). */
 /** An agent lets go of a client. If the client is the player, the team's agent goes too (§13.1). */
 function dropAgentOf(d: WorldDraft, i: number): void {
-  d.people.set('agent', i, -1);
+  setAgent(d, i, -1);
   if (i === player(d).id) setPlayer(d, (x) => ({ team: { ...x.team, agent: null } }));
 }
 
@@ -469,7 +542,7 @@ export function agentsTurn(d: WorldDraft, seed: number): void {
       pushItem(d, { kind: 'agent', film: -1, about: String(a), options: [new SignAgent(a), new NoAgent(a)], defaultIndex: 1, deadline: d.field('q') }, [ev]);
       continue;
     }
-    p.set('agent', best, a);
+    setAgent(d, best, a);
     clients.set(a, (clients.get(a) ?? 0) + 1);
     if (d.near(best) || d.near(a)) d.emit('agent_signed', [best, a], { agent: a, client: best });
   }

@@ -1,11 +1,16 @@
 /** design/studio-economy-plan.md and part-08 §8.2: studios decide with money in mind. */
 import { describe, expect, it } from 'vitest';
-import { budgetReach, slateBudget } from '../src/game/market.ts';
+import { budgetReach, moveStudioSizes, SIZE_KEEP, SIZE_STEP, slateBudget } from '../src/game/market.ts';
+import { WorldDraft } from '../src/game/draft.ts';
+import { studioSizes } from '../src/studio/studios.ts';
 import { relativeHits } from '../src/world/genres.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { ROLE, FLAG } from '../src/game/world.ts';
+import { worldTurn } from '../src/game/yearly.ts';
+import { fromSave, toSave } from '../src/game/save.ts';
+import { KIND_BOOK_RANGES, kindBooks, merchShare, payout, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
 
 describe('studio economy', () => {
   // Budgets were drawn with no look at demand, so a tentpole's genre drew no better than a micro film's.
@@ -71,5 +76,131 @@ describe('studio economy', () => {
     let directors = 0;
     for (let i = 0; i < after.people.count; i++) if ((after.people.get('role', i) & ROLE.director) && (after.people.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) directors++;
     expect(directors).toBeGreaterThanOrEqual(DIRECTORS_PER_SLATE_FILM * slate * 0.9);
+  });
+});
+
+// Bug: every studio's film sizes were a fixed range for the whole century.
+describe('a studio’s film sizes follow its results', () => {
+  const films = (studio: number, kind: number, ...rois: number[]) => rois.map((roi) => ({ studio, kind, roi }));
+
+  it('grows a studio whose films beat their kind, shrinks one whose films trail, and leaves the rest', () => {
+    const d = new WorldDraft(createWorld(3, SMALL));
+    const releases = [...films(0, 0, 2, 2), ...films(1, 0, 0.2, 0.2), ...films(3, 0, 1, 1, 1)];
+    for (let year = 0; year < 5; year++) moveStudioSizes(d, releases);
+    const w = d.seal();
+    expect(w.studios.get('sizeShift', 0)).toBeGreaterThan(0);
+    expect(w.studios.get('sizeShift', 1)).toBeLessThan(0);
+    expect(w.studios.get('sizeShift', 2)).toBe(0); // no release
+    expect(w.studios.get('sizeShift', 3)).toBe(0);
+  });
+
+  // Bug guarded: a studio with a steady shortfall must not shrink every year without end.
+  it('settles a steady winner or loser at a size, the further the bigger its edge', () => {
+    const d = new WorldDraft(createWorld(3, SMALL));
+    const releases = [...films(0, 0, 2, 2), ...films(1, 0, 0.2, 0.2), ...films(3, 0, 1, 1, 1)];
+    const run = (years: number) => { for (let k = 0; k < years; k++) moveStudioSizes(d, releases); return [d.studios.get('sizeShift', 0), d.studios.get('sizeShift', 1)] as const; };
+    const [up, down] = run(100);
+    const [upLater, downLater] = run(100);
+    expect(upLater - up).toBeLessThan(0.1);
+    expect(down - downLater).toBeLessThan(0.1);
+    expect(upLater).toBeLessThanOrEqual(SIZE_STEP / (1 - SIZE_KEEP) + 1e-4);
+    expect(downLater).toBeLessThan(0);
+  });
+
+  // Bug: judged against all films together, a studio that made sequels grew just for making them.
+  it('judges a film against its own kind, so what a studio makes moves nothing', () => {
+    const d = new WorldDraft(createWorld(3, SMALL));
+    moveStudioSizes(d, [...films(0, 5, 0.8, 1, 1.2), ...films(1, 3, 1.6, 2, 2.4)]);
+    const w = d.seal();
+    expect(w.studios.get('sizeShift', 0)).toBeCloseTo(0);
+    expect(w.studios.get('sizeShift', 1)).toBeCloseTo(0);
+  });
+
+  it('moves both ends together, from the kind’s starting sizes', () => {
+    const kind = STUDIO_KINDS[0]!;
+    expect(studioSizes(kind, 0).budget).toEqual(kind.budget);
+    const [lo, hi] = studioSizes(kind, Math.log(2)).budget;
+    expect(lo).toBeCloseTo(kind.budget[0] * 2);
+    expect(hi).toBeCloseTo(kind.budget[1] * 2);
+  });
+});
+
+describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', () => {
+  // Bug: every studio drifted to $300M a year through `0.9 × cash + 30`, whatever its films did.
+  it('has no free money: a studio with no films, no library and money in hand ends the year where it began', () => {
+    const w = createWorld(3, SMALL);
+    const d = new WorldDraft(w);
+    for (let st = 0; st < d.studios.size; st++) d.studios.set('library', st, 0);
+    const before = d.studios.get('cash', 0);
+    worldTurn(d, w.seed);
+    // Films released this year in the warm world are the only other change; the first year has none.
+    expect(d.studios.get('cash', 0)).toBeCloseTo(before, 6);
+  });
+
+  it('pays a library out yearly and lets it fade, and charges interest on money borrowed', () => {
+    const w = createWorld(3, SMALL);
+    const d = new WorldDraft(w);
+    const books = worldBooks(w.seed);
+    d.studios.set('library', 0, 50);
+    d.studios.set('cash', 1, -100);
+    // A library worth more than the debt, so the studio can still borrow (bankruptcy is the next test).
+    d.studios.set('library', 1, 30);
+    d.studios.set('cash', 0, 0);
+    worldTurn(d, w.seed);
+    // The library pays 50; whatever that puts past the reserve, the owners take their share of (payout).
+    const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
+    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - payout(50, 0, floor, books.reserveYears, books.payout), 3);
+    expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - books.libraryDecay), 3);
+    expect(d.studios.get('cash', 1)).toBeCloseTo(-100 + 30 - 100 * books.interest, 3);
+  });
+
+  // Bug: a studio's debt compounded without end (one indie house reached -$192,000M over 200 years).
+  it('makes a studio that owes more than its library will earn bankrupt: the library goes, the debt is written off', () => {
+    const w = createWorld(3, SMALL);
+    const d = new WorldDraft(w);
+    d.studios.set('library', 2, 5);
+    d.studios.set('cash', 2, -500);
+    worldTurn(d, w.seed);
+    expect(d.studios.get('cash', 2)).toBe(0);
+    expect(d.studios.get('library', 2)).toBe(0);
+    expect(d.seal().log.toArray().some((e) => e.kind === 'studio_bankrupt' && e.data.studio === 2)).toBe(true);
+  });
+
+  it('draws every rate inside its range, per world and kind', () => {
+    for (const seed of [1, 2, 3]) {
+      for (let k = 0; k < KIND_BOOK_RANGES.length; k++) {
+        const b = kindBooks(seed, k);
+        const r = KIND_BOOK_RANGES[k]!;
+        expect(b.libraryShare).toBeGreaterThanOrEqual(r.libraryShare[0]);
+        expect(b.libraryShare).toBeLessThanOrEqual(r.libraryShare[1]);
+        expect(b.overhead).toBeGreaterThanOrEqual(r.overhead[0]);
+        expect(b.overhead).toBeLessThanOrEqual(r.overhead[1]);
+      }
+      for (const [k, [lo, hi]] of Object.entries(WORLD_BOOK_RANGES)) {
+        const v = worldBooks(seed)[k as keyof typeof WORLD_BOOK_RANGES];
+        expect(v).toBeGreaterThanOrEqual(lo);
+        expect(v).toBeLessThanOrEqual(hi);
+      }
+    }
+    expect(kindBooks(1, 0).libraryShare).not.toBe(kindBooks(2, 0).libraryShare);
+  });
+
+  it('sells toys on a curve: little for a one-off, much more for a loved series, and nothing with no appeal', () => {
+    expect(merchShare(0.25, 0.8, 0.6)).toBeLessThan(merchShare(0.25, 0.8, 2.1));
+    expect(merchShare(0.25, 0, 3)).toBe(0);
+    expect(merchShare(0.25, 1, 100)).toBeLessThanOrEqual(0.25);
+  });
+
+  it('a save from before the books starts each studio again at its kind’s starting cash', () => {
+    const w = createWorld(3, SMALL);
+    const save = toSave(w) as any;
+    const { library: _drop, ...cols } = save.snapshot.studios.cols;
+    void _drop;
+    const d = new WorldDraft(w);
+    d.studios.set('cash', 0, 12345);
+    const old = { ...toSave(d.seal()) as any };
+    old.snapshot = { ...old.snapshot, studios: { ...old.snapshot.studios, cols: { ...cols, cash: (toSave(d.seal()) as any).snapshot.studios.cols.cash } } };
+    const back = fromSave(old);
+    expect(back.studios.get('cash', 0)).toBe(STUDIO_KINDS[back.studios.get('kind', 0)]!.startCash);
   });
 });

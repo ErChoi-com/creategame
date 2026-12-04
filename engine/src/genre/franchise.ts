@@ -3,7 +3,8 @@
  * holdout): a hit can start a franchise; the lead's hold on it grows with each installment; a lead
  * who is hard to replace can hold out — money against the studio's goodwill (§11.5).
  */
-import { clamp } from '../core/util.ts';
+import { clamp, sigmoid } from '../core/util.ts';
+import type { Rng } from '../core/rng.ts';
 
 /** A fade from 0 to 1 around `mid`, `width` wide: a slope, never a wall (part-09 §9.5, "the edges are fades"). */
 function fade(x: number, mid: number, width: number): number {
@@ -20,8 +21,24 @@ export function franchiseChance(audience: number, roi: number): number {
   return clamp(0.6 * fade(audience, 60, 8) * fade(roi, 1.3, 0.25), 0, 0.6);
 }
 
-/** The share of studio sequels that go out under their own name (part-09 §9.5, spin-off). */
-export const SPINOFF_SHARE = 0.2;
+/**
+ * Chance a sequel the studio is making goes to a supporting character instead (part-09 §9.5, "The spin-off is the
+ * supporting actor's lottery ticket"): how well they were reviewed in the last film, and how its audience took it.
+ * The two centres are the doc's. `characterMemorability` has no stat in the engine, so it is left out.
+ */
+export function spinoffChance(notices: number, audience: number): number {
+  return sigmoid(0.09 * (notices - 70) + 0.06 * (audience - 60));
+}
+
+/** Shared universes (§9.6). All three are design choices: the research found no study that measures them. */
+/** How much of a rushed release's penalty a film feels when the last release was another series of its universe. */
+export const FAMILY_RUSH = 0.5;
+/** How much another series of the universe moves an opening: its latest film's audience against typical, and its wear (§9.5). */
+export const FAMILY_TRUST = 0.3;
+/** How much a series' audience still carries of an older film's reception after each newer one (§9.5). Theory. */
+export const MEMORY_KEEP = 0.8;
+/** In a team-up, each further series brings this share of what the one before it brought: their fans overlap. */
+export const FAMILY_OVERLAP = 0.5;
 
 /**
  * How hard the studio holds onto a property it owns (part-09 §9, v33; the Python engine's
@@ -41,10 +58,72 @@ export function buyoutRefusalChance(protectiveness: number): number {
   return clamp(0.007 * clamp(protectiveness, 0, 100), 0, 0.7);
 }
 
-/** Each year a live franchise may greenlight its next installment. */
-export function sequelChance(lastAudience: number, yearsSince: number, installments: number): number {
-  if (yearsSince < 1 || yearsSince > 6) return 0;
-  return clamp(0.35 + 0.012 * (lastAudience - 60) - 0.04 * Math.max(0, installments - 4), 0.05, 0.8);
+/** One series' own personality (part-09 §9.5). Ranges ported from callback/engine/genre/franchise.py. */
+export interface SeriesTraits {
+  /** How big the pull of an early sequel is. */
+  readonly vigor: number;
+  /** Above 1 the glow fades fast; below 1 it lasts. */
+  readonly decay: number;
+  /** The years between films that suit it, and how fussy it is about them. */
+  readonly idealGap: number;
+  readonly gapTolerance: number;
+  /** How hard rushing hurts. */
+  readonly rushBite: number;
+  /** How long people remember it while no film comes. */
+  readonly stayingPower: number;
+}
+
+export function drawTraits(r: Rng): SeriesTraits {
+  return {
+    vigor: r.uniform(0.75, 1.3), decay: r.uniform(0.8, 1.3), idealGap: r.uniform(1.2, 3.4),
+    gapTolerance: r.uniform(0.6, 1.6), rushBite: r.uniform(0.6, 1.6), stayingPower: r.uniform(0.7, 1.5),
+  };
+}
+
+/** The centre line of the sequel pull, in percent, for sequel 1, 2, 3... (§9.5 table). Past the end it is about zero. */
+const SEQUEL_PULL = [32, 30, 20, 12, 6, 2];
+
+/** The pull of film number `installment` (2 = the first sequel), in percent. `wobble` is this film's own −1..1. */
+export function sequelPull(installment: number, t: SeriesTraits, wobble = 0): number {
+  const n = installment - 1;
+  if (n < 1) return 0;
+  const base = SEQUEL_PULL[n - 1];
+  // Past the written curve a film can still land a little above or below nothing.
+  if (base === undefined) return (-0.25 + 2.75 * wobble) * t.vigor;
+  return ((base * t.vigor) / Math.pow(t.decay, 0.3 * (n - 1))) * (1 + 0.3 * wobble);
+}
+
+/** Rushing costs; a wait around this series' own ideal builds anticipation. In percent, −8 to +5 at typical traits. */
+export function spacingPull(yearsSince: number, t: SeriesTraits, wobble = 0): number {
+  const off = clamp((yearsSince - t.idealGap) / Math.max(t.gapTolerance, 0.1), -1, 1);
+  return Math.abs(off) * (off < 0 ? -8 * t.rushBite : 5) * (1 + 0.25 * wobble);
+}
+
+/** How much the series' record still counts after this many years with no film: a fade, never a wall. */
+export function recordWeight(yearsSince: number, t: SeriesTraits): number {
+  return 0.6 * (1 - fade(yearsSince, 7 * t.stayingPower, 2));
+}
+
+/**
+ * Chance a studio greenlights the next film this year (§9.5, "The studio's decision"). `edge` is the
+ * forecast opening against an original of the same budget; `roi` the forecast return. A protective
+ * studio accepts a thinner return. Studios see an old series as risky: the longer since its last film,
+ * the less often they say yes, half as often at six years (where the old rule shut it) and never zero.
+ * A recent one pulling and paying 15% over par gets about 0.35, the old rule's centre.
+ */
+/**
+ * How far the studio backs a series after its last film: above 1 more money, below 1 less (§9.5).
+ * `trend`: that film's margin over the one before it. `size`: its profit or loss over what the studio's films
+ * usually show. A result that is small for the studio barely counts; a huge one counts up to the square root of the trend.
+ */
+export function trendBacking(trend: number, size: number): number {
+  return clamp(trend, 0.25, 4) ** ((0.5 * size) / (1 + size));
+}
+
+export function sequelChance(edge: number, roi: number, yearsSince: number, protectiveness: number): number {
+  if (yearsSince < 1) return 0;
+  const risk = 1 / (1 + ((yearsSince - 1) / 5) ** 2);
+  return 0.55 * risk * fade(edge, 1, 0.08) * fade(roi, 1 - protectiveness / 1000, 0.15);
 }
 
 /** The lead's hold grows with every installment the audience liked. */

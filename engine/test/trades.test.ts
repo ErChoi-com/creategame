@@ -196,10 +196,11 @@ describe('Hollywood Trades, Critics & Rumors Ecosystem (Part-10 §10.0, §12.1)'
       const d = new WorldDraft(w);
       const fid = makeFilm(d, 0, 0, 0, 8);
 
+      // Buzz is a number (game/production.ts); this test once fed a word and hid that the trades never matched it.
       d.emit('festival_premiere', [1, 2], {
         film: fid,
         festival: 'cannes',
-        buzz: 'furious',
+        buzz: 13,
         acquired: true,
       });
 
@@ -209,8 +210,19 @@ describe('Hollywood Trades, Critics & Rumors Ecosystem (Part-10 §10.0, §12.1)'
       const fest = articles.find((a) => a.kind === 'festival');
       expect(fest).toBeDefined();
       expect(fest?.headline).toContain('CANNES DISPATCH');
-      expect(fest?.headline).toContain('9-minute standing ovation');
-      expect(fest?.snippet).toContain('midnight bidding war');
+      expect(fest?.headline).toContain('furious 9-minute standing ovation');
+      expect(fest?.snippet).toContain('bidding war');
+    });
+
+    it('a premiere with no buzz reports no ovation', () => {
+      // Bug: a film only a buyer liked (buzz 0) got "thunderous applause" and a "0 buzz" news line.
+      const w = createWorld(SEED, MEDIUM);
+      const d = new WorldDraft(w);
+      const fid = makeFilm(d, 0, 0, 0, 8);
+      d.emit('festival_premiere', [1, 2], { film: fid, festival: 'sundance', buzz: 0, acquired: true });
+      const fest = tradeArticles(d.seal().log, SEED, 2026).find((a) => a.kind === 'festival');
+      expect(fest?.headline).not.toContain('ovation');
+      expect(fest?.snippet).toContain('quiet room');
     });
 
     it('reports franchise holdouts and recast drama', () => {

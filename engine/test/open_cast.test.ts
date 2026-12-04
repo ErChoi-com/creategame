@@ -7,6 +7,7 @@ import { addedPartScriptLoss } from '../src/director/notes.ts';
 import { BILLING_WEIGHT, drawWithMoreNames, starPower } from '../src/actor/standing.ts';
 import { billingShares, ensembleCraft, filmDraw } from '../src/game/production.ts';
 import { KINDS } from '../src/actor/ambition.ts';
+import { commandOf, skillOf } from '../src/game/market.ts';
 import { splitVote } from '../src/game/yearly.ts';
 import { FILMS, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { Table } from '../src/core/store.ts';
@@ -19,7 +20,7 @@ const start = (seed: number): Game => Game.create({ seed, background: 'drama_sch
 function selfMade(seed: number, billings: readonly number[]): { g: Game; film: number } {
   const g = start(seed);
   g.adminSetPlayer({ cash: 500 });
-  g.perform('pitch:self_finance');
+  g.perform('pitch:self_finance', 0.5);
   const film = g.state.player.bookings.find((b) => b.directing)!.film;
   for (const billing of billings) g.castNamed(film, billing, g.state.player.id);
   return { g, film };
@@ -244,5 +245,43 @@ describe('any number of parts', () => {
     const back = fromSave(old);
     expect(Array.from({ length: narrow.count }, (_, i) => back.films.get('castN', i))).toEqual(sizes);
     expect(back.films.get('budget', 0)).toBe(g.state.films.get('budget', 0));
+  });
+});
+
+describe('director skill and command', () => {
+  // Bug: Prestige was 20% of skill and 30% of command, so fame made someone better at directing, and good reviews fed
+  // themselves. Open-calendar §14.6 builds both from talent, craft, the Voice weight and experience.
+  it('come from ability and experience, never from Prestige', () => {
+    const person = (over: Record<string, number>) => ({ get: (c: string) => ({ craft: 60, gift: 55, w5: 0.2, dirCredits: 2, prestige: 50, ...over } as Record<string, number>)[c]! });
+    const norms = { critic: 55, notices: 55, audience: 60, voice: 0.3 };
+    const skill = (over: Record<string, number>) => skillOf(person(over), 0, norms);
+    const command = (over: Record<string, number>) => commandOf(person(over), 0);
+    expect(skill({ prestige: 90 })).toBe(skill({ prestige: 30 }));
+    expect(command({ prestige: 90 })).toBe(command({ prestige: 30 }));
+    expect(skill({ w5: 0.6 })).toBeGreaterThan(skill({ w5: 0.1 }));
+    // The typical director's own Voice weight neither lifts nor lowers: skill is read from the abilities alone.
+    expect(skill({ w5: 0.3 })).toBeCloseTo(0.34 * 55 + 0.28 * command({}) + 0.38 * 60);
+    expect(skillOf(person({ w5: 0.9 }), 0, null)).toBeCloseTo(skill({ w5: 0.3 }));
+    // Experience closes a newcomer's gap and never lifts anyone above their craft.
+    expect(command({ dirCredits: 4 })).toBeGreaterThan(command({ dirCredits: 0 }));
+    expect(command({ dirCredits: 5 })).toBe(60);
+    expect(command({ dirCredits: 40 })).toBe(60);
+    expect(skill({ craft: 100, gift: 100, w5: 1, dirCredits: 200 })).toBe(100);
+    expect(skill({ craft: 0, gift: 0, w5: 0, dirCredits: 0 })).toBe(0);
+  });
+
+  // Bug guard: scores that sit above the abilities they are built from raise every film in the world.
+  it('leave working directors on the scale of their craft and gift', () => {
+    const g = Game.create({ seed: 3, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 8 });
+    const p = g.state.people;
+    expect(g.state.norms!.voice).toBeGreaterThan(0);
+    let n = 0, skill = 0, command = 0, craft = 0, gift = 0;
+    for (let i = 0; i < p.count; i++) {
+      if (!p.get('dirCredits', i)) continue;
+      n++; skill += skillOf(p, i, g.state.norms); command += commandOf(p, i); craft += p.get('craft', i); gift += p.get('gift', i);
+    }
+    expect(command / n).toBeLessThanOrEqual(craft / n);
+    expect(skill / n).toBeLessThanOrEqual(Math.max(craft, gift) / n);
+    expect(skill / n).toBeGreaterThanOrEqual(Math.min(craft, gift) / n - 6);
   });
 });

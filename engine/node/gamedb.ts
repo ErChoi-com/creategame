@@ -11,11 +11,11 @@ import { fileURLToPath } from 'node:url';
 import { KINDS } from '../src/actor/ambition.ts';
 import { GENRES, TYPES } from '../src/actor/persona.ts';
 import { personName, studioName } from '../src/core/names.ts';
-import type { WorldEvent } from '../src/core/events.ts';
 import { toBase64, type ColumnKind, type Schema, type Table } from '../src/core/store.ts';
 import { Game, type SaveFile } from '../src/game/index.ts';
 import { SAVE_FORMAT, SAVE_VERSION, saveParts } from '../src/game/save.ts';
 import { SLOTS } from '../src/contacts/edges.ts';
+import { createEventTables, EVENT_TABLES, indexEventTables, readEvents, writeEventViews, writeEvents } from './eventdb.ts';
 import { BILLING, FLAG, ROLE, STAGE, START_YEAR, titleOf, yearOf, type World } from '../src/game/world.ts';
 import { STUDIO_KINDS } from '../src/studio/studios.ts';
 
@@ -24,6 +24,8 @@ const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 type Db = InstanceType<typeof DatabaseSync>;
 
 export const DB_FILE = 'game.db';
+/** How the database is laid out, apart from the save's own version. 1 (unmarked): event details as JSON. 2: typed tables. */
+const DB_LAYOUT = 2;
 /** Where game folders live: CALLBACK_GAMES_DIR, else `games/` at the repo root. */
 export const gamesRoot = (): string => process.env.CALLBACK_GAMES_DIR || fileURLToPath(new URL('../../games', import.meta.url));
 
@@ -78,23 +80,6 @@ function writeTable(db: Db, name: string, table: Table<Schema>, prev: Table<Sche
   return written;
 }
 
-function writeEvents(db: Db, w: World, base: World | null): number {
-  const size = base?.log.size ?? 0;
-  // The log is append-only: if the last event already saved is still the same record, all before it are too.
-  const appends = base !== null && size <= w.log.size && (size === 0 || w.log.get(size - 1) === base.log.get(size - 1));
-  const from = appends ? size : 0;
-  if (!appends && base) db.exec('DELETE FROM events; DELETE FROM event_actors');
-  const put = db.prepare('INSERT INTO events (id, v, t, year, kind, actors, data, causes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  const who = db.prepare('INSERT OR IGNORE INTO event_actors (person, event) VALUES (?, ?)');
-  let n = 0;
-  for (const e of w.log.since(from)) {
-    put.run(e.id, e.v, e.t, yearOf(e.t), e.kind, JSON.stringify(e.actors), JSON.stringify(e.data), JSON.stringify(e.causes));
-    for (const p of e.actors) who.run(p, e.id);
-    n++;
-  }
-  return n;
-}
-
 function writeCodes(db: Db): void {
   const put = db.prepare('INSERT INTO codes (kind, code, label) VALUES (?, ?, ?)');
   const lists: Record<string, readonly string[]> = {
@@ -146,10 +131,9 @@ export class GameStore {
       // Someone else wrote since we did (or this is our first write): the difference is unknown, so write it all.
       const base = stored === this.generation ? this.base : null;
       if (!base) {
-        db.exec('DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS event_actors; DROP TABLE IF EXISTS names; DROP TABLE IF EXISTS codes; DELETE FROM meta; DELETE FROM columns');
-        db.exec(`CREATE TABLE events (id INTEGER PRIMARY KEY, v INTEGER, t INTEGER, year INTEGER, kind TEXT, actors TEXT, data TEXT, causes TEXT);
-          CREATE TABLE event_actors (person INTEGER, event INTEGER, PRIMARY KEY (person, event)) WITHOUT ROWID;
-          CREATE TABLE names (kind TEXT, id INTEGER, name TEXT, PRIMARY KEY (kind, id)) WITHOUT ROWID;
+        db.exec(`${[...EVENT_TABLES, 'names', 'codes'].map((t) => `DROP TABLE IF EXISTS ${t}`).join('; ')}; DELETE FROM meta; DELETE FROM columns`);
+        createEventTables(db);
+        db.exec(`CREATE TABLE names (kind TEXT, id INTEGER, name TEXT, PRIMARY KEY (kind, id)) WITHOUT ROWID;
           CREATE TABLE codes (kind TEXT, code INTEGER, label TEXT, PRIMARY KEY (kind, code)) WITHOUT ROWID`);
         writeCodes(db);
       }
@@ -177,14 +161,13 @@ export class GameStore {
       const meta = db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
       db.exec("DELETE FROM meta WHERE key LIKE 'snapshot.%'");
       for (const [key, value] of Object.entries(now.meta)) if (value !== undefined) meta.run(`snapshot.${key}`, JSON.stringify(value));
-      for (const [key, value] of Object.entries({ format: SAVE_FORMAT, v: SAVE_VERSION, seed: w.seed, generation: stored + 1 })) meta.run(key, JSON.stringify(value));
+      for (const [key, value] of Object.entries({ format: SAVE_FORMAT, v: SAVE_VERSION, layout: DB_LAYOUT, seed: w.seed, generation: stored + 1 })) meta.run(key, JSON.stringify(value));
 
-      db.exec(`CREATE INDEX IF NOT EXISTS events_kind ON events (kind);
-        CREATE INDEX IF NOT EXISTS event_actors_event ON event_actors (event);
-        CREATE INDEX IF NOT EXISTS cast_person ON "cast" (person);
+      indexEventTables(db);
+      db.exec(`CREATE INDEX IF NOT EXISTS cast_person ON "cast" (person);
         CREATE INDEX IF NOT EXISTS cast_film ON "cast" (film);
         CREATE INDEX IF NOT EXISTS films_director ON films (director)`);
-      if (!base) writeViews(db);
+      if (!base) { writeViews(db); writeEventViews(db); }
       db.exec('COMMIT');
       // Only now: after a failed save the old base still matches what is on disk.
       this.base = this.clean = w;
@@ -195,14 +178,19 @@ export class GameStore {
     }
   }
 
-  /** The game in this file. The first save after a load writes everything. */
+  /** The game in this file. The first save after a load writes everything; for an older layout, that converts it. */
   load(): Game {
     const save = readSave(this.file);
     const db = open(this.file, true);
-    try { this.generation = Number(readMeta(db, 'generation') ?? 0); } finally { db.close(); }
+    let layout: number;
+    try {
+      this.generation = Number(readMeta(db, 'generation') ?? 0);
+      layout = Number(readMeta(db, 'layout') ?? 1);
+    } finally { db.close(); }
     this.base = null;
     const g = Game.load(save);
-    this.clean = g.state;
+    // An older layout is not what this code writes, so the next save counts as a change and converts it.
+    this.clean = layout === DB_LAYOUT ? g.state : null;
     return g;
   }
 }
@@ -235,10 +223,10 @@ export function readSave(file: string): SaveFile {
       });
       snapshot[tbl] = { count: rows.length, cols: Object.fromEntries(encoded) };
     }
-    const log: WorldEvent[] = db.prepare('SELECT * FROM events ORDER BY id').all().map((e) => ({
-      v: Number(e.v), id: Number(e.id), t: Number(e.t), kind: String(e.kind),
-      actors: JSON.parse(String(e.actors)), data: JSON.parse(String(e.data)), causes: JSON.parse(String(e.causes)),
-    }));
+    // An older layout (an unconverted game or snapshot) is read as it was written; the next full save converts it.
+    const layout = Number(readMeta(db, 'layout') ?? 1);
+    if (layout > DB_LAYOUT) throw new Error(`${file} was written by a newer version of the game`);
+    const log = readEvents(db, layout >= 2);
     return { format: SAVE_FORMAT, v: Number(readMeta(db, 'v')), seed: Number(readMeta(db, 'seed')), snapshot, log };
   } finally {
     db.close();

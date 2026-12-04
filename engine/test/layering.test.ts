@@ -50,3 +50,35 @@ describe('layering', () => {
     }
   });
 });
+
+/**
+ * Shared values have one writer, so a rule added there reaches every change. A new door is a new
+ * line here. Not seen: a write whose column is a variable, which two places do to these
+ * columns: the debug path (game/debugger.ts patchEntity) and the year-end reset of the year totals
+ * in game/yearly.ts. Only src/ is searched.
+ */
+const OWNERS: Record<string, string> = {
+  cash: 'game/cash.ts',
+  craft: 'game/stats.ts', gift: 'game/stats.ts', heat: 'game/stats.ts', prestige: 'game/stats.ts',
+  affection: 'game/stats.ts', notoriety: 'game/stats.ts', recognition: 'game/stats.ts', drive: 'game/stats.ts',
+  yIncome: 'game/cash.ts', floor: 'game/cash.ts', booked: 'game/calendar.ts',
+  role: 'game/identity.ts', agent: 'game/identity.ts', owed: 'contacts/edges.ts',
+  script: 'game/inbox.ts', momentum: 'game/inbox.ts', budget: 'game/inbox.ts', lastYear: 'game/franchise_sale.ts', parent: 'game/series.ts', child: 'game/series.ts', sibling: 'game/series.ts', goodwill: 'game/series.ts',
+  // box office results, from the one formula in actor/reception.ts
+  opening: 'game/production.ts', quality: 'game/production.ts', critic: 'game/production.ts', audience: 'game/production.ts',
+  gross: 'game/production.ts', roi: 'game/production.ts', profit: 'game/production.ts',
+  // what a series' margin trend is measured against (§9.5)
+  prev: 'game/production.ts', usualRoi: 'game/production.ts', usualResult: 'game/production.ts', sizeShift: 'game/market.ts',
+  extraPay: 'game/inbox.ts',
+};
+
+describe('shared values have one writer', () => {
+  const sources = files(SRC).map((f) => [relative(SRC, f).split(sep).join('/'), readFileSync(f, 'utf-8')] as const);
+  for (const [column, owner] of Object.entries(OWNERS)) {
+    it(`only ${owner} writes ${column}`, () => {
+      // the column set by name, or its whole array taken with .write(); the owner itself passes a variable
+      const write = new RegExp(`\\b(set|write)\\(\\s*['"]${column}['"]`);
+      expect(sources.filter(([name, text]) => name !== owner && write.test(text)).map(([name]) => name)).toEqual([]);
+    });
+  }
+});

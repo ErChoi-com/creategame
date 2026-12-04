@@ -28,7 +28,7 @@ describe('Auteur Systems & Fixes Verification', () => {
 
   it('allows developing a project into STAGE.development and polishing script', () => {
     const g = Game.create({ seed: 101, size: 'small', warmupYears: 2, background: 'industry_family', ambition: 'voice' });
-    const news = g.developProject('indie');
+    const news = g.developProject(2);
     expect(news.length).toBeGreaterThan(0);
 
     const slate = g.developmentSlate();
@@ -58,7 +58,7 @@ describe('Auteur Systems & Fixes Verification', () => {
     g.adminSetPlayer({ cash: 1.5 });
     expect(g.status().cash).toBeGreaterThanOrEqual(1.0);
 
-    const news = g.selfFinanceFilm();
+    const news = g.selfFinanceFilm(0.5);
     expect(news.length).toBeGreaterThan(0);
     expect(g.status().cash).toBeLessThan(1.5); // Deducted $0.5M
 

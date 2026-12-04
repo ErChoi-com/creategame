@@ -49,30 +49,54 @@ export const FILMS = {
   draftQ: 'i32',
   /** The jobs the studio fills itself on your film (bits, studio/tendencies JOBS); set when you take the film. */
   studioPicks: 'u8',
-  /** Fees of the parts you added beyond the usual cast, in $M. In `budget`, but they put nothing on screen. */
+  /** Pay that puts nothing on screen, in $M and part of `budget`: added parts, rewrites, and a series lead's higher ask (below 0 when they take less). */
   extraPay: 'f32',
+  /** What its payer made or lost on it at release, in $M. */
+  profit: 'f32',
+  /** What it opened with, in $M: what a sequel can carry over (part-09 §9.5). 0 on a save from before. */
+  opening: 'f32',
 } as const satisfies Schema;
 
 export const CAST = {
-  film: 'i32', person: 'i32', billing: 'u8', type: 'u8', charAge: 'u8', perf: 'f32', notices: 'f32', fee: 'f32', prep: 'f32', mod: 'f32', alt: 'i32', pending: 'u8', flags: 'u8', points: 'f32',
+  film: 'i32', person: 'i32', billing: 'u8', type: 'u8', charAge: 'u8', perf: 'f32', notices: 'f32', fee: 'f32', prep: 'f32', mod: 'f32', alt: 'i32', pending: 'u8', flags: 'u16', points: 'f32',
 } as const satisfies Schema;
 
-export const STUDIOS = { kind: 'u8', cash: 'f32' } as const satisfies Schema;
+export const STUDIOS = {
+  kind: 'u8', cash: 'f32',
+  /** The return, and the size of a profit or loss, that its films usually show (§9.5). 0 = no release yet. */
+  usualRoi: 'f32', usualResult: 'f32',
+  /** How far the sizes of its films have moved from where its kind started, as a log (§8.2). 0 = the start, as in old saves. */
+  sizeShift: 'f32',
+  /** What its older films will earn it this year (studio-economy-plan phase 1): one value, decaying yearly. 0 in old saves. */
+  library: 'f32',
+} as const satisfies Schema;
 
 export const FRANCHISES = {
-  studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32', alive: 'u8', first: 'i32', ev: 'i32',
+  studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32',
+  /** 0 only for a series a save closed before audience memory (§9.5): nothing ends a series now, a tired one just stops being made. */
+  alive: 'u8', first: 'i32', ev: 'i32',
+  /** What the films before `last` left with the audience, in audience points against what was typical, newest counting most (0 in old saves). Only a shortfall changes an opening. */
+  goodwill: 'f32',
   /** 1 when the player owns the IP (self-financed at the start): only the owner may make its sequels. 0 = the studio owns it. A 0 default keeps old saves studio-owned. */
   playerOwned: 'u8',
   /** Recency-weighted gross per installment, the base of a buyout price (part-09 §9, v34). */
   trailing: 'f32',
   /** The last main-line film released, plus one (0 = unknown, as in old saves): its characters come back. */
   last: 'i32',
+  /** The main-line film before `last`, plus one (0 = none): what the margin trend is measured against. */
+  prev: 'i32',
+  /** The series this one spun off under, plus one (0 = none, as in old saves). Always the head of the universe (§9.6). */
+  parent: 'i32',
+  /** The head of a universe's newest sub-series, plus one (0 = none). */
+  child: 'i32',
+  /** The sub-series made before this one under the same head, plus one (0 = none). */
+  sibling: 'i32',
 } as const satisfies Schema;
 
 /** A film's title. A sequel carries the series' first title with its number; a spin-off has its own name. */
 export function titleOf(w: { readonly seed: number; readonly films: { get(c: 'franchise' | 'installment' | 'honours' | 'genre', i: number): number }; readonly franchises: { get(c: 'first', i: number): number } }, film: number): string {
   const series = w.films.get('franchise', film);
-  const own = series < 0 || (w.films.get('honours', film) & FILM_FLAGS.spinoff) !== 0;
+  const own = series < 0 || (w.films.get('honours', film) & (FILM_FLAGS.spinoff | FILM_FLAGS.teamup)) !== 0;
   const named = own ? film : w.franchises.get('first', series);
   return filmTitle(w.seed, named, own ? 0 : w.films.get('installment', film), GENRES[w.films.get('genre', named)]);
 }
@@ -90,6 +114,8 @@ export const FILM_FLAGS = {
   commercialCut: 32,
   /** A sequel with its own name (part-09 §9.5). Only the title differs. */
   spinoff: 64,
+  /** The head of a universe's film that brings in other series' leads (§9.6). */
+  teamup: 128,
 } as const;
 
 /** You paid for this film (§7.10): no studio's money is in it, so no studio rules apply to it. */
@@ -98,12 +124,23 @@ export function paidYourself(honours: number): boolean {
 }
 
 export const CAST_FLAGS = {
-  breakingType: 2,
+  /** The actor transformed for the part (§4.4 prep). */
+  transformation: 1,
+  /** They came to you for this part: no application, no audition (§4.4). */
+  direct: 2,
   transcendent: 4,
   scriptApproval: 8,
   grossPoints: 16,
   /** You are asked back to play a character of yours (part-09 §9.5). */
   returning: 32,
+  /** A lead of another series of the universe, brought in for a team-up (§9.6). */
+  crossover: 64,
+  /** Whoever had this part left before it was shot (part-11 §11: died, retired). The next casting step refills it. */
+  vacant: 128,
+  /** The part broke the actor's type, and paid off at release (part-04 typecasting). */
+  brokeType: 256,
+  /** Merchandising points: `points` is a share of the film's merchandise money, not its profit (mogul-features step 4). */
+  merchPoints: 512,
 } as const;
 
 export interface World {

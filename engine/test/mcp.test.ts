@@ -239,7 +239,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       jsonrpc: '2.0',
       id: 31,
       method: 'tools/call',
-      params: { name: 'perform', arguments: { game_id, action_id: 'develop:project:indie' } },
+      params: { name: 'perform', arguments: { game_id, action_id: 'develop:project', budget: 2 } },
     });
     expect(devRes.isError).toBeFalsy();
 
@@ -332,7 +332,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       jsonrpc: '2.0',
       id: 60,
       method: 'tools/call',
-      params: { name: 'perform', arguments: { game_id, action_id: 'pitch:self_finance' } },
+      params: { name: 'perform', arguments: { game_id, action_id: 'pitch:self_finance', budget: 0.5 } },
     });
     expect(selfRes.isError).toBeFalsy();
   });
@@ -428,7 +428,14 @@ describe('lean replies over stdio', () => {
     try {
       const made = await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 });
       const id = made.json.game_id;
-      const lean = await s.call('look', { game_id: id });
+      // Play on until variants exist to fold: three actions that differ only in a choice (changing your ambition).
+      let lean = await s.call('look', { game_id: id });
+      for (let k = 0; k < 30 && !(Object.values(lean.json.actions) as string[][]).flat().some((l) => l.includes('{')); k++) {
+        const now = await s.call('look', { game_id: id, full: true });
+        for (const item of now.json.inbox ?? []) await s.call('answer', { game_id: id, item_id: item.id, option_id: item.defaultOption, compact: true });
+        await s.call('advance', { game_id: id });
+        lean = await s.call('look', { game_id: id });
+      }
       const full = await s.call('look', { game_id: id, full: true });
       expect(lean.bytes).toBeLessThan(full.bytes * 0.25);
       expect(lean.text).not.toContain('\n'); // no indentation
@@ -488,7 +495,9 @@ describe('lean replies over stdio', () => {
     const s = await playSession();
     try {
       const id = (await s.call('new_game', { background: 'drama_school', ambition: 'work', size: 'small', seed: 7 })).json.game_id;
-      const offer = (await s.call('advance', { game_id: id })).json.inbox[0];
+      // A quarter can pass with nobody asking anything: wait for the first question (bug: this assumed quarter one had one).
+      let offer = (await s.call('advance', { game_id: id })).json.inbox?.[0];
+      for (let i = 0; !offer && i < 12; i++) offer = (await s.call('advance', { game_id: id })).json.inbox?.[0];
       const passed = (await s.call('answer', { game_id: id, item_id: offer.id, option_id: offer.defaultOption })).json;
       expect(passed.news !== undefined || passed.ok === true).toBe(true);
     } finally { s.close(); }
@@ -599,7 +608,8 @@ describe('lean replies over stdio', () => {
     expect(out.total).toBeGreaterThan(0);
     expect(out.rows.every((r) => ['drama', 'crime'].includes(String(r.genre)) && Number(r.critic) >= 60)).toBe(true);
     expect(out.rows.map((r) => r.critic)).toEqual([...out.rows.map((r) => r.critic)].sort((a, b) => Number(b) - Number(a)));
-    const first = out.rows[0]!;
+    // A film with someone since gone from the business in it, so the link searches below have one to find.
+    const first = out.rows.find((f) => all('person', { filmId: f.id }).rows.some((r) => !living(g.state.people, Number(r.id))))!;
     expect(all('film', { title: String(first.title).toUpperCase(), directorId: first.directorId }).rows.map((r) => r.id)).toContain(first.id);
 
     // Unreleased films carry no results, and none slips through a score filter.

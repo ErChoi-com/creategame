@@ -21,6 +21,8 @@ export const HEAT_KEEP = { idle: 0.8, bit: 0.865, supporting: 0.888, lead: 0.925
 const HEAT_BASE = 8.6;
 const HEAT_ROI_COEF = 9.0;
 const HEAT_ROI_CENTRE = 0.9;
+/** §4.5's median film return, which `HEAT_ROI_CENTRE` sits just below. */
+const DOC_ROI_MEDIAN = 0.97;
 const HEAT_AUD_COEF = 0.2;
 const HEAT_AUD_CENTRE = 52;
 const PRESTIGE_CRITIC_COEF = 0.15;
@@ -54,8 +56,15 @@ export function reach(budget: number): number {
   return clamp(0.46 + 0.5 * Math.log10(Math.max(budget, 0.01)), 0.3, 1.7);
 }
 
-export function deltaHeat(bw: number, credits: number, budget: number, roi: number, audience: number): number {
-  const r = HEAT_BASE + HEAT_ROI_COEF * clamp(roi - HEAT_ROI_CENTRE, -0.6, 2.2) + HEAT_AUD_COEF * (audience - HEAT_AUD_CENTRE);
+/**
+ * §4.3's Heat centres sit a set distance from the doc's typical film (ROI median 0.97, §4.5; audience 55). Like
+ * Prestige and Affection, they are read against this world's typical film instead (`norms`), so Heat measures a
+ * hit against its time: a world whose films all earn more does not heat every actor up for ever.
+ */
+export function deltaHeat(bw: number, credits: number, budget: number, roi: number, audience: number, norms: Norms = DOC_NORMS): number {
+  const roiCentre = HEAT_ROI_CENTRE + (norms.roi ?? DOC_ROI_MEDIAN) - DOC_ROI_MEDIAN;
+  const audCentre = HEAT_AUD_CENTRE + norms.audience - AFFECTION_AUD_CENTRE;
+  const r = HEAT_BASE + HEAT_ROI_COEF * clamp(roi - roiCentre, -0.6, 2.2) + HEAT_AUD_COEF * (audience - audCentre);
   return bw * discovery(credits) * reach(budget) * r;
 }
 
@@ -68,12 +77,12 @@ const HEAT_NOTICES_CENTRE = 50;
  * the critic score, few people see a small film, and deltaHeat's box office and audience terms apply.
  * Judged on the same per-point scale as the film's audience.
  */
-export function deltaHeatNotices(bw: number, credits: number, budget: number, notices: number): number {
-  return bw * discovery(credits) * reach(budget) * HEAT_AUD_COEF * (notices - HEAT_NOTICES_CENTRE);
+export function deltaHeatNotices(bw: number, credits: number, budget: number, notices: number, norms: Norms = DOC_NORMS): number {
+  return bw * discovery(credits) * reach(budget) * HEAT_AUD_COEF * (notices - (HEAT_NOTICES_CENTRE + norms.notices - PRESTIGE_NOTICES_CENTRE));
 }
 
 /** The review and audience scores an ordinary part earns: Prestige and Affection are measured from these. */
-export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number; /** The typical performance (open-calendar §14.11). No doc gives one, so only a world that measured it has it. */ readonly perf?: number }
+export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number; /** The typical performance (open-calendar §14.11). No doc gives one, so only a world that measured it has it. */ readonly perf?: number; /** The typical director's Voice weight (§14.6), measured the same way. */ readonly voice?: number; /** The typical director's command (§7.6), measured the same way. */ readonly command?: number; /** The competition a typical release meets in its quarter (part-08 §8.6, world/seasons.ts crowdOf), measured the same way. */ readonly crowd?: number; /** The median release's return (§4.3 Heat), measured the same way. */ readonly roi?: number }
 /** §4.3's fixed centres, from §4.5's reception table: used until a world has released films of its own. */
 export const DOC_NORMS: Norms = { critic: PRESTIGE_CRITIC_CENTRE, notices: PRESTIGE_NOTICES_CENTRE, audience: AFFECTION_AUD_CENTRE };
 

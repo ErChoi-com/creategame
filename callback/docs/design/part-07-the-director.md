@@ -108,6 +108,18 @@ Each costs a quarter, money, or a favour. *(v10, fix — the five original rows 
 
 *TypeScript engine, writers:* every film has a writer who is a person in the world, and their craft sets the script (plus the film kind and luck). A writer takes one script a quarter. Studios put writers on their own films. A film you pay for or develop yourself gets nobody you did not choose. On a film you direct, in development or casting, you can hire one or write it yourself. This is the Rewrite row, with your own pen or an outside voice: the new draft replaces the old one, better or worse, and in development it adds the +0.20 momentum. A script takes one new draft a year. The fee is about 2% of the budget, more for a better writer, and it goes on the budget. Writers with Prestige more than 35 above yours refuse. Your own draft takes your quarter in development; during casting it is part of pre-production. You never write a film unless you choose to. A writer earns Prestige and a credit when the film is released. Not applied yet: Polish and Attach do not count against the one-per-year limit.
 
+*TypeScript engine, a film's budget (built 2026-11-27):* you name any amount, in $M, when you pitch, develop a script, or pay for a film or sequel yourself. There is no list of sizes, no ceiling and no random multiplier: the film starts at your figure. (A studio writer's fee is added on top, and recasting or rewrites move the budget as before.) $0 is booked as $1K, because nothing is free to make and a return needs a cost. $400M is the largest sum tested, not a limit. One rule (`src/game/pitching.ts`) reads the amount:
+
+- **Financing odds** = the town's trust in you at that size (standing, directing credits, reviews, people who like you; a bigger sum is a harder ask) × whether anyone can pay it.
+- **Who can pay** reads the sizes each studio makes now and its cash. A sum above what a studio usually spends, or above its cash, gets steadily less likely; it never shuts completely for cash (floor 0.15). A sum below its range never lowers the odds. It only makes that studio a less likely home.
+- **The film's kind** comes from what the backing studio makes. It is never a TV season, and a "sequel" draw becomes an ordinary studio film.
+- **Studio trust** after your past results counts for less on a small sum and more on a large one, along a smooth curve.
+- **A film you pay for** is guaranteed. You pay exactly your figure when it starts, and you need that much cash.
+
+Design choices, not research: both squared fall-offs, and the anchor points of the trust curve ($1M ×0.35, $5.5M ×0.7, $26M ×1.0, $90M ×1.35).
+
+A studio's usual sizes move with its results (part-08 §8.2), and the same sizes decide what it can back. Not changed: other rules still step at set sizes (who holds which job on a film, which directors a studio looks at, some career and trade-news lines).
+
 | Action | Momentum | Other effect |
 |---|---|---|
 | Rewrite (hire a writer) | +0.20 | ScriptQuality ±, costs money |
@@ -249,6 +261,16 @@ Overage% = clamp( 0.35·ambition + 0.40·chaos − 0.006·Efficiency·100 + N(0,
 Going more than 25% over budget: the studio takes final cut, *or* your next project's `Difficulty` rises by 12. Coming in under: `Efficiency` reputation rises and financiers seek you out — a quiet, real, and rarely-modeled kind of power.
 
 *(v10, new — an ensemble package from §7.4's "attach a star" (a second name attached to a project that already has one) adds `chaos +0.04` to `+0.13` here, scaled by that second name's own Bankability — an ensemble of two mid-tier names barely registers, two real stars is a real risk, and the range is deliberately capped below "the difficult genius" cast choice's own flat `+0.15`, since a packaging-stage decision made before you know anyone's temperament is a smaller bet than knowingly casting a difficult one. The two stack if you did both: an ensemble of difficult geniuses is exactly as combustible as it sounds, and the `Overage%` formula above reads their sum, not the larger of the two.)*
+
+**Where `chaos` comes from** *(mogul-features step 1)*. A film's chaos is never drawn at random. It has three causes, matching §4.7's list (budget pressure, director temperament, location):
+
+- **Budget pressure, when the film is made.** Chaos starts at 0.15 plus 0.3 × where the budget sits in its studio's range on a log scale (0 at the bottom, 1 at the top, up to 2 past it), plus a little noise (sd 0.1). A film at the edge of what its studio does starts hotter (`studio/studios.ts sizePressure`, `director/shoot_style.ts startingChaos`).
+- **The people, once, when cameras roll.** The director's command against this world's typical command (measured from each year's releases, like Voice), +0.06 for each director/lead pair with a history of clashing, and up to +0.2 for how much they dislike each other (`setChaos`). A strong hand calms a set; a feud makes it worse.
+- **Added names and shoot style**, as above.
+
+Every shoot can now run over (or under), not only one with a chosen style: the `Overage%` formula reads the director's drive, the set's chaos and their craft. Location is not modelled yet. Across a world, about 1 film in 10 has a hot set (chaos above 0.5), which matches Part 5's point that a calm, familiar set does not produce half the on-set moments.
+
+**Chemistry** (part-04 §4.7) is 50 plus 0.3 × the actor's average affinity with the director and the billed leads, plus small noise (sd 6). Strangers read 50, so the average does not rise; old friends play better together and old enemies worse.
 
 **The marketing budget is set here, not before and not after §7.7.** *(v10, new)* The studio's campaign spend (§8.2's Marketing curve) is decided once the film is actually in the can — after the Shoot, before the Edit reveals what the film actually is — the same point in the sequence the actor path already resolves it at (§4.5's Deal terms are locked earlier, but the *spend* itself waits for a finished film). No one, including the studio, gets to price a campaign off a quality score that doesn't exist yet.
 

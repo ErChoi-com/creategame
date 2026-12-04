@@ -65,7 +65,7 @@ if (cmd === 'init') {
 } else if (cmd === 'perform') {
   const actionId = process.argv[3];
   const g = loadGame();
-  const news = g.perform(actionId);
+  const news = g.perform(actionId, process.argv[4] === undefined ? undefined : Number(process.argv[4]));
   saveGame(g);
   console.log(JSON.stringify({ ok: true, news, hub: hub(g) }, null, 2));
 } else if (cmd === 'advance') {

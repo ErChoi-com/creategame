@@ -337,9 +337,9 @@ export function playCareerViaMCP(seed: number, archetype: Archetype, maxTurns = 
 
       // 2. Auteur pitching indie/micro films when calendar is free
       if (archetype === 'auteur') {
-        const pitch = actions.find((a: any) => (a.id === 'pitch:indie' || a.id === 'pitch:micro') && !a.blocked);
+        const pitch = actions.find((a: any) => a.id === 'pitch' && !a.blocked);
         if (pitch) {
-          callMCP('perform', { game_id: gameId, action_id: pitch.id });
+          callMCP('perform', { game_id: gameId, action_id: pitch.id, budget: 2 });
           highlights.push(`Turn ${turn}: Pitched original film to direct (${pitch.label})`);
         }
       }

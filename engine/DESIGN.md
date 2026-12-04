@@ -40,7 +40,7 @@ stays, because it presents a choice; it does not interpret what happened.
 | counters: `credits`, `workYears`, `leadYears`, `noms`, `wins`, `honours`, `noticesSum/N`, `dirCredits`, `dirCriticSum`, `bestFranchise` | counts and sums | filmography, honours | Discovery bonus for new faces (§4.3); director record for pitching (§7). |
 
 *Derived, not stored:* Standing score and band, quote, legibility, age, director skill and
-command (from the director's own craft, gift and Prestige), temperament (§11.1), what a role
+command (open-calendar §14.6: craft, gift, the Voice weight against the world's typical one, and films directed; never Prestige), temperament (§11.1), what a role
 offers each ambition (from its facts: script read, director, fee, franchise, budget).
 
 *Caches, not stats:* `heatLast` (last year's Heat, for "rising/fading"); `clients` (an agent's
@@ -81,7 +81,11 @@ anywhere else.
 
 Always open: *background work*, *a commercial*, *a theatre run*, *a student film*, *make your own
 short*. Each costs a quarter (a short also costs money), pays little, raises Recognition, and meets
-someone. The side-work stance takes one in each free quarter and **halves your applications**.
+someone. The side-work stance takes one in each free quarter. A quarter you are working in, booked or
+under side work, **halves your applications**: some still go out, fewer than when you are only
+looking (the user's rule, 2026-11-27). Only parts that fit your calendar count, so a long booking can
+leave none, and with a single open part both send one. A person holds at most one part on a film, and a pending offer
+counts. The one exception is a part you name yourself for.
 
 ## Ambition measures and milestones (story-layer checks, §0.4, §12.3)
 
@@ -144,7 +148,7 @@ health by the user); favours, goodwill, rivals (`owed`, studio goodwill, `clash`
 a person; director quality is derived from the director's talents; Recognition restored as the
 bridge out of small work; Run measures years working; Prize gained a first rung and a defined
 lifetime honour; Work uses best 10, billing-weighted; Fortune's first rung is $5M; a short is not
-a feature; side work halves applications; the scored ambition is frozen at the pick.
+a feature; side work and booked quarters halve applications; the scored ambition is frozen at the pick.
 
 ## Release money display (display-only)
 

@@ -188,7 +188,7 @@ export class TrendRecorder {
 
     const fr = w.franchises;
     let alive = 0;
-    // A series with no film for six years can get no sequel, though it still counts as alive.
+    // "Active" counts series with a film or a greenlight in six years; an older one is fading, not shut.
     let active = 0;
     for (let k = 0; k < fr.count; k++) {
       if (!fr.get('alive', k)) continue;

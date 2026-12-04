@@ -6,6 +6,9 @@
  * them likely (§12.3): a weak script, a director you don't get on with, a struggling co-star.
  * Every choice is recorded as a fact; the story layer writes the scene.
  */
+import { GENRES } from '../actor/persona.ts';
+import { genreTrait } from '../genre/traits.ts';
+import { worldBooks } from '../studio/books.ts';
 import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import type { ActionView } from '../core/interfaces.ts';
@@ -13,11 +16,11 @@ import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { DEFAULT_PREP, MOMENTS, PREP, type Moment } from '../actor/onset.ts';
 import { standingScore } from '../actor/standing.ts';
 import { HOLDOUT_MIN_INDISPENSABILITY, HOLDOUT_RAISE, holdout } from '../genre/franchise.ts';
-import { affinity, ensure, nudge } from '../contacts/edges.ts';
+import { affinity, ensure, nudge, changeOwed } from '../contacts/edges.ts';
 import { money } from '../story/money.ts';
 import { WorldAction } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeScript, noteOnBooking, player, pushItem, setPlayer } from './inbox.ts';
+import { changeScript, noteOnBooking, payOffScreen, player, pushItem, setPlayer, setMomentum } from './inbox.ts';
 import { publicistShield } from '../life/team.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { resolveScriptNote, SCRIPT_NOTE_OPTIONS, type ScriptNoteKey } from '../director/notes.ts';
@@ -27,6 +30,9 @@ import { evaluateDirectorFriction, JOBS, studioHolds, studioTendencies } from '.
 import { bookingMask, CAST_FLAGS, FILM_FLAGS, paidYourself, STAGE, yearOf, type World } from './world.ts';
 import { quarterName } from '../story/words.ts';
 import type { Booking } from './player.ts';
+import { addStat } from './stats.ts';
+import { leadAsk, setSeriesLead } from './series.ts';
+import { bookQuarters, freeQuarters } from './calendar.ts';
 
 function standingOfPlayer(d: WorldDraft): number {
   const p = d.people;
@@ -59,6 +65,24 @@ export function playerClash(w: World, start: number, quarters: number, sameFilm 
   return q === null ? null : `You’re booked in ${quarterName(q)} ${yearOf(q)}, when this one shoots.`;
 }
 
+/** Who holds a part on the film, a pending offer included; `except` leaves one cast row out. */
+export function holdersOn(d: WorldDraft, film: number, except = -1): Set<number> {
+  const first = d.films.get('cast0', film);
+  const out = new Set<number>();
+  for (let row = first; row < first + d.films.get('castN', film); row++) if (row !== except) out.add(d.cast.get('person', row));
+  return out;
+}
+
+/** `alt` if they can step into this cast row: free for the shoot, with no other part on the film. */
+export function standIn(d: WorldDraft, castRow: number, alt: number): number {
+  if (alt < 0) return -1;
+  const c = d.cast;
+  const f = d.films;
+  const film = c.get('film', castRow);
+  if (d.people.get('booked', alt) & bookingMask(d.field('q'), f.get('start', film), f.get('quarters', film))) return -1;
+  return holdersOn(d, film, castRow).has(alt) ? -1 : alt;
+}
+
 /** The first start from `earliest` with `quarters` free quarters inside the calendar, or -1. */
 export function firstFreeStart(now: number, bits: number, bookings: readonly Booking[], earliest: number, quarters: number): number {
   for (let s = earliest; s + quarters - now <= 16; s++) if (clashAt(now, bits, bookings, s, quarters) === null) return s;
@@ -86,7 +110,8 @@ export function onUnbooked(d: WorldDraft, gone: (b: Booking) => boolean): void {
   const now = d.field('q');
   const mask = (list: readonly Booking[]): number => list.reduce((m, b) => m | bookingMask(now, b.start, b.quarters), 0);
   const keep = pl.bookings.filter((b) => !gone(b));
-  d.people.set('booked', pl.id, (d.people.get('booked', pl.id) & ~mask(pl.bookings.filter(gone))) | mask(keep));
+  freeQuarters(d, pl.id, mask(pl.bookings.filter(gone)));
+  bookQuarters(d, pl.id, mask(keep));
   setPlayer(d, () => ({ bookings: keep }));
 }
 
@@ -121,7 +146,7 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
   };
   setPlayer(d, (p) => ({ bookings: [...p.bookings, booking] }));
   const me = player(d).id;
-  d.people.set('booked', me, d.people.get('booked', me) | bookingMask(q, booking.start, booking.quarters));
+  bookQuarters(d, me, bookingMask(q, booking.start, booking.quarters));
   if (directing) {
     setStudioSay(d, film);
     return;
@@ -144,6 +169,7 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
       options: [
         new TakeFee(castRow),
         new TakePoints(castRow),
+        ...(sellsToys(d.base.seed, f.get('genre', film), fr) ? [new TakeMerchPoints(castRow)] : []),
         new DemandGrossPoints(castRow),
         new CounterFee(castRow),
         new TradeFeeForCreativeApproval(castRow),
@@ -257,7 +283,7 @@ export function beats(d: WorldDraft, seed: number): void {
     }
     if (q < b.start || q >= b.start + b.quarters) continue;
     if (momentsAsked <= 1 && !askedKeys.includes('creative_input')) {
-      const hasScriptApproval = (d.cast.get('flags', b.castRow) & 8) !== 0;
+      const hasScriptApproval = (d.cast.get('flags', b.castRow) & CAST_FLAGS.scriptApproval) !== 0;
       const highCraft = d.people.get('craft', pid) >= 60;
       if (hasScriptApproval || highCraft) {
         const rCreative = stream(seed, Purpose.creative, b.film, q);
@@ -301,18 +327,17 @@ export class ChoosePrep extends WorldAction {
   apply(d: WorldDraft): void {
     const o = PREP.find((x) => x.key === this.prep);
     if (!o) return;
-    const p = d.people;
     const i = d.cast.get('person', this.castRow);
     const film = d.cast.get('film', this.castRow);
     const f = d.films;
     const period = f.get('genre', film) === 7 || f.get('genre', film) === 9;
     setPrep(d, film, clamp(o.prep + (o.key === 'research' && period ? 15 : 0), 0, 100));
-    if (o.transformation) d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | 1);
-    p.set('craft', i, clamp(p.get('craft', i) + o.craft, 0, 100));
-    p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
+    if (o.transformation) d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | CAST_FLAGS.transformation);
+    addStat(d, i, 'craft', o.craft);
+    addStat(d, i, 'drive', o.drive);
     if (o.extraQuarter) {
       const off = f.get('start', film) + f.get('quarters', film) - d.field('q');
-      if (off >= 0 && off < 16) p.set('booked', i, p.get('booked', i) | (1 << off));
+      if (off >= 0 && off < 16) bookQuarters(d, i, 1 << off);
     }
     if (o.costar) {
       const c0 = f.get('cast0', film);
@@ -367,17 +392,17 @@ export class PlayMoment extends WorldAction {
           costar = other;
           nudge(d.edges, other, i, o.costar, year);
           nudge(d.edges, i, other, o.costar / 2, year);
-          if (o.costar >= 10) { const owe = ensure(d.edges, other, i, year); d.edges.set('owed', owe, Math.min(3, d.edges.get('owed', owe) + 1)); }
+          if (o.costar >= 10) { const owe = ensure(d.edges, other, i, year); changeOwed(d.edges, owe, 1); }
           break;
         }
       }
     }
-    p.set('drive', i, clamp(p.get('drive', i) + o.drive, 0, 100));
+    addStat(d, i, 'drive', o.drive);
     // A publicist softens bad press (life/team.ts); only the rise in notoriety is softened.
     const press = o.notoriety > 0 ? o.notoriety * (1 - publicistShield(player(d).team)) : o.notoriety;
-    p.set('notoriety', i, clamp(p.get('notoriety', i) + press, 0, 100));
+    addStat(d, i, 'notoriety', press);
     const actors = [i, ...(dir >= 0 ? [dir] : []), ...(costar >= 0 ? [costar] : [])];
-    noteOnBooking(d, film, d.emit('moment', actors, { film, moment: this.moment, choice: this.option, landed, delta: Math.round(delta * 10) / 10, gamble: o.risk >= 5 }));
+    noteOnBooking(d, film, d.emit('moment', actors, { film, moment: this.moment, choice: this.option, landed, delta: Math.round(delta * 10) / 10, gamble: o.risk >= 5, director: dir, costar }));
   }
 }
 
@@ -414,6 +439,43 @@ export class TakePoints extends WorldAction {
     d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) & ~CAST_FLAGS.grossPoints);
     const film = d.cast.get('film', this.castRow);
     noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'net_points', fee: d.cast.get('fee', this.castRow), points: 6.0, pointsKind: 'net_points' }));
+  }
+}
+
+/**
+ * Whether a studio expects to sell toys from a film (mogul-features step 4): a series, in a genre whose toy appeal in
+ * this world is above the middle of all genres'. Only then is merchandising on the table, so the deal does not grow
+ * everywhere.
+ */
+function sellsToys(seed: number, genre: number, franchise: number): boolean {
+  if (franchise < 0) return false;
+  const all = GENRES.map((_, g) => genreTrait(seed, 'merchAppeal', g)).sort((a, b) => a - b);
+  return genreTrait(seed, 'merchAppeal', genre) > (all[Math.floor(all.length / 2)] ?? 0);
+}
+
+/** Half the fee for a share of the film's merchandise money (mogul-features step 4): the Franchise build's long bet. */
+export class TakeMerchPoints extends WorldAction {
+  readonly key = 'deal_merch';
+  readonly id: string;
+  constructor(readonly castRow: number) { super(); this.id = `merch_points:${castRow}`; }
+  describe(w: World): ActionView {
+    const fee = w.cast.get('fee', this.castRow);
+    const cut = Math.round(1000 * worldBooks(w.seed).merchCut) / 10;
+    return {
+      id: this.id,
+      group: 'deal',
+      label: 'Take merchandising points',
+      detail: `Half the fee (${money(fee / 2)}) and ${cut}% of what the toys, games and lunchboxes earn. Small on a flop; large on a series people love.`,
+      cost: 'a gamble',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const cut = worldBooks(d.base.seed).merchCut;
+    d.cast.set('fee', this.castRow, d.cast.get('fee', this.castRow) / 2);
+    d.cast.set('points', this.castRow, cut);
+    d.cast.set('flags', this.castRow, (d.cast.get('flags', this.castRow) & ~CAST_FLAGS.grossPoints) | CAST_FLAGS.merchPoints);
+    const film = d.cast.get('film', this.castRow);
+    noteOnBooking(d, film, d.emit('deal', [player(d).id], { film, choice: 'merch_points', fee: d.cast.get('fee', this.castRow), points: Math.round(1000 * cut) / 10, pointsKind: 'merch_points' }));
   }
 }
 
@@ -529,8 +591,7 @@ export class TradeFeeForCreativeApproval extends WorldAction {
     const initialFee = d.cast.get('fee', this.castRow);
     const newFee = Math.round(initialFee * 0.75 * 1000) / 1000;
     d.cast.set('fee', this.castRow, newFee);
-    // Bit 8 is the script approval flag (§15.8)
-    d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | 8);
+    d.cast.set('flags', this.castRow, d.cast.get('flags', this.castRow) | CAST_FLAGS.scriptApproval); // §15.8
     setPlayer(d, (p) => ({
       goodwill: { ...p.goodwill, [studio]: clamp((p.goodwill[studio] ?? 0) + 3, -50, 50) },
     }));
@@ -603,11 +664,10 @@ export class ChooseCreativeInput extends WorldAction {
         const gift = p.get('gift', pid);
         landed = (craft + gift) / 2 + r.gauss(0, 12) >= 60;
         if (landed) {
-          // Bit 4 is the transcendent performance bit (§12.3)
-          c.set('flags', this.castRow, c.get('flags', this.castRow) | 4);
+          c.set('flags', this.castRow, c.get('flags', this.castRow) | CAST_FLAGS.transcendent); // §12.3
           delta = Math.round((7.0 + r.uniform(0, 4.0)) * 10) / 10;
           c.set('mod', this.castRow, c.get('mod', this.castRow) + delta);
-          p.set('heat', pid, clamp(p.get('heat', pid) + 4, 0, 100));
+          addStat(d, pid, 'heat', 4);
           if (dir >= 0) nudge(d.edges, dir, pid, 6, year);
         } else {
           delta = -3.5;
@@ -617,7 +677,7 @@ export class ChooseCreativeInput extends WorldAction {
         break;
       }
     }
-    p.set('drive', pid, clamp(p.get('drive', pid) + 2, 0, 100));
+    addStat(d, pid, 'drive', 2);
     const actors = [pid, ...(dir >= 0 ? [dir] : [])];
     noteOnBooking(d, film, d.emit('creative_input', actors, { film, approach: this.approach, landed, delta }));
   }
@@ -657,15 +717,24 @@ export class HoldOut extends WorldAction {
     setPlayer(d, (p) => ({ goodwill: { ...p.goodwill, [studio]: clamp(goodwill - (result === 'paid' ? 8 : 14), -50, 50) } }));
     let took = -1;
     if (result === 'paid') {
-      c.set('fee', this.castRow, c.get('fee', this.castRow) * HOLDOUT_RAISE);
+      // A negotiation on top of your ask. The extra is a cost to the film, so it comes out of its margin (§9.5).
+      const more = c.get('fee', this.castRow) * (HOLDOUT_RAISE - 1);
+      c.set('fee', this.castRow, c.get('fee', this.castRow) + more);
+      payOffScreen(d, film, more);
     } else if (result === 'recast') {
-      took = c.get('alt', this.castRow);
+      took = standIn(d, this.castRow, c.get('alt', this.castRow));
+      // The ask leaves with you: whoever replaces you gets the usual fee.
+      const ask = leadAsk(d, this.castRow, pid, pid);
+      if (ask !== 1) {
+        const less = c.get('fee', this.castRow) * (1 / ask - 1);
+        c.set('fee', this.castRow, c.get('fee', this.castRow) + less);
+        payOffScreen(d, film, less);
+      }
       const mask = maskFor(d, f.get('start', film), f.get('quarters', film));
       onUnbooked(d, (b) => b.castRow === this.castRow);
       c.set('person', this.castRow, took);
-      if (took >= 0) d.people.set('booked', took, d.people.get('booked', took) | mask);
-      d.franchises.set('lead', fr, took);
-      d.franchises.set('indisp', fr, 10);
+      if (took >= 0) bookQuarters(d, took, mask);
+      setSeriesLead(d, fr, took, 10);
     }
     const ev = d.emit('holdout', [pid, ...(took >= 0 ? [took] : [])], { film, held: true, result, fee: c.get('fee', this.castRow), tookIt: took });
     if (result !== 'recast') noteOnBooking(d, film, ev);
@@ -729,13 +798,12 @@ export class ChooseScriptNote extends WorldAction {
   }
   apply(d: WorldDraft): void {
     const f = d.films;
-    const p = d.people;
     const pid = player(d).id;
     const res = resolveScriptNote(this.choice, f.get('momentum', this.film));
     const moved = changeScript(d, this.film, res.option.scriptDelta);
-    f.set('momentum', this.film, res.newMomentum);
+    setMomentum(d, this.film, res.newMomentum);
     if (res.prestigeDelta !== 0 && pid >= 0) {
-      p.set('prestige', pid, clamp(p.get('prestige', pid) + res.prestigeDelta, 0, 100));
+      addStat(d, pid, 'prestige', res.prestigeDelta);
     }
     const studio = f.get('studio', this.film);
     if (studio >= 0 && res.goodwillDelta !== 0) {

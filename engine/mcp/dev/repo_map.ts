@@ -36,7 +36,7 @@ export const AREAS: Area[] = [
     keywords: ['actor', 'acting', 'standing', 'persona', 'offer', 'audition', 'reception', 'ambition', 'typecasting', 'role', 'release', 'rating', 'series'],
     paths: ['callback/engine/actor/', 'engine/src/actor/'],
     design: [D + 'part-04-the-actor.md', D + 'part-05-the-work.md'],
-    testWords: ['acting', 'casting', 'formulas', 'latent', 'typecasting', 'release', 'rating', 'series', 'role_budget', 'ambition_status', 'persona_lane', 'partial_scene', 'scene_orientation'],
+    testWords: ['acting', 'casting', 'formulas', 'latent', 'typecasting', 'release', 'rating', 'series', 'role_budget', 'ambition_status', 'persona_lane', 'partial_scene', 'scene_orientation', 'moment_news', 'recast'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"player"}', for: 'the player\'s full hidden state (meters, standing, persona)' },
       { kind: 'play-mcp', use: 'look / history {view:"films"}', for: 'what a player sees now, and the career so far' },
@@ -49,7 +49,7 @@ export const AREAS: Area[] = [
     keywords: ['director', 'directing', 'pitch', 'greenlight', 'development', 'shoot', 'notes', 'edit', 'crew', 'film', 'cast'],
     paths: ['callback/engine/director/', 'callback/engine/simulation/_director.py', 'engine/src/director/'],
     design: [D + 'part-07-the-director.md'],
-    testWords: ['director', 'shoot', 'development', 'crew', 'auteur', 'script_notes'],
+    testWords: ['director', 'shoot', 'development', 'crew', 'auteur', 'script_notes', 'free_budgets', 'set_chaos'],
     check: [
       { kind: 'play-mcp', use: 'debug_explain {topic:"pitch", scale:"indie"}', for: 'the pitch-odds formula, term by term' },
       { kind: 'play-mcp', use: 'debug_explain {topic:"development", film:<id>}', for: 'why a project is or is not moving toward greenlight' },
@@ -98,7 +98,7 @@ export const AREAS: Area[] = [
     keywords: ['franchise', 'sequel', 'genre', 'adaptation', 'merchandising', 'tie-in', 'tentpole', 'series'],
     paths: ['callback/engine/genre/', 'callback/engine/simulation/_franchises.py', 'callback/engine/simulation/_adaptations.py', 'engine/src/genre/'],
     design: [D + 'part-09-genres-franchises-and-tie-ins.md'],
-    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'franchise_sale', 'adaptation', 'merchandising'],
+    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'franchise_sale', 'franchise_wear', 'adaptation', 'merchandising'],
     check: [
       { kind: 'run', use: 'python -m unittest callback.engine.tests.test_franchises', for: 'the sequel-value curve and the franchise rules' },
     ],
@@ -175,7 +175,7 @@ export const AREAS: Area[] = [
     keywords: ['story', 'history', 'milestones', 'trades', 'words', 'timeline', 'headline', 'inbox'],
     paths: ['engine/src/story/', 'callback/engine/simulation/bands.py'],
     design: [D + 'part-12-data-schemas.md'],
-    testWords: ['trades'],
+    testWords: ['trades', 'person_view'],
     check: [
       { kind: 'play-mcp', use: 'history {view:"timeline"|"road"|"milestones"|"events"|"trades"}', for: 'the career told back, including roles passed on' },
     ],

@@ -12,6 +12,7 @@ import { release, shoot } from './production.ts';
 import { stanceQuarter } from './playeractions.ts';
 import { agentsTurn, ambitions, awards, contention, life, population, summary, worldTurn } from './yearly.ts';
 import { quarterOf, yearOf, type World } from './world.ts';
+import { passQuarter } from './calendar.ts';
 
 class Step implements System<World> {
   constructor(readonly key: string, readonly phase: number, readonly cadence: 'quarterly' | 'yearly', private readonly run: (d: WorldDraft, seed: number) => void) {}
@@ -47,9 +48,7 @@ export const needsInput = (w: World): boolean => w.player.id >= 0 && w.player.en
 function closeQuarter(w: World): World {
   const d = new WorldDraft(w);
   stanceQuarter(d, stream(w.seed, Purpose.player, 1, w.q));
-  const p = d.people;
-  const booked = p.write('booked');
-  for (let i = 0; i < p.size; i++) booked[i] = (booked[i] as number) >> 1;
+  passQuarter(d);
   d.set('q', d.field('q') + 1);
   d.set('cursor', null);
   return d.seal();

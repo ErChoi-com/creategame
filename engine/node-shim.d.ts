@@ -73,6 +73,7 @@ declare const process: {
   env: Record<string, string | undefined>;
   exit(code?: number): never;
   memoryUsage(): { heapUsed: number };
+  cpuUsage(): { user: number; system: number };
   stdout: { write(s: string): boolean };
   stderr?: { write(s: string): boolean };
   stdin?: any;

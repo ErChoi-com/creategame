@@ -13,6 +13,9 @@ import { initialHeat } from '../world/genres.ts';
 import { WorldDraft } from './draft.ts';
 import { emptyTables, FLAG, ROLE, START_YEAR, type PEOPLE, type World } from './world.ts';
 import { newPlayerState } from './player.ts';
+import { setCash } from './cash.ts';
+import { setStat } from './stats.ts';
+import { setRole, setAgent } from './identity.ts';
 
 export interface PersonSpec {
   readonly role: number;
@@ -41,25 +44,25 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   const p = d.people;
   const i = p.add();
   addSlots(d.edges);
-  p.set('role', i, s.role);
+  setRole(d, i, s.role);
   p.set('born', i, s.born);
   p.set('cohort', i, year);
   p.set('flags', i, s.flags ?? FLAG.alive);
   s.weights.forEach((w, k) => p.set(`w${k}` as Col, i, w));
-  p.set('drive', i, s.drive);
-  p.set('craft', i, clamp(s.craft, 0, 100));
-  p.set('gift', i, clamp(s.gift, 0, 100));
-  p.set('heat', i, clamp(s.heat, 0, 100));
+  setStat(d, i, 'drive', s.drive);
+  setStat(d, i, 'craft', s.craft);
+  setStat(d, i, 'gift', s.gift);
+  setStat(d, i, 'heat', s.heat);
   p.set('heatLast', i, clamp(s.heat, 0, 100));
-  p.set('prestige', i, clamp(s.prestige, 0, 100));
-  p.set('affection', i, clamp(s.affection, 0, 100));
-  p.set('notoriety', i, clamp(s.notoriety, 0, 100));
-  p.set('recognition', i, clamp(s.recognition, 0, 100));
+  setStat(d, i, 'prestige', s.prestige);
+  setStat(d, i, 'affection', s.affection);
+  setStat(d, i, 'notoriety', s.notoriety);
+  setStat(d, i, 'recognition', s.recognition);
   for (let g = 0; g < 10; g++) p.set(`g${g}` as Col, i, g === s.genreLane ? 20 + s.laneStrength : 20);
   for (let t = 0; t < 6; t++) p.set(`t${t}` as Col, i, t === s.typeLane ? 20 + s.laneStrength : 20);
   for (let k = 0; k < 6; k++) p.set(`k${k}` as Col, i, 20);
-  p.set('cash', i, s.cash);
-  p.set('agent', i, -1);
+  setCash(d, 'person', i, s.cash);
+  setAgent(d, i, -1);
   p.set('credits', i, s.credits);
   p.set('lastCredit', i, s.credits > 0 ? year - 1 : 0);
   return i;
@@ -158,7 +161,7 @@ export function createWorld(seed: number, size: WorldSize): World {
     for (let k = 0; k < n; k++) {
       const s = d.studios.add();
       d.studios.set('kind', s, STUDIO_KINDS.indexOf(kind));
-      d.studios.set('cash', s, kind.startCash * r.uniform(0.6, 1.4));
+      setCash(d, 'studio', s, kind.startCash * r.uniform(0.6, 1.4));
     }
   }
   const year = START_YEAR;
@@ -175,7 +178,7 @@ export function createWorld(seed: number, size: WorldSize): World {
   for (let i = 0; i < p.size; i++) {
     if (p.get('role', i) !== ROLE.actor) continue;
     const visible = p.get('heat', i) + p.get('recognition', i);
-    if (agents.length && r.chance(clamp(visible / 50, 0.05, 0.95))) p.set('agent', i, r.pick(agents));
+    if (agents.length && r.chance(clamp(visible / 50, 0.05, 0.95))) setAgent(d, i, r.pick(agents));
   }
   // Writers come last and on their own stream, so everyone drawn above stays the same person.
   const rw = stream(seed, Purpose.writer);

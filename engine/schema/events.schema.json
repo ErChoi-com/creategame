@@ -32,31 +32,38 @@
     "agent_declined",
     "agent_dropped",
     "agent_left",
-    "hire",
-    "cast_named",
-    "cast_filled",
-    "directing_offer",
     "agent_search",
     "agent_signed",
     "answered",
     "asked",
     "became_director",
+    "buyout_declined",
+    "buyout_refused",
     "campaign",
+    "cast_filled",
+    "cast_named",
     "collapsed",
     "connected",
+    "creative_input",
     "cut_floor",
-    "spending",
     "deal",
     "debut",
     "died",
+    "directing_offer",
     "disappeared",
+    "edit_cut",
     "era",
     "favour_called",
     "favour_owed",
+    "festival_premiere",
+    "franchise_installment",
+    "franchise_sold",
     "franchise_started",
     "genres",
+    "hire",
     "holdout",
     "honour",
+    "left_film",
     "moment",
     "nominated",
     "offer",
@@ -66,24 +73,22 @@
     "refocused",
     "released",
     "retired",
+    "script_note",
+    "series_ended",
+    "setback",
+    "shoot_extended",
+    "shoot_style",
     "short",
     "small_work",
+    "spending",
     "stance",
+    "studio_bankrupt",
+    "studio_expectation",
+    "studio_year",
     "took_role",
     "won",
-    "year",
     "world_year",
-    "studio_year",
-    "franchise_installment",
-    "script_note",
-    "shoot_style",
-    "edit_cut",
-    "creative_input",
-    "festival_premiere",
-    "studio_expectation",
-    "franchise_sold",
-    "buyout_declined",
-    "buyout_refused"
+    "year"
    ]
   },
   "actors": {
@@ -400,6 +405,12 @@
        },
        "gamble": {
         "type": "boolean"
+       },
+       "director": {
+        "type": "integer"
+       },
+       "costar": {
+        "type": "integer"
        }
       }
      }
@@ -580,6 +591,15 @@
        },
        "cast": {
         "type": "array"
+       },
+       "window": {
+        "type": "number"
+       },
+       "rivals": {
+        "type": "integer"
+       },
+       "merch": {
+        "type": "number"
        }
       }
      }
@@ -641,6 +661,10 @@
        },
        "film": {
         "type": "integer"
+       },
+       "parent": {
+        "type": "integer",
+        "description": "The head of the universe this series spun off into (part-09 §9.6). Absent for a series on its own."
        }
       }
      }
@@ -1616,9 +1640,6 @@
      "data": {
       "type": "object",
       "required": [
-       "cashDelta",
-       "films",
-       "profit",
        "studio",
        "year"
       ],
@@ -1629,13 +1650,22 @@
        "year": {
         "type": "integer"
        },
-       "cashDelta": {
-        "type": "number"
-       },
        "films": {
         "type": "integer"
        },
        "profit": {
+        "type": "number"
+       },
+       "library": {
+        "type": "number"
+       },
+       "overhead": {
+        "type": "number"
+       },
+       "interest": {
+        "type": "number"
+       },
+       "payout": {
         "type": "number"
        }
       }
@@ -1837,6 +1867,10 @@
        "franchise": {
         "type": "integer"
        },
+       "buyer": {
+        "type": "integer",
+        "description": "Who bid: the player's person id when the player is an actor of the event, else a studio id. Older events lack it."
+       },
        "price": {
         "type": "number"
        }
@@ -1866,6 +1900,10 @@
        "franchise": {
         "type": "integer"
        },
+       "buyer": {
+        "type": "integer",
+        "description": "Who bid: the player's person id when the player is an actor of the event, else a studio id. Older events lack it."
+       },
        "price": {
         "type": "number"
        }
@@ -1874,6 +1912,169 @@
     }
    },
    "description": "The owner refused a bid that met its reservation price (the refusal roll)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "left_film"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "billing",
+       "cause"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "cause": {
+        "type": "string"
+       },
+       "shooting": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "shoot_extended"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "quarters",
+       "cause"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "quarters": {
+        "type": "integer"
+       },
+       "cause": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "setback"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "kind"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "string"
+       },
+       "lost": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "series_ended"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "franchise",
+       "film"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "film": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "studio_bankrupt"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "year",
+       "debt",
+       "library"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "debt": {
+        "type": "number"
+       },
+       "library": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Yearly audit fact per studio (design §16.3)."
   }
  ]
 }

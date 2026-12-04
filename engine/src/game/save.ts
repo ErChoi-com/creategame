@@ -4,26 +4,30 @@
  * through a registry keyed by each action's stable `key`, never by class name (a build may rename
  * classes).
  */
+import { STUDIO_KINDS } from '../studio/studios.ts';
 import { EventLog, type WorldEvent } from '../core/events.ts';
 import { SPENDING_MIN } from '../life/money.ts';
-import { Table } from '../core/store.ts';
+import { fromBase64, Table } from '../core/store.ts';
 import type { WorldAction } from './actions.ts';
-import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, CounterFee, DemandGrossPoints, HoldOut, PlayMoment, SelectShootStyle, SignAsIs, TakeFee, TakePoints, TradeFeeForCreativeApproval } from './beats.ts';
+import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, CounterFee, DemandGrossPoints, HoldOut, PlayMoment, SelectShootStyle, SignAsIs, TakeFee, TakeMerchPoints, TakePoints, TradeFeeForCreativeApproval } from './beats.ts';
 import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, OpenCasting, PassRole, RewriteScript, TakeRole } from './market.ts';
+import { DateRelease, LeaveOnSchedule, StayToFinish } from './production.ts';
 import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { standingScore } from '../actor/standing.ts';
 import { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, type World } from './world.ts';
 import type { InboxItem, PlayerState } from './player.ts';
+import { setCash, setFloor } from './cash.ts';
 
 /** Every action that can sit in an inbox, by its `key` (test/game.test.ts checks these match). */
 export const REVIVE: Record<string, object> = {
   take_role: TakeRole.prototype, pass_role: PassRole.prototype, prep: ChoosePrep.prototype, moment: PlayMoment.prototype,
-  deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, deal_gross_points: DemandGrossPoints.prototype,
+  deal_fee: TakeFee.prototype, deal_points: TakePoints.prototype, deal_merch: TakeMerchPoints.prototype, deal_gross_points: DemandGrossPoints.prototype,
   deal_counter: CounterFee.prototype, deal_creative: TradeFeeForCreativeApproval.prototype,
   creative_input: ChooseCreativeInput.prototype, shoot_style: SelectShootStyle.prototype,
   script_note: ChooseScriptNote.prototype, edit_cut: ChooseEditCut.prototype, rewrite_script: RewriteScript.prototype,
+  overrun_leave: LeaveOnSchedule.prototype, overrun_stay: StayToFinish.prototype, release_date: DateRelease.prototype,
   sign: SignAsIs.prototype, holdout: HoldOut.prototype,
   campaign: Campaign.prototype, sign_agent: SignAgent.prototype, no_agent: NoAgent.prototype,
   hire_publicist: HirePublicist.prototype, fire_publicist: FirePublicist.prototype,
@@ -80,7 +84,7 @@ type Snap = { count: number; cols: Record<string, string> };
 function clampPlayerSpending(people: Table<typeof PEOPLE>, id: number): Table<typeof PEOPLE> {
   if (id < 0 || people.get('floor', id) >= SPENDING_MIN) return people;
   const d = people.draft();
-  d.set('floor', id, SPENDING_MIN);
+  setFloor({ people: d }, id, SPENDING_MIN);
   return d.seal();
 }
 
@@ -106,6 +110,15 @@ function wideCast(snap: Snap): Table<typeof FILMS> {
   return d.seal();
 }
 
+/** Saves from before a part could break type on a bit of its own hold cast `flags` as one byte. */
+function castFor(snap: Snap): Table<typeof CAST> {
+  if (fromBase64(snap.cols.flags ?? '').length >= 2 * snap.count) return Table.restore(CAST, snap);
+  const narrow = Table.restore({ ...CAST, flags: 'u8' as const }, snap);
+  const d = Table.restore(CAST, { count: snap.count, cols: { ...snap.cols, flags: '' } }).draft();
+  for (let i = 0; i < snap.count; i++) d.set('flags', i, narrow.get('flags', i));
+  return d.seal();
+}
+
 /** Saves from before writers existed: their films have no known writer (not person 0). */
 function filmsFor(snap: Snap): Table<typeof FILMS> {
   const films = wideCast(snap);
@@ -113,6 +126,19 @@ function filmsFor(snap: Snap): Table<typeof FILMS> {
   const d = films.draft();
   for (let i = 0; i < films.count; i++) d.set('writer', i, -1);
   return d.seal();
+}
+
+/**
+ * A save from before studio books (studio-economy-plan §6, "chosen during the build"): its studios' cash came from the
+ * old yearly drift, so each starts again at its kind's starting cash, with no library yet.
+ */
+function studiosFor(snap: Snap): World['studios'] {
+  const t = Table.restore(STUDIOS, snap);
+  if (snap.cols.library !== undefined) return t;
+  const studios = t.draft();
+  const d = { studios, people: studios }; // only studio money moves here
+  for (let st = 0; st < t.count; st++) setCash(d, 'studio', st, STUDIO_KINDS[t.get('kind', st)]?.startCash ?? 0);
+  return studios.seal();
 }
 
 export function fromSave(s: SaveFile): World {
@@ -127,6 +153,6 @@ export function fromSave(s: SaveFile): World {
     seed: s.seed, q: x.q as number, live: x.live as number[], genreHeat: x.genreHeat as number[], norms: (x.norms as World['norms'] | undefined) ?? null, era: x.era as number, nextEraYear: x.nextEraYear as number,
     cursor: x.cursor as World['cursor'], targets: { ...(x.targets as World['targets']), writers: (x.targets as Partial<World['targets']>).writers ?? Math.round((x.targets as World['targets']).directors * 4 / 3) }, player, log: EventLog.from(s.log),
     people, edges: Table.restore(EDGES, x.edges as Snap), films: filmsFor(x.films as Snap),
-    cast: Table.restore(CAST, x.cast as Snap), studios: Table.restore(STUDIOS, x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),
+    cast: castFor(x.cast as Snap), studios: studiosFor(x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),
   });
 }

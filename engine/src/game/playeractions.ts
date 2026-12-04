@@ -7,27 +7,33 @@
 import { clamp } from '../core/util.ts';
 import type { ActionView, Cost } from '../core/interfaces.ts';
 import type { Rng } from '../core/rng.ts';
-import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition, type FilmKind } from '../actor/ambition.ts';
+import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition } from '../actor/ambition.ts';
 import { quote, standingScore, type Standing } from '../actor/standing.ts';
 import { topIndex } from '../actor/persona.ts';
-import { chanceWords, pitchChance } from '../director/director.ts';
+import { chanceWords } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
 import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
-import { ensure, slotsOf, workedTogether } from '../contacts/edges.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
-import { buyoutRefusalChance, sequelChance, studioProtectiveness } from '../genre/franchise.ts';
-import { bidFor, PLAYER, transferFranchise } from './franchise_sale.ts';
-import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
+import { ensure, slotsOf, workedTogether, changeOwed } from '../contacts/edges.ts';
+import { sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
+import { buyoutRefusalChance } from '../genre/franchise.ts';
+import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
+import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
 import { personName } from '../core/names.ts';
 import { money } from '../story/money.ts';
 import { quarterName } from '../story/words.ts';
+import type { FilmKind } from '../actor/ambition.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeLiving, changeScript, player, pushItem, setPlayer } from './inbox.ts';
-import { Autofill, commissionDraft, living, newFilm, newSequel, studioSays, willingWriters, writerFee, WRITER_REACH } from './market.ts';
+import { changeLiving, changeScript, player, pushItem, setPlayer, setScript, setMomentum } from './inbox.ts';
+import { Autofill, commissionDraft, living, newFilm, newSequel, originalKind, pickWeighted, studioSays, willingWriters, writerFee, WRITER_REACH, type SequelKind } from './market.ts';
 import { firstFreeStart, fitToCalendar, onBooked } from './beats.ts';
 import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
+import { addCash, setCash, earn } from './cash.ts';
+import { addStat } from './stats.ts';
+import { bookQuarters } from './calendar.ts';
+import { addRole, setAgent } from './identity.ts';
 
 type Col = keyof typeof PEOPLE;
 type Reader = { get(c: Col, i: number): number };
@@ -64,7 +70,7 @@ function noRoomForFilm(w: World): string | null {
 
 function book(d: WorldDraft, quarters: number): void {
   const i = player(d).id;
-  d.people.set('booked', i, d.people.get('booked', i) | ((1 << quarters) - 1));
+  bookQuarters(d, i, (1 << quarters) - 1);
 }
 
 /** Meet someone: a new edge with a random working person of the given role. */
@@ -114,11 +120,11 @@ function doSmallWork(d: WorldDraft, r: Rng, kind: string, scale: number, auto: b
   const i = player(d).id;
   const p = d.people;
   const pay = smallPay(p, i, kind);
-  p.set('yIncome', i, p.get('yIncome', i) + pay);
-  p.set('recognition', i, clamp(p.get('recognition', i) + s.recognition * scale, 0, 100));
-  p.set('craft', i, clamp(p.get('craft', i) + s.craft * scale, 0, 100));
-  p.set('prestige', i, clamp(p.get('prestige', i) + s.prestige * scale, 0, 100));
-  p.set('affection', i, clamp(p.get('affection', i) + s.affection * scale, 0, 100));
+  earn(d, i, pay);
+  addStat(d, i, 'recognition', s.recognition * scale);
+  addStat(d, i, 'craft', s.craft * scale);
+  addStat(d, i, 'prestige', s.prestige * scale);
+  addStat(d, i, 'affection', s.affection * scale);
   const met = !auto || r.chance(0.3) ? meet(d, r, s.meet, 8 + r.uniform(0, 8), s.young) : -1;
   d.emit('small_work', [i, ...(met >= 0 ? [met] : [])], { kind, met, pay: Math.round(pay * 1000) / 1000, auto, quarters: auto ? 1 : s.quarters });
 }
@@ -155,13 +161,13 @@ export class MakeShort extends WorldAction {
     const i = player(d).id;
     const p = d.people;
     book(d, 1);
-    p.set('cash', i, p.get('cash', i) - 0.02);
+    addCash(d, 'person', i, -0.02);
     const quality = (p.get('craft', i) + p.get('gift', i)) / 2 + r.gauss(0, 15);
     const festival = quality >= 62;
-    p.set('recognition', i, clamp(p.get('recognition', i) + (festival ? 9 : 2), 0, 100));
+    addStat(d, i, 'recognition', (festival ? 9 : 2));
     let met = -1;
     if (festival) {
-      p.set('prestige', i, clamp(p.get('prestige', i) + 3, 0, 100));
+      addStat(d, i, 'prestige', 3);
       p.set('honours', i, p.get('honours', i) + 1);
       p.set('yHonours', i, p.get('yHonours', i) + 1);
       met = meet(d, r, ROLE.director | ROLE.agent, 15, false);
@@ -274,7 +280,7 @@ export class SignAgent extends WorldAction {
       hireOutcome(d, 'agent', this.agent, 'refused');
       return;
     }
-    p.set('agent', i, this.agent);
+    setAgent(d, i, this.agent);
     p.set('clients', this.agent, p.get('clients', this.agent) + 1);
     ensure(d.edges, i, this.agent, yearOf(d.field('q')));
     setPlayer(d, (x) => ({ team: { ...x.team, agent: { person: this.agent, terms, quality } } }));
@@ -301,7 +307,7 @@ export class DropAgent extends WorldAction {
   apply(d: WorldDraft): void {
     const i = player(d).id;
     const a = d.people.get('agent', i);
-    d.people.set('agent', i, -1);
+    setAgent(d, i, -1);
     setPlayer(d, (x) => ({ team: { ...x.team, agent: null } }));
     d.emit('agent_left', [i, a], { agent: a });
   }
@@ -386,182 +392,173 @@ export class Campaign extends WorldAction {
     setPlayer(d, () => ({ campaign: { row: this.row, spend: this.spend, fraud: this.fraud } }));
     // A category play is caught more often the more the press already watches you (§4.11).
     const caught = this.fraud && r.chance(clamp(0.25 + d.people.get('notoriety', i) / 200, 0, 0.8));
-    if (caught) d.people.set('notoriety', i, clamp(d.people.get('notoriety', i) + 6, 0, 100));
+    if (caught) addStat(d, i, 'notoriety', 6);
     d.emit('campaign', [i], { film: d.cast.get('film', this.row), spend: this.spend, fraud: this.fraud, caught });
   }
 }
 
 // ---- directing (§8.3: open from the start, a long shot for a newcomer) ---------------------------
 
-/**
- * The budget is the player's call, from a micro-budget film to a tentpole, and every scale is
- * always on the list (part-00: requirements are resources, never permissions). Bigger films are
- * harder to finance: the odds come from pitchChance, stated in words before you spend the quarter.
- */
-export const PITCH_SCALES = {
-  micro: { label: 'a micro-budget film', budget: 0.5, kind: 'indie', studios: ['indie'] },
-  indie: { label: 'an indie film', budget: 2, kind: 'indie', studios: ['indie', 'prestige'] },
-  prestige: { label: 'a prestige picture', budget: 12, kind: 'prestige', studios: ['prestige', 'mid'] },
-  studio: { label: 'a studio film', budget: 30, kind: 'studio', studios: ['mid', 'streamer'] },
-  tentpole: { label: 'a tentpole', budget: 120, kind: 'tentpole', studios: ['blockbuster'] },
-} as const satisfies Record<string, { label: string; budget: number; kind: FilmKind; studios: readonly string[] }>;
-export type PitchScale = keyof typeof PITCH_SCALES;
+/** The kind of a film you set out to make: from what its studio makes, but never a TV season. */
+export function featureKind(r: Rng, studioKind: number): FilmKind {
+  const { tv, ...features } = STUDIO_KINDS[studioKind]!.mix;
+  return originalKind(r, features);
+}
 
-export class PitchFilm extends WorldAction {
+/** An action that makes a film of a size you name, in $M. Listed without one; `Game.perform` takes the amount. */
+export abstract class BudgetAction extends WorldAction {
+  abstract readonly budget: number | null;
+}
+
+/** The town as a draft has it now. */
+function townNow(d: WorldDraft): Town {
+  return { seed: d.field('seed'), studios: d.studios, studioCount: d.studios.size, people: d.people, edges: d.edges, goodwill: player(d).goodwill };
+}
+
+/** The studio that takes the film on, by how likely each one is to. */
+function chooseBacker(r: Rng, backers: readonly Backer[]): Backer {
+  return backers[Number(pickWeighted(r, backers.map((b, n) => [String(n), b.weight])))]!;
+}
+
+function favouriteGenre(p: Reader, i: number): number {
+  return topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
+}
+
+/** The fee and points a backer offers its director, colder when it trusts you less (§14.8). */
+function directorTerms(d: WorldDraft, r: Rng, film: number, budget: number, friction: Backer['friction'], points: readonly [number, number]): void {
+  d.films.set('dirFee', film, Math.round(budget * r.uniform(0.04, 0.06) * friction.feeMultiplier * 1000) / 1000);
+  d.films.set('dirPoints', film, Math.round(Math.min(r.uniform(points[0], points[1]), friction.maxPoints) * 10) / 10);
+}
+
+/**
+ * The budget is the player's call, any amount, with no list of sizes (part-00: requirements are resources, never
+ * permissions). Who could back it and how likely they are comes from `pitching.ts`, said in words before you spend the quarter.
+ */
+export class PitchFilm extends BudgetAction {
   readonly key = 'pitch';
-  readonly id: string;
-  constructor(readonly scale: PitchScale) { super(); this.id = `pitch:${scale}`; }
-  private budget(): number { return PITCH_SCALES[this.scale].budget; }
-  private chance(p: Reader, e: Parameters<typeof slotsOf>[0], i: number): number {
-    const n = p.get('dirCredits', i);
-    let rel = 0;
-    for (const row of slotsOf(e, i)) {
-      rel += Math.max(0, e.get('aff', row)) * 0.05;
-      if (e.get('owed', row) > 0) rel += 2.5 * e.get('owed', row);
-    }
-    return pitchChance(standingScore(standing(p, i)), n, n ? p.get('dirCriticSum', i) / n : 0, Math.min(rel, 25), this.budget());
-  }
+  readonly id = 'pitch';
+  constructor(readonly budget: number | null) { super(); }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return noRoomForFilm(w); }
   describe(w: World): ActionView {
-    const s = PITCH_SCALES[this.scale];
     return {
-      id: this.id, group: 'directing', label: `Pitch ${s.label} to direct`,
-      detail: `A quarter of meetings for about ${money(s.budget)}. Financing is ${chanceWords(this.chance(w.people, w.edges, w.player.id))}.`, cost: costWords(this.cost()),
-    };
-  }
-  apply(d: WorldDraft, r: Rng): void {
-    const p = d.people;
-    const i = player(d).id;
-    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
-    const eligible: { studio: number; frict: DirectorFriction }[] = [];
-    const seed = d.field('seed');
-    for (let s = 0; s < d.studios.size; s++) {
-      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
-        const trust = player(d).goodwill[s] ?? 0;
-        const kindIdx = d.studios.get('kind', s);
-        const tend = studioTendencies(seed, s, kindIdx);
-        const frict = evaluateDirectorFriction(
-          trust,
-          tend.riskAppetite,
-          this.budget(),
-          p.get('prestige', i),
-          p.get('craft', i),
-        );
-        if (frict.allowPitch) eligible.push({ studio: s, frict });
-      }
-    }
-    if (eligible.length === 0) {
-      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
-      return;
-    }
-    const chance = this.chance(p, d.edges, i);
-    book(d, 1);
-    if (!r.chance(chance)) {
-      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, odds: chanceWords(chance) });
-      return;
-    }
-    const chosen = r.pick(eligible);
-    const studio = chosen.studio;
-    const frict = chosen.frict;
-    const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
-    const kind: FilmKind = PITCH_SCALES[this.scale].kind;
-    const actualBudget = this.budget() * r.uniform(0.7, 1.4);
-    const film = newFilm(d, r, studio, kind, genre, actualBudget);
-    d.films.set('director', film, i);
-    const baseFee = actualBudget * r.uniform(0.04, 0.06);
-    const dirFee = Math.round(baseFee * frict.feeMultiplier * 1000) / 1000;
-    const basePoints = r.uniform(4.0, 8.0);
-    const dirPoints = Math.round(Math.min(basePoints, frict.maxPoints) * 10) / 10;
-    d.films.set('dirFee', film, dirFee);
-    d.films.set('dirPoints', film, dirPoints);
-    if (frict.finalCutAllowed && p.get('prestige', i) > 70) {
-      d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.finalCut);
-    }
-    p.set('role', i, p.get('role', i) | ROLE.director);
-    fitToCalendar(d, film);
-    const ev = d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
-    onBooked(d, -1, film, true, ev);
-  }
-}
-
-export class SelfFinanceFilm extends WorldAction {
-  readonly key = 'self_finance';
-  readonly id = 'pitch:self_finance';
-  override cost(): Cost { return { quarters: 1, money: 0.5 }; }
-  override blocked(w: World): string | null {
-    const room = noRoomForFilm(w);
-    if (room) return room;
-    if (w.people.get('cash', w.player.id) < 0.5) return 'Requires $500K in personal cash.';
-    return null;
-  }
-  describe(w: World): ActionView {
-    const cash = w.people.get('cash', w.player.id);
-    return {
-      id: this.id, group: 'directing', label: 'Self-finance a micro-budget feature ($500K)',
-      detail: `Put $500K of your own money into your film (the final budget lands near that). Complete artistic control and a guaranteed greenlight. What it earns after marketing is yours; what it doesn’t earn back, you lose. Cash: ${money(cash)}.`,
+      id: this.id, group: 'directing', label: 'Pitch a film to direct, at any budget',
+      detail: this.budget === null
+        ? 'A quarter of meetings. Name any budget: the more you ask for, the harder it is to finance.'
+        : `A quarter of meetings for ${money(this.budget)}. Financing is ${chanceWords(pitchOdds(townOf(w), w.player.id, this.budget))}.`,
       cost: costWords(this.cost()),
     };
   }
   apply(d: WorldDraft, r: Rng): void {
-    const p = d.people;
+    const budget = this.budget!;
     const i = player(d).id;
+    const town = townNow(d);
+    const backers = backersFor(town, i, budget);
+    if (backers.length === 0) {
+      d.emit('pitched', [i], { scale: 'pitch', budget, success: false, film: -1, reason: 'director_jail' });
+      return;
+    }
+    const chance = pitchOdds(town, i, budget, backers);
     book(d, 1);
-    const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
-    const studios: number[] = [];
-    for (let s = 0; s < d.studios.size; s++) if (STUDIO_KINDS[d.studios.get('kind', s)]?.key === 'indie') studios.push(s);
-    const studio = studios.length ? r.pick(studios) : 0;
-    // You are charged what the film costs, and never more than the price on the button.
-    const actualBudget = 0.5 * r.uniform(0.9, 1.0);
-    p.set('cash', i, p.get('cash', i) - actualBudget);
-    const film = newFilm(d, r, studio, 'indie', genre, actualBudget, -1, 0, false);
+    if (!r.chance(chance)) {
+      d.emit('pitched', [i], { scale: 'pitch', budget, success: false, film: -1, odds: chanceWords(chance) });
+      return;
+    }
+    const backer = chooseBacker(r, backers);
+    const studio = backer.studio;
+    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget);
     d.films.set('director', film, i);
-    d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
-    p.set('role', i, p.get('role', i) | ROLE.director);
+    directorTerms(d, r, film, budget, backer.friction, [4, 8]);
+    if (backer.friction.finalCutAllowed && d.people.get('prestige', i) > 70) {
+      d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.finalCut);
+    }
+    addRole(d, i, ROLE.director);
     fitToCalendar(d, film);
-    const ev = d.emit('pitched', [i], { scale: 'micro', success: true, film, studio, selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    const ev = d.emit('pitched', [i], { scale: 'pitch', budget, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
   }
 }
 
+export class SelfFinanceFilm extends BudgetAction {
+  readonly key = 'self_finance';
+  readonly id = 'pitch:self_finance';
+  constructor(readonly budget: number | null) { super(); }
+  override cost(): Cost { return { quarters: 1, money: this.budget ?? 0 }; }
+  override blocked(w: World): string | null {
+    return noRoomForFilm(w) ?? shortOfCash(w, this.budget);
+  }
+  describe(w: World): ActionView {
+    const cash = w.people.get('cash', w.player.id);
+    return {
+      id: this.id, group: 'directing', label: this.budget === null ? 'Pay for your own film, at any budget' : `Pay for your own ${money(this.budget)} film`,
+      detail: `Put your own money into your film: you name the amount, and it is what you pay to start. Complete artistic control and a guaranteed greenlight. What it earns after marketing is yours; what it doesn’t earn back, you lose. Cash: ${money(cash)}.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const budget = this.budget!;
+    const i = player(d).id;
+    book(d, 1);
+    // Nobody has to be talked into paying: someone only has to put it out, and the ones who handle films this size do.
+    const outlets: [string, number][] = [];
+    for (let s = 0; s < d.studios.size; s++) {
+      const info = STUDIO_KINDS[d.studios.get('kind', s)];
+      if (!info) continue;
+      const sizes = studioSizes(info, d.studios.get('sizeShift', s));
+      outlets.push([String(s), sizeStretch(sizes, budget) * sizeInterest(sizes, budget)]);
+    }
+    const studio = Number(pickWeighted(r, outlets));
+    addCash(d, 'person', i, -budget);
+    const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, false);
+    d.films.set('director', film, i);
+    d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
+    addRole(d, i, ROLE.director);
+    fitToCalendar(d, film);
+    const ev = d.emit('pitched', [i], { scale: 'self_finance', budget, success: true, film, studio, selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    onBooked(d, -1, film, true, ev);
+  }
+}
+
+/** Why you cannot put up this much, or null. */
+function shortOfCash(w: World, budget: number | null): string | null {
+  return budget !== null && w.people.get('cash', w.player.id) < budget ? `Requires ${money(budget)} in personal cash.` : null;
+}
+
 /** A sequel to a franchise the player owns, self-financed. Only the owner can make it; the studio cannot. */
-export class SelfFinanceSequel extends WorldAction {
+export class SelfFinanceSequel extends BudgetAction {
   readonly key = 'sequel_self_finance';
   readonly id: string;
-  constructor(readonly franchise: number, readonly spinoff = false) { super(); this.id = `${spinoff ? 'spinoff' : 'sequel'}:self_finance:${franchise}`; }
-  /** Budget scales with installments the way a studio sequel does (market.ts), off the $0.5M self-finance base. */
-  private budget(w: World): number { return 0.5 * (1 + 0.08 * w.franchises.get('installments', this.franchise)); }
+  constructor(readonly franchise: number, readonly kind: SequelKind = 'main', readonly budget: number | null = null) { super(); this.id = `${kind === 'main' ? 'sequel' : kind}:self_finance:${franchise}`; }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null {
     const fr = w.franchises, k = this.franchise;
     if (!fr.get('alive', k) || !fr.get('playerOwned', k)) return 'Not yours to make.';
-    const year = yearOf(w.q);
-    if (sequelChance(fr.get('audience', k), year - fr.get('lastYear', k), fr.get('installments', k)) === 0) return 'Too soon for a sequel.';
+    if (this.kind === 'teamup' && !crossoverMembers(w, k).length) return 'No other series has a lead to bring in.';
     const room = noRoomForFilm(w);
     if (room) return room;
-    const cash = w.people.get('cash', w.player.id);
-    if (cash < this.budget(w)) return `Requires ${money(this.budget(w))} in personal cash.`;
-    return null;
+    return shortOfCash(w, this.budget);
   }
   describe(w: World): ActionView {
+    // Said in whole points, so a faded trace of an old weak film is not worth a warning.
+    const tired = seriesWear(w, this.franchise, w.q + 6) <= -1 ? ' Its audience is tiring after weaker films, so it will likely open lower; films they like win them back over time.' : '';
     return {
-      id: this.id, group: 'directing', label: this.spinoff ? 'Make a spin-off yourself' : 'Make the next sequel yourself',
-      detail: `You own this franchise, so you can make the next installment without a studio.${this.spinoff ? ' It goes out under its own name.' : ''} Self-financed: ${money(this.budget(w))}, and you keep the control.`,
-      cost: costWords({ quarters: 1, money: this.budget(w) }),
+      id: this.id, group: 'directing', label: this.kind === 'spinoff' ? 'Make a spin-off yourself' : this.kind === 'teamup' ? 'Bring your series together in one film' : 'Make the next sequel yourself',
+      detail: `You own this franchise, so you can make the next installment without a studio.${this.kind === 'spinoff' ? ' It goes out under its own name.' : this.kind === 'teamup' ? ' The leads of your other series are asked in: more people come, and each one is another fee and another thing to go wrong.' : ''} Self-financed: ${this.budget === null ? 'you name the budget and pay it' : money(this.budget)}, and you keep the control.${tired}`,
+      cost: costWords({ quarters: 1, money: this.budget ?? 0 }),
     };
   }
   apply(d: WorldDraft, r: Rng): void {
-    const p = d.people, fr = d.franchises, k = this.franchise, i = player(d).id;
-    const budget = 0.5 * (1 + 0.08 * fr.get('installments', k));
+    const fr = d.franchises, k = this.franchise, i = player(d).id;
+    const budget = this.budget!;
     book(d, 1);
-    p.set('cash', i, p.get('cash', i) - budget);
-    const film = newSequel(d, r, k, budget, this.spinoff, false);
+    addCash(d, 'person', i, -budget);
+    const film = newSequel(d, r, k, budget, this.kind, false);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
-    p.set('role', i, p.get('role', i) | ROLE.director);
+    addRole(d, i, ROLE.director);
     fitToCalendar(d, film);
-    fr.set('lastYear', k, yearOf(d.field('q')));
-    const ev = d.emit('pitched', [i], { scale: 'sequel', success: true, film, studio: fr.get('studio', k), selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    setLastYear(d, k, yearOf(d.field('q')));
+    const ev = d.emit('pitched', [i], { scale: 'sequel', budget, success: true, film, studio: fr.get('studio', k), selfFinanced: true, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
     onBooked(d, -1, film, true, ev);
   }
 }
@@ -579,18 +576,18 @@ export class BuyFranchise extends WorldAction {
   }
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
-    const fr = w.franchises, k = this.franchise;
-    if (!fr.get('alive', k)) return 'The franchise is dead.';
-    if (fr.get('playerOwned', k)) return 'Already yours.';
+    if (!universeAlive(w, this.franchise)) return 'The franchise is dead.';
+    if (w.franchises.get('playerOwned', this.franchise)) return 'Already yours.';
     if (w.people.get('cash', w.player.id) < this.price(w)) return `Requires ${money(this.price(w))} in personal cash.`;
     return null;
   }
   describe(w: World): ActionView {
-    const fr = w.franchises, k = this.franchise;
-    const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
+    const k = this.franchise;
+    const prot = familyProtectiveness(w, k);
+    const subs = familyOf(w, k).length - 1;
     return {
-      id: this.id, group: 'directing', label: 'Buy the franchise from the studio',
-      detail: `Buy the rights outright. Price ${money(this.price(w))}. The studio may refuse (about ${Math.round(buyoutRefusalChance(prot) * 100)}% chance); a refusal costs only the attempt. One-way: once bought, it stays yours.`,
+      id: this.id, group: 'directing', label: subs ? 'Buy the whole universe from the studio' : 'Buy the franchise from the studio',
+      detail: `Buy the rights outright${subs ? `, with the ${subs} series that spun off from it` : ''}. Price ${money(this.price(w))}. The studio may refuse (about ${Math.round(buyoutRefusalChance(prot) * 100)}% chance); a refusal costs only the attempt. One-way: once bought, it stays yours.`,
       cost: costWords({ quarters: 0, money: this.price(w) }),
     };
   }
@@ -600,71 +597,44 @@ export class BuyFranchise extends WorldAction {
   }
 }
 
-export class DevelopProject extends WorldAction {
+export class DevelopProject extends BudgetAction {
   readonly key = 'develop_project';
-  readonly id: string;
-  constructor(readonly scale: PitchScale) { super(); this.id = `develop:project:${scale}`; }
-  private budget(): number { return PITCH_SCALES[this.scale].budget; }
+  readonly id = 'develop:project';
+  constructor(readonly budget: number | null) { super(); }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return freeNow(w) ? null : bookedWhy(w); }
   describe(): ActionView {
-    const s = PITCH_SCALES[this.scale];
     return {
-      id: this.id, group: 'directing', label: `Develop ${s.label} into development slate`,
-      detail: `Spend a quarter writing and optioning an original script (${money(s.budget)}). Enters your development slate to polish and package for greenlight.`,
+      id: this.id, group: 'directing', label: 'Develop a script for a film of any budget',
+      detail: `Spend a quarter writing and optioning an original script${this.budget === null ? '. Name the budget you are writing it for' : ` for a ${money(this.budget)} film`}. Enters your development slate to polish and package for greenlight.`,
       cost: costWords(this.cost()),
     };
   }
   apply(d: WorldDraft, r: Rng): void {
-    const p = d.people;
+    const budget = this.budget!;
     const i = player(d).id;
-    const craft = p.get('craft', i);
-    const want: readonly string[] = PITCH_SCALES[this.scale].studios;
-    const eligible: { studio: number; frict: DirectorFriction }[] = [];
-    const seed = d.field('seed');
-    for (let s = 0; s < d.studios.size; s++) {
-      if (want.includes(STUDIO_KINDS[d.studios.get('kind', s)]?.key ?? '')) {
-        const trust = player(d).goodwill[s] ?? 0;
-        const kindIdx = d.studios.get('kind', s);
-        const tend = studioTendencies(seed, s, kindIdx);
-        const frict = evaluateDirectorFriction(
-          trust,
-          tend.riskAppetite,
-          this.budget(),
-          p.get('prestige', i),
-          craft,
-        );
-        if (frict.allowPitch) eligible.push({ studio: s, frict });
-      }
-    }
-    if (eligible.length === 0) {
-      d.emit('pitched', [i], { scale: this.scale, success: false, film: -1, reason: 'director_jail' });
+    const craft = d.people.get('craft', i);
+    const backers = backersFor(townNow(d), i, budget);
+    if (backers.length === 0) {
+      d.emit('pitched', [i], { scale: 'develop', budget, success: false, film: -1, reason: 'director_jail' });
       return;
     }
     book(d, 1);
-    const chosen = r.pick(eligible);
-    const studio = chosen.studio;
-    const frict = chosen.frict;
-    const genre = topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
-    const kind: FilmKind = PITCH_SCALES[this.scale].kind;
-    const actualBudget = this.budget() * r.uniform(0.8, 1.2);
-    const film = newFilm(d, r, studio, kind, genre, actualBudget, -1, 0, false);
+    const backer = chooseBacker(r, backers);
+    const studio = backer.studio;
+    const frict = backer.friction;
+    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget, -1, 0, false);
     d.films.set('stage', film, STAGE.development);
     d.films.set('director', film, i);
     d.films.set('writer', film, i);
-    p.set('role', i, p.get('role', i) | ROLE.writer);
-    d.films.set('script', film, clamp(55 + 0.3 * craft + r.gauss(0, 8), 20, 95));
+    addRole(d, i, ROLE.writer);
+    setScript(d, film, clamp(55 + 0.3 * craft + r.gauss(0, 8), 20, 95));
     const momentumBase = 0.70 + 0.15 * (craft / 100);
     const momentumDrag = frict.effectiveTrust < 0 ? (-frict.effectiveTrust / 100) : 0;
-    d.films.set('momentum', film, clamp(momentumBase - momentumDrag + r.gauss(0, 0.04), 0.35, 0.95));
-    const baseFee = actualBudget * r.uniform(0.04, 0.06);
-    const dirFee = Math.round(baseFee * frict.feeMultiplier * 1000) / 1000;
-    const basePoints = r.uniform(5.0, 9.0);
-    const dirPoints = Math.round(Math.min(basePoints, frict.maxPoints) * 10) / 10;
-    d.films.set('dirFee', film, dirFee);
-    d.films.set('dirPoints', film, dirPoints);
-    p.set('role', i, p.get('role', i) | ROLE.director);
-    d.emit('pitched', [i], { scale: this.scale, success: true, film, studio, stage: 'development' });
+    setMomentum(d, film, clamp(momentumBase - momentumDrag + r.gauss(0, 0.04), 0.35, 0.95));
+    directorTerms(d, r, film, budget, frict, [5, 9]);
+    addRole(d, i, ROLE.director);
+    d.emit('pitched', [i], { scale: 'develop', budget, success: true, film, studio, stage: 'development' });
   }
 }
 
@@ -698,7 +668,7 @@ export class PolishScript extends WorldAction {
     const gain = clamp(10 + 0.1 * (craft - 50) + r.gauss(0, 3), 4, 20);
     const f = d.films;
     const moved = changeScript(d, this.film, gain);
-    f.set('momentum', this.film, clamp(f.get('momentum', this.film) + 0.12, 0.1, 0.98));
+    setMomentum(d, this.film, clamp(f.get('momentum', this.film) + 0.12, 0.1, 0.98));
     d.emit('script_note', [i], { film: this.film, choice: 'polish', scriptDelta: Math.round(moved), goodwillDelta: 0 });
   }
 }
@@ -790,10 +760,10 @@ export class AttachStar extends WorldAction {
     const i = player(d).id;
     const f = d.films;
     f.set('reserved', this.film, this.person);
-    f.set('momentum', this.film, clamp(f.get('momentum', this.film) + 0.20, 0.2, 1.0));
+    setMomentum(d, this.film, clamp(f.get('momentum', this.film) + 0.20, 0.2, 1.0));
     const row = ensure(d.edges, this.person, i, yearOf(d.field('q')));
     if (d.edges.get('owed', row) > 0) {
-      d.edges.set('owed', row, d.edges.get('owed', row) - 1);
+      changeOwed(d.edges, row, -1);
     }
     d.emit('favour_called', [i, this.person], { from: this.person, film: this.film });
   }
@@ -811,11 +781,11 @@ export class CallInFavour extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
     const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
-    d.edges.set('owed', row, d.edges.get('owed', row) - 1);
+    changeOwed(d.edges, row, -1);
     const p = d.people;
     const film = newFilm(d, r, r.int(0, Math.max(0, d.studios.size - 1)), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), Math.exp(r.uniform(Math.log(1), Math.log(15))));
     d.films.set('director', film, this.from);
-    p.set('booked', this.from, p.get('booked', this.from) | bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
+    bookQuarters(d, this.from, bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     d.films.set('reserved', film, i);
     d.emit('favour_called', [i, this.from], { from: this.from, film });
   }
@@ -864,9 +834,9 @@ export class FileBankruptcy extends WorldAction {
     const debt = Math.max(0, -p.get('cash', i));
     let lost = 0;
     for (let k = 0; k < fr.size; k++) if (fr.get('playerOwned', k)) { fr.set('playerOwned', k, 0); lost++; }
-    p.set('cash', i, 0);
+    setCash(d, 'person', i, 0);
     changeLiving(d, SPENDING_MIN);
-    p.set('notoriety', i, clamp(p.get('notoriety', i) + BANKRUPTCY_NOTORIETY, 0, 100));
+    addStat(d, i, 'notoriety', BANKRUPTCY_NOTORIETY);
     d.emit('bankruptcy', [i], { debt: Math.round(debt * 1000) / 1000, franchisesLost: lost });
   }
 }
@@ -906,7 +876,7 @@ export class Refocus extends WorldAction {
 }
 
 /** Every action open to the player right now, by relevance (§2 goal 4). */
-export function playerActions(w: World): WorldAction[] {
+export function playerActions(w: World, budget: number | null = null): WorldAction[] {
   const pl = w.player;
   if (pl.id < 0 || pl.endedAt !== null) return [];
   const p = w.people;
@@ -919,11 +889,7 @@ export function playerActions(w: World): WorldAction[] {
   else out.push(new DropAgent());
   if (pl.team.publicist) out.push(new FirePublicist());
   else for (const terms of PUBLICIST_TIERS) out.push(new HirePublicist(terms));
-  for (const scale of Object.keys(PITCH_SCALES) as PitchScale[]) {
-    out.push(new PitchFilm(scale));
-    out.push(new DevelopProject(scale));
-  }
-  out.push(new SelfFinanceFilm());
+  out.push(new PitchFilm(budget), new DevelopProject(budget), new SelfFinanceFilm(budget));
   // Owners make the sequel themselves. A studio-owned franchise can be bought only by a director who has
   // directed one of its installments (part-09 §9, v33: "a director who's crossed into directing their own installments").
   const directed = new Set<number>();
@@ -931,10 +897,15 @@ export function playerActions(w: World): WorldAction[] {
     const fr = w.films.get('franchise', f);
     if (fr >= 0 && w.films.get('director', f) === i) directed.add(fr);
   }
+  const buyable = new Set<number>();
+  // A universe sells as one: having directed any of its series lets you bid for the whole.
+  for (const k of directed) buyable.add(rootOf(w, k));
   for (let k = 0; k < w.franchises.count; k++) {
-    if (!w.franchises.get('alive', k)) continue;
-    if (w.franchises.get('playerOwned', k)) out.push(new SelfFinanceSequel(k), new SelfFinanceSequel(k, true));
-    else if (directed.has(k)) out.push(new BuyFranchise(k));
+    if (w.franchises.get('playerOwned', k) && w.franchises.get('alive', k)) {
+      out.push(new SelfFinanceSequel(k, 'main', budget), new SelfFinanceSequel(k, 'spinoff', budget));
+      if (crossoverMembers(w, k).length) out.push(new SelfFinanceSequel(k, 'teamup', budget));
+    }
+    else if (buyable.has(k) && !w.franchises.get('playerOwned', k) && universeAlive(w, k)) out.push(new BuyFranchise(k));
   }
   for (const film of w.live) {
     const stage = w.films.get('stage', film);
@@ -982,6 +953,6 @@ export function stanceQuarter(d: WorldDraft, r: Rng): void {
     doSmallWork(d, r, r.pick(['commercial', 'theatre', 'background', 'commercial']), 0.6, true);
   } else if (pl.stance === 'low') {
     // Lying low restores the wanting (drive), which feeds the performance roll (§4.7 Condition).
-    d.people.set('drive', pl.id, clamp(d.people.get('drive', pl.id) + 5, 0, 100));
+    addStat(d, pl.id, 'drive', 5);
   }
 }

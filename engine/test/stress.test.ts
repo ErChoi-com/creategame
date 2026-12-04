@@ -13,7 +13,11 @@ function walk(seed: number, steps: number): void {
     const r = pick(10);
     if (r < 4) {
       const open = g.availableActions().filter((a) => !a.blocked);
-      if (open.length) g.perform(open[pick(open.length)]!.id);
+      // A film of your own needs a size (bug: the walk once called these with no budget and threw).
+      const a = open[pick(open.length)];
+      const budget = a?.budget ? 0.5 + pick(40) : undefined;
+      // The size can make it unaffordable: the walk takes only what the game would let you do.
+      if (a && !g.preview(a.id, budget).blocked) g.perform(a.id, budget);
     } else if (r < 8) {
       for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
     } else {

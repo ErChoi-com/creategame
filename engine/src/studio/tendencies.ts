@@ -29,7 +29,20 @@ function hashFloat(seed: number, studio: number, salt: number): number {
   return (hashKey(seed, studio, salt) >>> 0) / 4294967296;
 }
 
+// A studio's nature never changes within a world, and series sales ask for it for every series against
+// every studio each year, so each is built once. One world's worth is kept.
+let builtFor = Number.NaN;
+const built = new Map<number, StudioTendencies>();
+
 export function studioTendencies(seed: number, studio: number, kindIndex: number): StudioTendencies {
+  if (seed !== builtFor) { built.clear(); builtFor = seed; }
+  const key = studio * 16 + kindIndex;
+  let t = built.get(key);
+  if (!t) built.set(key, (t = buildTendencies(seed, studio, kindIndex)));
+  return t;
+}
+
+function buildTendencies(seed: number, studio: number, kindIndex: number): StudioTendencies {
   const kind: StudioKind = STUDIO_KINDS[kindIndex] ?? STUDIO_KINDS[0]!;
   const k = kind.key;
 
@@ -150,6 +163,20 @@ export interface DirectorFriction {
   readonly difficultyPenalty: number;
 }
 
+/** How hard a cold reputation bites at a size ($M): each anchor is the middle of a size, joined smoothly on a ratio scale (a design choice). */
+const TRUST_SCALE: readonly (readonly [number, number])[] = [[1, 0.35], [5.5, 0.7], [26, 1], [90, 1.35]];
+
+function trustScale(budget: number): number {
+  let [atBudget, scale] = TRUST_SCALE[0]!;
+  for (const [nextBudget, next] of TRUST_SCALE) {
+    if (budget <= nextBudget) {
+      return nextBudget === atBudget ? next : scale + (next - scale) * Math.max(0, Math.log(budget / atBudget) / Math.log(nextBudget / atBudget));
+    }
+    [atBudget, scale] = [nextBudget, next];
+  }
+  return scale;
+}
+
 export function evaluateDirectorFriction(
   rawTrust: number,
   studioRiskAppetite = 1.0,
@@ -159,7 +186,7 @@ export function evaluateDirectorFriction(
   starBankability = 0,
 ): DirectorFriction {
   // 1. Budget scaling: flops on micro/indie budgets barely scare studios; flops on tentpoles are terrifying.
-  const budgetScale = budget <= 2.0 ? 0.35 : budget <= 15.0 ? 0.70 : budget <= 45.0 ? 1.0 : 1.35;
+  const budgetScale = trustScale(budget);
   const scaledTrust = rawTrust < 0 ? rawTrust * budgetScale : rawTrust;
 
   // 2. The Prestige Shield: Auteur acclaim softens commercial flops.

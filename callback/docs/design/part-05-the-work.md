@@ -384,6 +384,12 @@ On trigger, one of:
 
 **`affinity > 70` halves the trigger probability.** That's the mechanical shape of "we've worked together before, we know how to handle each other" — a loyalty-roster relationship isn't just recurring offers, it's a temperamental fight the two of you have already had once and settled, so it stops being a live risk on every subsequent set. A first-time pairing with a high-Temperament director carries the full number; the fifth film with the same one barely does.
 
+### Setbacks are facts, not moments (mogul-features step 2)
+
+A shoot can also go wrong in ways nobody chose: a stunt, the weather, the equipment, a lost location. These are not a fourth moment and never ask you anything. They come from one curve of the set's chaos (part-07 §7.6): rare on a calm set, climbing steeply as it comes apart. No genre is singled out; a big, pressured shoot is already chaotic. A small one raises the chaos; a large one costs the shoot a quarter. Whoever dies on a shoot stops it for a quarter while the part is recast (part-11 §11.7).
+
+A shoot that runs long can run into someone's next job. Everyone free for the extra time stays. Someone with a later part that has not started shooting chooses by their own weights: the part here against the part there, each with their tie to its director. Staying drops the later part, and that film recasts it. Leaving on schedule finishes the part here without them: a weaker performance, by the share of the shoot they miss, and the director remembers. You get this as one question: **stay and finish**, or **leave on schedule**. Anyone held by a job that cannot be dropped (a film already shooting, or one they direct) leaves on schedule.
+
 ## 5.13 The director's creative decisions
 
 ### What the film is about

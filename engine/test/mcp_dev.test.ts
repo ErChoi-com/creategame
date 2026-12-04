@@ -17,6 +17,7 @@ import { TOOLS as GAME_TOOLS } from '../mcp/server.ts';
 
 const HARD_CAP = 6_000;
 const SLOW_MS = 3_000;
+const cpuMs = (): number => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const ENGINE = resolve(import.meta.dirname, '..');
 
 /** search_text groups matches under each file path; this flattens them to "path:line text" for simple assertions. */
@@ -118,12 +119,13 @@ describe('steady: replies stay small and fast whatever is asked', () => {
   ];
   for (const [name, args] of hostile) {
     it(`${name} ${JSON.stringify(args).slice(0, 60)}`, () => {
-      const t0 = performance.now();
+      // CPU time, not wall time: the full suite runs ~50 files at once, and their load is not this tool's cost.
+      const t0 = cpuMs();
       let size = 0;
       try { size = JSON.stringify(run(name, args)).length; }
       catch (e) { expect(e, 'a tool must throw an Error with a message, never something else').toBeInstanceOf(Error); expect((e as Error).message.length).toBeGreaterThan(5); }
       expect(size).toBeLessThanOrEqual(HARD_CAP);
-      expect(performance.now() - t0).toBeLessThan(SLOW_MS);
+      expect(cpuMs() - t0).toBeLessThan(SLOW_MS);
     });
   }
 

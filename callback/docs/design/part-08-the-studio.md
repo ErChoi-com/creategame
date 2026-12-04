@@ -33,7 +33,9 @@ The single most important thing a studio does is choose a *portfolio*, and the n
 
 \* *Micro's 80% is before the distribution gate — see §10.3. Roughly 30% of micro-budget films never find a distributor and return zero, bringing effective profitability to ~56%.*
 
-*TypeScript engine:* nothing limits what a film of any kind may cost. A studio's budget range is shared by all its film kinds, so a streamer can slate a $70M indie. The town names it by its size: an indie whose budget sits nearest the Mid tier or higher is "a mid-budget", "a big-budget" or "a tentpole-sized picture" (`filmWord`, nearest tier above on a ratio scale). The name changes nothing else.
+*TypeScript engine, film sizes that move (built 2026-11-27):* no studio has a fixed budget range. A new studio starts with its kind's sizes. Once a year they follow that year's results: each film the studio paid for is compared with the typical (median) return of its own kind of film that year. If more of them beat it than trail it, the studio's smallest and biggest sizes both grow; if more trail, both shrink. The most one year moves them is about 5% (a design choice). The typical is measured from that year's films, so a good year for the whole town moves nobody, and a studio is not judged for making sequels, which return more than other films. Old results fade: each year a studio keeps 97% of how far it had moved (a design choice). So a studio with a steady edge or shortfall settles at a size, and one whose luck changes drifts back. The furthest it can settle is about five times or a fifth of its start, and that takes every film beating or trailing its kind for decades. Cash does not set the size: it still sets how many films a studio makes and what it can say yes to. How wide a studio's spread is stays as its kind started (a design choice). Nothing caps how far sizes can move. An older save starts every studio at its kind's sizes. Not changed: whether two studio kinds count as the same size when one buys a series from another still reads the starting sizes.
+
+*TypeScript engine:* nothing limits what a film of any kind may cost. A studio's sizes are shared by all its film kinds, so a streamer can slate a $70M indie. The town names it by its size: an indie whose budget sits nearest the Mid tier or higher is "a mid-budget", "a big-budget" or "a tentpole-sized picture" (`filmWord`, nearest tier above on a ratio scale). The name changes nothing else.
 
 **Slate outcomes** (4,000 simulated studio-years):
 
@@ -106,6 +108,19 @@ If two films with GenreDemand overlap > 60 open within 2 weeks:
 ```
 
 You can **stake a date early** to scare rivals off, **blink** and move (costing marketing already spent and signaling weakness), or **play chicken.** Counter-programming — deliberately opening a small drama opposite a tentpole — gets `Opening × 1.12` if genre overlap is under 25%. Real, legible, and the kind of thing players will talk about.
+
+**As built (mogul-features step 3, quarters).** The game moves in quarters, so a date is a quarter. The fixed multipliers above are replaced by rules that come from the films themselves, with every number a range that each world draws its own value inside (`world/seasons.ts`):
+
+- **The season.** One yearly curve of moviegoing, two waves: one a year (summer) and one twice a year (early summer and the year-end holidays). Each world draws the size and timing of both waves, and draws again every decade, blending year by year, so the calendar drifts. Over a year the curve averages exactly 1: it moves money between quarters and never adds any.
+- **The competition.** A film's share of the screens is the world's typical competition against the competition dated in its quarter: films of its own genre count in full, others by a drawn fraction (counter-programming falls out of this, with no table of genre pairs). The typical competition is the size of the audience: what a release meets when every studio makes the slate it was built for (its kind's films a year at its usual size, spread over genres by demand), measured once from the world's studios. It then grows and shrinks only as moviegoing booms and busts (`audience`, drawn per decade and blended, like the season). It never follows the films out: an industry that makes more films than people watch splits the same audience, and each film earns less (2026-12-04; when it was measured from each year's releases, more films never cost anyone, and films, sequels, profits and studio cash all grew together for good).
+- **The slate keeps room for series.** The sequel share of a studio's slate mix is the room for its own series, greenlit once a year. An original is never drawn into it (2026-12-04; before, every sequel came on top of a full slate of originals). A crowded quarter takes close to its full share of the screens (`crowding` near 1): a quarter has only so many.
+- **The date.** When a film wraps, its studio reads the calendar of films already dated and picks one of the next four quarters it can be ready for. It weighs the season and the competition against waiting; a studio short of money for a film that size waits less (`affords`).
+- **Yours.** On a film you paid for, or direct with final cut, the date is your question, the studio's pick first.
+- **The news** says what the date did: a good, ordinary or hard date, and how many films of its kind it opened against.
+
+Measured on two small worlds over 15 years: a date moves an opening by about −20% to +20% (10th to 90th percentile); Q1 gets 14–19% of releases and Q4 about a third.
+
+Not built: staking a date early and blinking. A date is picked once, at the wrap.
 
 ## 8.7 Talent deals
 

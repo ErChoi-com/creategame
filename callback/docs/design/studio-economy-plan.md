@@ -178,7 +178,32 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
 
 - Phase 0, film money: done 2026-11-25.
 - Whole-game trend harness: done 2026-11-25 (§5).
-- Phase 1, real books: next.
+- Phase 1, real books: built 2026-12-03 with mogul-features step 4. `0.9 × cash + 30` is gone. Each studio has a
+  library (one value, `STUDIOS.library`, filled by each release and decaying yearly), overhead (a share of the year's
+  making costs, by kind), interest on borrowed money, and a payout to its owners of a share of what it holds past a
+  reserve of its making costs. The trade report reads each film's stored profit. Every rate is a range drawn per world
+  (`studio/books.ts`). Old saves restart each studio at its kind's starting cash.
+  Measured (seed 3, 20 years): at release, films earn 30–52% of budget on average, a hit tail (the median is near even);
+  library income nets about a third of first-run rentals over a film's life. Indie, prestige and streamer cash holds
+  level. Mid and blockbuster cash still grows about 4× over a long run, alongside the franchise runaway (live series
+  grow 10×): that is where their profit comes from. Not built yet: borrowing limits and trouble (phase 2).
+- 2026-12-04, the runaway's causes (user: "everything can boom or bust but nothing keeps reigning supreme"), checked
+  over 200-year worlds (`scripts/trends.ts … 200` runs each world on after the life ends):
+  - The audience had no size: each film's competition was judged against the typical competition measured from that
+    year's releases, so more films never cost anyone. It is now the slate the world's studios were built for, and moves
+    only with moviegoing's own booms and busts (part-08 §8.6).
+  - The slate's sequel share was filled with originals, so every sequel came on top of a full slate (part-08 §8.6).
+  - Heat was judged against fixed centres while the typical film's return rose (part-04 §4.3).
+  - A series with no face never ended (part-09 §9.5).
+  Six small worlds, 200 years, before → after: films a year 121→170 became flat near 100; sequels 10%→31% became
+  9–11%; active series 44→185 became 28–54 and back; all live series 46→903 became a rise to about 90 that settles;
+  mean Heat 30→41 became 28–30; cost per year 575→1073 ms became flat. Mid, blockbuster and streamer cash swing with
+  no direction.
+- Phase 2, first part (2026-12-04): **bankruptcy.** Borrowing is limited by what the library will still earn (its
+  yearly income over the decay rate). A studio owing more is bankrupt: its creditors take the library, the rest of the
+  debt is written off, and it starts again with no money, so its slate is cut until it earns its way back. A trade
+  story says so (`studio_bankrupt`). Before, an indie house reached −$192,000M as interest compounded. Not built yet:
+  asset sales of series, buyouts by a richer studio, closures and new studios (phases 2–3).
 
 ### Phase 0 result
 

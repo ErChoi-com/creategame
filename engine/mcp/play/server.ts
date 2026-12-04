@@ -343,8 +343,8 @@ const commonEnd = (lists: string[][], skip: number) => {
 };
 
 /**
- * One string per action ("id - label - cost"), with variants of one action folded into a single line: five scales of
- * "Pitch a {micro-budget film|indie film|...} to direct" become one row instead of five. Only actions that share an id
+ * One string per action ("id - label - cost"), with variants of one action folded into a single line: the five
+ * "Change course" choices become one row. Only actions that share an id
  * prefix, a group and a cost are folded, and only when their labels share at least two words (so unrelated ones never merge).
  */
 function mergeActions(rows: ActionRow[]): string[] {
@@ -433,9 +433,16 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'perform',
-    description: 'Do one of the available actions (small work, find an agent, pitch a film, call in a favour...).',
-    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, action_id: str('Action id from look().actions.') }, required: ['game_id', 'action_id'] },
-    run: (a) => { const g = game(a.game_id); const news = g.perform(a.action_id); return { news, ...hub(g, a) }; },
+    description: 'Do one of the available actions.',
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, action_id: str('Action id from look().'), budget: { type: 'number', description: '$M' }, preview: { type: 'boolean' } }, required: ['game_id', 'action_id'] },
+    run: (a) => {
+      const g = game(a.game_id);
+      // Left out and null both mean none; anything else must be a number, never read as 0.
+      const budget = a.budget == null ? undefined : typeof a.budget === 'number' ? a.budget : NaN;
+      if (a.preview) return g.preview(a.action_id, budget);
+      const news = g.perform(a.action_id, budget);
+      return { news, ...hub(g, a) };
+    },
   },
   {
     name: 'find',
@@ -496,33 +503,25 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'advance',
-    description: 'Let time pass. Stops as soon as someone asks you something, at a year-end Recap, or when the life ends. Unanswered inbox items take their defaults.',
-    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, steps: { type: 'integer', description: 'How many advances to try (default 1, max 40). Stops early if the inbox fills.' } }, required: ['game_id'] },
+    description: 'Let time pass. Stops early when someone asks you something, at a year-end Recap, or when the life ends. Time does not move while an inbox item is unanswered.',
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, steps: { type: 'integer', description: 'The most quarters to pass (default 1). A year-end stops it, so more than 4 changes nothing.' } }, required: ['game_id'] },
     run: (a) => {
       const g = game(a.game_id);
       const steps = Math.max(1, Math.min(40, Number.isInteger(a.steps) ? a.steps : 1));
-      const news: unknown[] = [];
-      const recaps: unknown[] = [];
-      let over = false;
-      for (let i = 0; i < steps; i++) {
-        const out = g.advance();
-        news.push(...out.news);
-        if (out.recap) recaps.push(out.recap);
-        over = out.over;
-        if (over || g.inbox().length > 0) break;
-      }
-      return { news, recaps, over: over || undefined, ...hub(g, a) };
+      const out = g.advance(steps);
+      return { news: out.news, recaps: out.recap ? [out.recap] : [], over: out.over || undefined, ...hub(g, a) };
     },
   },
   {
     name: 'history',
-    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, ambitions (your score on each), or events.',
+    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, ambitions (your score on each), sales, or events.',
     inputSchema: {
       type: 'object',
       properties: {
         game_id: { type: 'string' },
-        view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'ambitions', 'events'] }),
+        view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'ambitions', 'sales', 'events'] }),
         film: { type: 'integer', description: 'Reviews: a film id from view films.' },
+        franchise: { type: 'integer' },
         year: { type: 'integer', description: 'Trades or films: one calendar year.' },
         from: { type: 'integer', description: 'Films: first year.' },
         to: { type: 'integer', description: 'Films: last year.' },
@@ -552,6 +551,7 @@ const TOOLS: Tool[] = [
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : pageItems(g.trades(a.year) as unknown[], a, 20);
         case 'milestones': return pageItems(trim(g.milestones()) as unknown[], a, 20);
         case 'ambitions': return g.ambitionScores();
+        case 'sales': return pageItems(g.franchiseSales(a.franchise === undefined ? undefined : Number(a.franchise)).reverse() as unknown[], a, 20);
         case 'reviews': {
           const summary = g.filmReviews(Number(a.film));
           if (!summary) throw new Error(`no reviews for film ${JSON.stringify(a.film)}: pass a released film's id (history view films lists them)`);
@@ -582,7 +582,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'debug_inspect',
-    description: 'Debugger tool to inspect deep state of any entity or subsystem: player, person, film, studio, world, or network (contacts).',
+    description: 'Debugger tool to inspect deep state of any entity or subsystem: player, person, film, studio, world (including what this world drew for each genre trait inside its range, its season by quarter and its release market), or network (contacts).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -602,10 +602,9 @@ const TOOLS: Tool[] = [
       properties: {
         game_id: { type: 'string' },
         topic: str('Formula topic to explain.', { enum: ['pitch', 'development', 'negotiation', 'box_office'] }),
-        scale: str('Scale for pitch breakdown (micro, indie, prestige, studio, tentpole).'),
         film: { type: 'integer', description: 'Film id for development or box office breakdown.' },
         fee: { type: 'number', description: 'Fee for negotiation breakdown.' },
-        budget: { type: 'number', description: 'Budget for negotiation or box office breakdown.' },
+        budget: { type: 'number', description: 'Budget in $M for the pitch, negotiation or box office breakdown.' },
       },
       required: ['game_id', 'topic'],
     },

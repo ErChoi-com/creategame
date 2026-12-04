@@ -32,9 +32,9 @@ describe('playtest review fixes', () => {
     for (let seed = 1; seed < 20; seed++) {
       const g = start(seed);
       strong(g);
-      const develop = g.availableActions().find((a) => a.id.startsWith('develop:project:') && !a.blocked);
+      const develop = g.availableActions().find((a) => a.id === 'develop:project' && !a.blocked);
       if (!develop) continue;
-      g.perform(develop.id);
+      g.perform(develop.id, 2);
       for (let guard = 0; guard < 6; guard++) {
         const polish = g.availableActions().find((a) => a.id.startsWith('develop:polish:') && !a.blocked);
         if (polish) {
@@ -53,9 +53,9 @@ describe('playtest review fixes', () => {
     for (let seed = 1; seed < 30; seed++) {
       const g = start(seed);
       strong(g);
-      const develop = g.availableActions().find((a) => a.id.startsWith('develop:project:') && !a.blocked);
+      const develop = g.availableActions().find((a) => a.id === 'develop:project' && !a.blocked);
       if (!develop) continue;
-      g.perform(develop.id);
+      g.perform(develop.id, 2);
       const film = g.developmentSlate()[0]!.film;
       const news: string[] = [];
       for (let guard = 0; guard < 40 && g.state.films.get('stage', film) === STAGE.development; guard++) {

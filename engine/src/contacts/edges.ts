@@ -118,3 +118,8 @@ export function slotsOf(e: EdgeReader, person: number): number[] {
   for (let k = 0; k < SLOTS; k++) if (e.get('other', base + k) >= 0) rows.push(base + k);
   return rows.sort((x, y) => Math.abs(e.get('aff', y)) + 8 * e.get('shared', y) - (Math.abs(e.get('aff', x)) + 8 * e.get('shared', x)));
 }
+
+/** The one way a favour is earned (+) or called in (-). Nobody is owed more than three. */
+export function changeOwed(e: EdgeDraft, row: number, delta: number): void {
+  e.set('owed', row, Math.min(3, e.get('owed', row) + delta));
+}

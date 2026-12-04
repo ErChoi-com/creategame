@@ -218,6 +218,9 @@ export function evaluateCounterOffer(
   }
 }
 
+/** Net points pay only past this many times the budget. */
+export const NET_BREAKEVEN = 2.2;
+
 /**
  * Calculates box office backend payout for profit points at release (§14.4, §16.3).
  */
@@ -234,7 +237,7 @@ export function calculateBackendBonus(
     return Math.round(gross * pct * 1000) / 1000;
   }
   // Net points: pays share on profits above 2.2x budget (break-even benchmark)
-  const breakEven = budget * 2.2;
+  const breakEven = budget * NET_BREAKEVEN;
   const profit = Math.max(0, gross - breakEven);
   return Math.round(profit * pct * 1000) / 1000;
 }

@@ -19,7 +19,7 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
     g.adminSetPlayer({ heat: 75, craft: 70, prestige: 35 });
 
     // 1. Attempting tentpole development fails due to director jail
-    const tentpoleNews = g.developProject('tentpole');
+    const tentpoleNews = g.developProject(120);
     const tentpoleBlocked = tentpoleNews.find((n) => n.text.toLowerCase().includes('director jail'));
     expect(tentpoleBlocked).toBeDefined();
 
@@ -28,7 +28,7 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
     expect(slateAfterTentpole.filter((p) => (g as any).w.films.get('budget', p.film) >= 50)).toHaveLength(0);
 
     // 2. Attempting indie development SUCCEEDS under soft resistance
-    const indieNews = g.developProject('indie');
+    const indieNews = g.developProject(2);
     expect(indieNews.length).toBeGreaterThan(0);
 
     // Verify indie film exists on development slate
@@ -55,7 +55,7 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
     g.adminSetPlayer({ prestige: 30, craft: 45 });
 
     // Develop an indie project
-    g.developProject('indie');
+    g.developProject(2);
     const slate = g.developmentSlate();
     expect(slate.length).toBeGreaterThan(0);
     const devFilm = slate[0]!;
@@ -194,7 +194,7 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
       // If free and slate is empty, attempt to develop indie or micro
       if (g.developmentSlate().length === 0 && !g.projects().some((p) => p.slots.length > 0)) {
         try {
-          g.developProject('indie');
+          g.developProject(2);
         } catch {
           // May be booked or in transition
         }
@@ -225,7 +225,7 @@ describe('End-to-End Systemic Director Friction ("Hard Softness", §14.8)', () =
     // Self-finance micro feature with cash
     g.adminSetPlayer({ cash: 1.5, craft: 40, gift: 50 });
     expect((g as any).w.people.get('craft', pid)).toBe(40);
-    g.selfFinanceFilm();
+    g.selfFinanceFilm(0.5);
 
     // Advance until released. advance() also stops mid-quarter for questions, so calls are not quarters.
     let adv = 0;

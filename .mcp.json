@@ -10,7 +10,18 @@
     },
     "callback": {
       "command": "python3",
-      "args": ["-m", "callback.engine.simulation.mcp_server"]
+      "args": [
+        "-m",
+        "callback.engine.simulation.mcp_server"
+      ]
+    },
+    "callback-dev": {
+      "command": "node",
+      "args": [
+        "--experimental-transform-types",
+        "--no-warnings",
+        "C:/Users/warfr/callbackgame/engine/mcp/dev/server.ts"
+      ]
     }
   }
 }

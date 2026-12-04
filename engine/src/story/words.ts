@@ -9,7 +9,10 @@ import { money } from './money.ts';
 export const performanceWord = (v: number): string => band(v, [[0, 'rough'], [35, 'uneven'], [50, 'solid'], [65, 'strong'], [80, 'extraordinary']]);
 export const criticWord = (v: number): string => band(v, [[0, 'savaged'], [35, 'cold reviews'], [50, 'mixed reviews'], [65, 'warm reviews'], [80, 'raves']]);
 export const audienceWord = (v: number): string => band(v, [[0, 'nobody came'], [35, 'soft'], [50, 'steady'], [65, 'a real draw'], [80, 'a phenomenon']]);
-export const roiWord = (v: number): string => band(v, [[0, 'a loss'], [0.9, 'close to even'], [1.3, 'profitable'], [2, 'a hit'], [3, 'a runaway hit']]);
+export const festivalName = (key: unknown): string => ({ sundance: 'Sundance', cannes: 'Cannes', venice: 'Venice' } as Record<string, string>)[String(key)] ?? String(key);
+/** Festival buzz (game/production.ts: 0 when only a buyer came, about 2.6–16 when critics loved it). */
+export const festivalBuzzWord = (v: number): string => band(v, [[0, 'quiet'], [1, 'polite'], [5, 'warm'], [8, 'strong'], [11, 'furious']]);
+export const roiWord =(v: number): string => band(v, [[0, 'a loss'], [0.9, 'close to even'], [1.3, 'profitable'], [2, 'a hit'], [3, 'a runaway hit']]);
 
 export function moneyWords(cash: number, floor: number): string {
   if (cash < 0) return `You owe ${money(-cash)}. Work pays it down.`;

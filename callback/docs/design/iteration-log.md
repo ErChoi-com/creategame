@@ -24,7 +24,7 @@ why, which design section it traces to, and what the acceptance numbers were.
 | Actor careers, standing, awards | part-04, part-05, part-06 | built | Acceptance covers them. |
 | Team: agent and publicist hires | §13.1 | built | Manager: not built, no effect defined. Lawyer: deferred by the user. |
 | Casting by name, salary offers | §14.3, §14.11 | built | Player is named by id. Casting director fills open parts. |
-| Direct offers (affinity 70 and up) | §15.3, §4.4 | built, untested | No test since the world-wide roll was removed. |
+| Direct offers (director affinity, or the casting office thinks of you) | §15.3, §4.4 | built, tested | Rise with standing; typecasting moves them toward your lane; none while lying low. |
 | Studio directing offers | §14.7, §15.4 | built, rarely fires | Needs standing or a directing record. |
 | NPC money (own agent's cut, then tax) | §15.1, §11.6 | built | Changes every world. |
 | Studio tendencies | §15.5 | not built | Greenlight uses no studio taste yet. |
@@ -208,3 +208,24 @@ Prize careers, medium, offset 0, 8 careers each run (current code):
   uses per-career backgrounds). Candidates: campaign spending and cash; the quarter a hire takes.
 - Decision pending: change the engine (cause unknown) or limit the simulated player's hiring
   (scripts only). Stars and heat at offset 48 remain open gaps.
+
+## The sequel margin trend (2026-11-27)
+
+Rules: part-09 §9.5. Research: `franchise-events-research.md`, the MCU notes.
+
+- The margin trend replaces both the square root of edge and the 65% option when a studio sizes a
+  sequel. A series lead's pay follows the same trend. A paid holdout now costs the film its extra.
+- Two 30-year small worlds (seeds 3 and 7), old budget rule against new, all else equal:
+  a sequel planned after a cut went from 1.04 and 1.05 times the last budget to 0.87 and 0.82. In
+  series with 6 or more films, last over first budget went from p50 1.39 and 1.27 (p95 2.33, 2.55)
+  to p50 1.14 and 1.14 (p95 1.66, 1.61). Sequels after a small fall are still made 49% to 57% of
+  the time.
+- Suite: 1193 of 1201. `trends.test.ts` fails six rows. `indie_cash_per_studio` now fails and the
+  mid-studio cash row now passes; the other five are the same names as before. The 7 `mcp_dev`
+  timing failures pass when run alone (146 of 146). Nothing was tuned.
+- Acceptance (96 careers) against the run from before direct offers: the fortune ambition row
+  fails and franchise setbacks rose from 38% to 44%. Direct offers changed in between, so the
+  cause is mixed.
+- Benchmark: full scale misses the budget (median 3.8 s a year over 60 years; 649 ms was recorded
+  on 2026-11-22). Over 15 years the committed code takes 1778 ms a year and the working tree
+  1832 ms, so today's uncommitted work is not the cause. The cause is not found.

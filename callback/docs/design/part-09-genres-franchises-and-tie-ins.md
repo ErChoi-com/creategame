@@ -145,7 +145,49 @@ So the first sequel is usually the most profitable film in a franchise, the well
 
 *(v9 — "recast" in the Prequel row, and the recast that follows when Legacy sequel talent prices itself out, both resolve through §10.0's `CastingResolution` — the same `Utility`-weighted pipeline that fills any role you decline, not a separate unspecified process for franchise roles.)*
 
-> **TS note.** A spin-off is a sequel with its own name. It takes the next number in the series and follows every sequel rule: odds, budget, lead, holdout, ownership and sales. Only the title differs, so the next numbered sequel skips the number the spin-off took. Studios release 1 in 5 of their sequels this way. A player who owns a series can make either. A sequel keeps its characters: the last main-line film's lead and supporting parts return with the same type, older by the years between, and whoever played each is asked first. A studio looks at the returning lead's calendar first and pushes the dates to fit them: up to 2 quarters, plus 1 for every 25 points of Indispensability (part-06 §6.4). A spin-off's lead gets 2. A no, a clash with the director or a calendar that still doesn't fit means a recast. A spin-off puts the best-reviewed supporting character in the lead, and releasing one leaves the series' own lead and cast as they were.
+> **TS note.** A spin-off is a sequel with its own name. It takes the next number in the series and follows every sequel rule: odds, budget, lead, holdout, ownership and sales. Only the title differs, so the next numbered sequel skips the number the spin-off took. When a studio makes a sequel, the chance it is a spin-off comes from the best-reviewed supporting part of the last main film: sigmoid(0.09 × (their notices − 70) + 0.06 × (that film's audience − 60)), the formula below without memorability, which the engine has no stat for. With nobody in a supporting part there is no spin-off. A player who owns a series can make either. A sequel keeps its characters: the last main-line film's lead and supporting parts return with the same type, older by the years between, and whoever played each is asked first. A studio looks at the returning lead's calendar first and pushes the dates to fit them: up to 2 quarters, plus 1 for every 25 points of Indispensability (part-06 §6.4). A spin-off's lead gets 2. A no, a clash with the director or a calendar that still doesn't fit means a recast. A spin-off puts the best-reviewed supporting character in the lead, and releasing one leaves the series' own lead and cast as they were.
+
+> **TS note: how a series earns and who makes the next one** (built 2026-11; research in `franchise-events-research.md`). The numbers are the engine's own choices. One function, `expectedOpening`, serves the release, the studio's forecast and the news.
+>
+> **The opening and its forecast.** What the budget reaches is the old formula. A sequel blends it with what the series has shown: opening = reach^(1−w) × record^w. The real opening is that × a miss drawn on its own stream, exp(σz − σ²/2), which averages 1. σ = 0.34 − 0.05 × clamp(log10(budget ÷ 10), 0, 1.5), kept between 0.15 and 0.36. A series gets no extra certainty. Every film can now miss low.
+>
+> **Open fault:** sequels lose badly far less often than fresh films, mainly because their higher expected opening (about 1.2×) costs nothing. Originals still scale with budget. The studio's screening of a cut is wrong by about 6 points (one standard deviation).
+>
+> **The record** = the last main film's opening × step × exp(0.018 × (its audience score − the world's typical one, + the universe's trust, − any wear, both in §9.6 and below)) × size.
+> - *Step* = (1 + pull(n)) ÷ (1 + pull(n−1)). The table above, with this series' strength and fade, plus this film's wobble, measures each number against a fresh film, so the step is a ratio and the glow never stacks. The spacing curve (−8% rushed to +5% well spaced at typical traits) adds to pull(n). The table takes the place of `(priorAudienceScore / 65)`: the exp term above carries how much the audience liked it.
+> - *Size* = min(1, budget ÷ last budget)^0.7. A much cheaper film is a smaller film.
+> - *w* = 0.6 × a fade on years idle (centre 7 × staying power, width 2) × face. Face is 1 with the series lead, 0.6 for a spin-off, and 1 − Indispensability ÷ 200 for a recast.
+>
+> **Personality** is drawn from the world seed and the series, never saved: pull strength 0.75–1.3, fade 0.8–1.3, ideal gap 1.2–3.4 years, fussiness 0.6–1.6, rush bite 0.6–1.6, staying power 0.7–1.5.
+>
+> **The studio's decision**, once a year. Budget = the last main film's on-screen budget × *backing* × a small spread. Chance = 0.55 × risk × fade(edge, 1, 0.08) × fade(return, 1 − protectiveness ÷ 1000, 0.15) × what its cash can bear (0.15–1). *Edge* is the forecast opening against a fresh film of the same budget. **Studios see an old series as risky:** risk = 1 ÷ (1 + ((years since the last film − 1) ÷ 5)²), half at six years and never zero. A player who owns a series may make the next one at any time.
+>
+> **The margin trend** (research: the MCU notes in `franchise-events-research.md`). *Backing* = trend ^ (0.5 × size ÷ (1 + size)).
+> - *Trend* = the last main film's return ÷ the return of the main film before it, kept between 0.25 and 4. A first film is compared with the studio's usual return.
+> - *Size* = the last film's profit or loss ÷ the size the studio's films usually show. A small result barely counts. A huge one counts up to the square root of the trend. There is no pass mark.
+> - A studio's two usual figures move a tenth of the way at each release it pays for, so they lean on about its last twenty films. A film stores what its payer made or lost.
+> - The trend alone sets the budget. The forecast alone decides whether the film is made. A bigger budget needs a bigger audience, and the forecast already charges for that.
+> - A cheaper sequel can raise its margin, but its profit is small, so the trend backs it only a little.
+> - Spin-offs do not move the trend. With nothing to compare (no earlier film, no studio record, or a save from before) backing is 1.
+> - A studio often plans a film while the one before is still in production. It then reads the last result it has.
+> - Backing a rise that still lost money is possible and rare: 1 case in each of two 30-year test worlds.
+>
+> **The lead's ask.** A series lead who signs on again asks the usual fee × backing ^ (Indispensability ÷ 100). After a rise they ask more, by how much the series needs them. After a fall they take less; this half is inferred, with no source. The difference is cost, not scale: it goes on the budget off screen, so it lowers the margin and adds nothing to the opening. It applies to NPCs and the player alike. It does not apply to a salary already named, to a lead on a film they pay for, or to supporting players, who have no measure of how much the series needs them. A player's holdout is a negotiation on top (1.6 × the ask-adjusted fee). Its extra is now also a cost to the film. The studio does not price the ask when it forecasts.
+>
+> **Audience fatigue** (built 2026-11-27). One weak film acts as above. A weak run also builds up:
+> - Each series keeps one memory of the films before its latest: how each was liked against what was typical, in audience points. Each newer film shrinks the older ones to 0.8 of their weight.
+> - Only a shortfall counts. Liked films pay it down over time, and a good record adds no lift. One liked film does not erase a long weak run.
+> - A film enters the memory when a newer main film replaces it, measured against the typical score at that moment. A spin-off that stays in its series enters at once.
+> - The wear goes into the same exponent as the audience score. Releases, forecasts and sale prices all read it, so a tired series is greenlit less often. It fades from the opening with idle years, as the whole record does.
+> - Wear alone never ends a series. The old ending (audience under 40 from the third film) is gone. A tired series can come back with films people like.
+> - **A flop ends a studio's series** (built 2026-12-03). An installment that draws less than a typical film this year *and* loses money past what the studio forgives it (return under 1 − protectiveness ÷ 1000, the same line the studio's yearly decision reads) ends the series. A long, loved series is forgiven a little more. Films already being made still come out. The lead hears of it. A series the player owns ends only when the player stops making it. Before this, no series ever ended, so the number of live series grew every year without limit.
+> - **A series with no face ends** (built 2026-12-04). When the studio passes on a series in its yearly decision and the series' lead has died or retired, the series is over: only a new film could have recast it. Every face leaves in time, so no series lies dormant for ever, while one whose lead is still around can come back after any gap. Over 200 years the live count had climbed in a straight line and slowed each simulated year.
+> - An owner is told when the audience of their series is tiring. The franchise search shows the figure.
+> - 0.8 is theory. The research supports the shape (slow to build, slow to repair), not the number.
+>
+> **What the player sees.** A release shows its opening beside what the town expected. A series' lead is told once when the studio lets it rest, and why.
+>
+> **Not built:** a change of director or tone after a fall (every sequel already gets a new director, so there is no continuity to break); one studio decision for losing a lead (pay, recast, rewrite, pause or end) and holdouts for every lead; reboots; the legacy sequel bonus; an expectation bar; any measure of sameness.
 
 ### The spin-off is the supporting actor's lottery ticket
 
@@ -164,15 +206,24 @@ It also traps you. The character becomes most of your Persona, and Legibility sp
 
 ## 9.6 Shared universes
 
-Several franchises sharing continuity. Distinct enough from a normal franchise to need its own rules.
+Several series sharing one world, like the studios' big linked lines. A universe is not planned. It grows from a spin-off that works.
 
-- **Interlock.** Entries reference each other. A bad entry damages demand for *every* film in the universe, not just its own sequels.
-- **Multi-picture deals.** Actors sign for 3–7 films at once. This is the actor's version of a trap: you signed at your year-one Quote, and by film three you're worth six times that with no way to renegotiate — except publicly, expensively, and at the cost of every relationship on the project. Some of the most famous contract disputes in film history are exactly this, and it's a good decision to hand a player.
-- **Scheduling.** Universe films lock calendar blocks *years* ahead. Your best years get pre-spent.
-- **Fatigue.** Each additional entry raises the universe's demand decay rate by 4%.
-- **Collapse.** Two consecutive entries below ROI 0.7 halves universe demand. Recovery takes a decade or a reboot.
+- **Birth.** A spin-off that lands like a hit of its own becomes a series under the first one. The odds are the same any film has of starting a series (audience and return). That film is the new series' first, and the old series takes no credit for it. A spin-off of a sub-series joins the same head, so a universe is one head and the series under it.
+- **One owner.** A universe changes hands as one, through its head. A bid made on any of its series buys them all. Its value is the sum of the living series' values (§9.12a), and its owner holds it as hard as its most prized living series. A dead head does not lock the rest in. Anyone who has directed any of its series may bid.
+- **Team-up.** The head's next film may bring in the leads of the other living series. Each year the studio adds them one at a time, strongest first, while each raises the money it expects to make, and picks the team-up over a solo film on that figure. The ordinary greenlight chance then applies, and its cash test counts the visitors' fees. A visitor is a lead past the usual cast: a full fee, priced by their own series' margin trend and need for them, plus the rewrite, the chaos and the acting lift any added star brings (§14.11). A visitor who is booked, clashes with the director or says no stays away, and their series' audience stays away with them. If nobody comes, it is the head's ordinary sequel. A team-up goes out under its own name. The head keeps its own lead, and visitors do not return in its next solo film.
+- **What a team-up opens on.** The records (§9.5) of the series in it, biggest first: the first counts whole, and each next one half as much as the one before, because their audiences overlap. A series not seen for years counts as far as it is still remembered.
+- **One audience.** Another series' recent film in the same universe crowds the next release: the series feels half the rushed-release penalty it would feel for its own. How that sibling film was liked moves the next opening by 0.3 of the effect the series' own last film has. A weak run (§9.5) also tires the whole universe: each series feels its own wear in full and 0.3 of each other series' wear, so the weak series is hit hardest. Each series' shortfall counts on its own, so another's good run cannot cancel it. A series nobody has seen in years passes on less. In a made-up two-series universe, four weak films in the sub-series took its next opening from $142M to $107M and the liked head's to $131M.
+- **Your own universe.** An owner can make a solo sequel, a spin-off or a team-up.
 
-*(v9 — a shared universe you're not part of still runs on these rules. §10.0 resolves its off-screen entries the same way it resolves any background film, so interlock, fatigue, and collapse are things that can happen to a universe entirely outside your own casting history — and you find out from the trades.)*
+**Theory, not data.** The research found no study that measures how fans add up across series, how much a sibling release crowds, or how much goodwill carries over. The three figures (0.5, 0.3 and the halving) are design choices. The 0.3 does two jobs: it scales the latest sibling film and each sibling's wear. What the research does support is the shape: universes grow from characters audiences took to; a team-up can open above any member's latest film yet below their sum (The Avengers, 2012); and it can open below an earlier member's film (Justice League, 2017).
+
+**Replaced.** The earlier rules here (each entry speeds decay by 4%; two entries below ROI 0.7 halve demand) were a flat rate and a pass mark. Crowding, shared goodwill and the series' own fades now do that work with no wall.
+
+**Not built:** multi-picture deals (the actor signs for several films at today's price), calendar blocks held years ahead, and a studio announcing a universe before its first film works.
+
+**Open faults.** Team-ups return more than the same series' solo films, and lose money less often. Paired test (2026-11-27, 82 pairs from six small worlds, three runs per series, so not independent): the same series, budget and random streams made solo and as a team-up, about one visitor each. The team-up lost money 4% of the time against 30%, opened about 23% higher (median) for about 15% more cost, and scored about 3 points more with audiences through star power. Where a studio's forecast would choose it (68 pairs) it never lost, against 32% solo; in the other 14 both lost 21%. So the gap is in the film's own maths, and no downside offsets it. Fatigue makes this bigger: a visitor's following hides a tired head (made-up case: tired head $107M alone, $153M in a team-up with a liked sub-series), and studios in four test worlds made more team-ups (299 to 371 in all, up in three of the four). On a universe you own, other series' stars often join your tiny self-financed budget for very little, because casting barely punishes low pay for a lead.
+
+*(v9 — a shared universe you're not part of still runs on these rules. §10.0 resolves its off-screen entries the same way it resolves any background film, and you find out from the trades.)*
 
 ## 9.7 Merchandise — where the money actually is
 
@@ -229,6 +280,10 @@ The fee-vs-merchandising-points trade this section always specified is built, in
 - **Renegotiating a royalty share that's grown stale.** A share signed on installment 1, before anyone knew the character would carry a trilogy, stays locked at those terms even as `update_franchise_after_project` grows the real value of the property out from under it — the same quote-lock trap §9.6/§5.18 already name elsewhere. The natural fix is a holdout-shaped renegotiation attempt, a new target for the existing `resolve_holdout()` machinery, contested by the same `studio_protectiveness()` that already resists giving up value on a proven property — reusing the holdout, not inventing a second one.
 - **A morals-clause suspension.** §9.8's own Endorsements-for-actors row already names a morals clause that terminates on a Notoriety spike; merchandising royalties currently have no equivalent, despite Notoriety/the addiction arc (§4.13, `life/addiction.py`) being a fully built, currently under-used system. Tying a bad enough spike to a frozen or cancelled royalty check would give that system a real financial consequence it doesn't have anywhere else yet.
 - **A lifetime-royalty line in the obituary.** Low cost, real payoff — `life/obituary.py`'s retrospective already names declined roles and hidden performances as "the whole shape of a career, told at the end"; total lifetime merchandising income, and which characters kept paying decades later, belongs in exactly that list.
+
+**As built (mogul-features step 4).** The table above is retail sales; a studio earns a licence share of them. A film's merchandise money is its gross times this world's merchandise scale, times its genre's toy appeal (a range per genre, drawn per world: `genre/traits.ts`), times a curve of how much people care about the story: its audience score times its installments, rising steeply for a loved series and levelling off (`studio/books.ts merchShare`). It is a line in the film's one profit, so studios see that toy-friendly series pay through the rules they already use. On a franchise film in a genre whose toy appeal in this world is above the middle, the deal fork adds **merchandising points**: half the fee for a drawn share of the merchandise money. The release news names the toy money.
+
+Measured (one small world, 20 years): merchandise is 9–15% of what studios spend making films, mostly from series.
 
 ## 9.8 Brands, placement, and co-promotion
 
@@ -294,7 +349,7 @@ Note the two outliers. **Animation and voice work has the best longevity in the 
 - **Owner at birth.** A franchise belongs to whoever financed its first installment. A self-financed first film gives the player the IP; any other gives the studio.
 - **Who makes sequels.** Only the owner. A studio never makes a sequel to IP it does not own, and a player-owned franchise gets a self-financed sequel action instead.
 - **Start chance.** Ownership does not change how often a franchise starts (§9.5 fades, budget ignored).
-- **Buyout (v33–v34).** A studio-owned franchise can be bought only by a director who has directed one of its installments. The price is 2.5 × the trailing gross × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
+- **Buyout (v33–v34).** A studio-owned franchise can be bought only by a director who has directed one of its installments. A universe is bought whole (§9.6). The price is 2.5 × the trailing gross × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
 - **Not yet decided.** Selling a player-owned franchise back to a studio is not allowed. Reboots keep the same owner, but the engine has no reboot path in this build.
 
 ### 9.12a The sale formula (engine note, 2026-11)
@@ -303,6 +358,6 @@ Note the two outliers. **Animation and voice work has the best longevity in the 
 
 - **Value V** = trailing gross × 2.5 × (1 + 0.5 × protectiveness ÷ 100) × audience factor (0.8 + 0.2 × audience ÷ 100) × lead factor (0.9 + 0.2 × lead's Indispensability ÷ 100) × dormancy factor (1 − min(0.5, 0.05 × years idle)).
 - **Player bid** = V. The player needs the cash, and must have directed an installment.
-- **Rival studio bid** = V × appetite, where appetite = 0.6 + 0.4 × kind fit + 0.1 × min(1, cash ÷ V), kept between 0.5 and 1.2. Kind fit is 1 when the two studios' budget ranges overlap. A bid is capped at the bidder's cash.
+- **Rival studio bid** = V × gain, capped at the bidder's cash. Gain = the bidder's fit ÷ the holder's fit, × 0.6 when their budget ranges do not overlap. Fit = the studio's taste for the genre × (its marketing push)^0.25 × its distribution leverage. Below a gain of 1.1 it bids nothing. Fit is fixed for a world, so a series sold to a better home has no reason to go back. (This replaces an "appetite" that let any same-sized rival outbid the holder, so series sold back and forth.)
 - **Owner's answer.** A bid below V is declined (the owner will not sell below its own value). A bid at or above V then faces the refusal roll, 0.007 × protectiveness, capped at 0.70.
 - **One path.** `transferFranchise` in `franchise_sale.ts` is the only code that changes ownership. Rival studios get one bid per franchise per year.

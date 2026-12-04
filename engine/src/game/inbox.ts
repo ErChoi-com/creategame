@@ -11,6 +11,8 @@ import { cutAffectionCost } from '../life/money.ts';
 import { BILLING, paidYourself } from './world.ts';
 import type { WorldDraft } from './draft.ts';
 import type { InboxItem, PlayerState } from './player.ts';
+import { addCash, setFloor } from './cash.ts';
+import { addStat } from './stats.ts';
 
 export function player(d: WorldDraft): PlayerState {
   return d.field('player');
@@ -65,21 +67,42 @@ export function scriptGainShare(w: CastView, film: number): number {
   return usual / (usual + added);
 }
 
+/** The one write of a script's quality, held to 5–98: a new or replaced draft. */
+export function setScript(d: WorldDraft, film: number, value: number): void {
+  d.films.set('script', film, clamp(value, 5, 98));
+}
+
+/** The one write of a film's momentum; each cause keeps its own limits. */
+export function setMomentum(d: WorldDraft, film: number, value: number): void {
+  d.films.set('momentum', film, value);
+}
+
 /** The one way a finished draft gets better or worse. Added parts slow every gain; a loss counts in full. Returns what moved. */
 export function changeScript(d: WorldDraft, film: number, delta: number): number {
   const from = d.films.get('script', film);
-  d.films.set('script', film, clamp(from + (delta > 0 ? delta * scriptGainShare(d, film) : delta), 5, 98));
+  setScript(d, film, from + (delta > 0 ? delta * scriptGainShare(d, film) : delta));
   return d.films.get('script', film) - from;
+}
+
+/** The one write of a budget. A film already cast moves through changeBudget, which also bills you. */
+export function setBudget(d: WorldDraft, film: number, value: number): void {
+  d.films.set('budget', film, value);
 }
 
 /** A film's budget moves (overrun, a salary you offered). If you paid for the film, you pay the difference. */
 export function changeBudget(d: WorldDraft, film: number, to: number): void {
   const extra = to - d.films.get('budget', film);
-  d.films.set('budget', film, to);
+  setBudget(d, film, to);
   if (!paidYourself(d.films.get('honours', film)) || extra === 0) return;
   const i = player(d).id;
-  d.people.set('cash', i, d.people.get('cash', i) - extra);
+  addCash(d, 'person', i, -extra);
   d.emit('own_money', [i], { film, amount: Math.round(extra * 1000) / 1000 });
+}
+
+/** Pay that is cost and not scale (or, below 0, a saving): the budget moves and what is on screen does not. */
+export function payOffScreen(d: WorldDraft, film: number, amount: number): void {
+  changeBudget(d, film, d.films.get('budget', film) + amount);
+  d.films.set('extraPay', film, d.films.get('extraPay', film) + amount);
 }
 
 /**
@@ -90,6 +113,6 @@ export function changeLiving(d: WorldDraft, to: number): void {
   const i = player(d).id;
   const p = d.people;
   const cost = cutAffectionCost(p.get('floor', i), to);
-  p.set('floor', i, to);
-  p.set('affection', i, clamp(p.get('affection', i) - cost, 0, 100));
+  setFloor(d, i, to);
+  addStat(d, i, 'affection', -cost);
 }

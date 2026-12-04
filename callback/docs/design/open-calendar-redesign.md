@@ -67,13 +67,17 @@ Standing changes band about 4 times in 68 years (B3), and its top two bands are 
 
 | Stance | Each free quarter |
 |---|---|
-| **Keep auditioning** (default) | Applications go out; offers arrive as inbox items |
+| **Keep auditioning** (default) | Applications go out, half as many while you are booked; offers arrive as inbox items |
 | **Take side work** (R9) | A play, a commercial, a day job: small money, a little craft, keeps you visible |
 | **Lie low** | Nothing goes out; health and burnout recover (only shown once they are visible in words) |
 
 - **Actions = you asking the world, once.** Rare, deliberate verbs that appear by relevance:
   *Call in a favour* (when a favour exists), *Pitch a film* (once directing is open), *Campaign*
   (as the answer to an awards item), *Disappear* (once Heat is high), *Hang it up* (from about 55).
+
+A booked quarter still sends a few applications, fewer than a quarter spent looking (the user's
+rule, 2026-11-27). Only parts that fit your calendar count, so a long booking can leave none, and with a
+single open part both send one. When you give a number of quarters to pass, time never moves further than that.
 
 A quarter with nothing in the inbox passes on its own under the stance. A run of quiet quarters
 folds into one line on the hub ("Spring and summer: auditions, nothing landed").
@@ -475,6 +479,20 @@ the career history (§11.9) and the obituary are story-layer views over the same
   form, and `scripts/export-log.ts` writes JSON Lines, one file per world-year, into
   `exports/`. In the browser the same save is kept in IndexedDB and exportable as one `.json`
   download.
+- **Event tables** (`engine/node/eventdb.ts`): `events` holds what every event has (id, version,
+  quarter, year, kind, actors, causes). Franchise sales and turned-down bids (`franchise_sales`),
+  offers (`offers`) and releases (`releases`, with one `release_cast` row per cast entry) keep their
+  details in typed columns; rare kinds keep theirs as JSON in `events.data`. A fact is stored once: a
+  detail with a column leaves `data`, and a film's genre, kind, studio and (for an offer) length, set
+  when the film is made, are read from the film's row. Values that can change later stay with the
+  event: an offer's budget, start, director and installment number are what was offered at the time.
+  `event_links (event, kind, id, role)`, indexed by `(kind, id)`, links studios, films and franchises
+  to events as `event_actors` links people. A bid names its buyer: the player's person id when the
+  player is the event's actor, else a studio id (`franchise_sales.buyer_kind` says which).
+  The `*_v` views add names. Loading gives back exactly the logged events. A database from before
+  the tables is read as written and converts on its next save; `layout` in `meta` marks it, apart
+  from the save version, because the JSON save did not change. Without SQL, `history` view `sales`
+  and the franchise fields of `find` say who bought a series, from whom and for how much.
 - **Scale:** at ~600 films and ~12,000 people a year the log is large. Detail is levelled like the
   simulation (world-sim §3): full events for the player and anyone within two steps of them;
   coarse summary events for the rest (credits, signings, deaths, award results). The README states
@@ -825,6 +843,22 @@ Part-07 §7.2's five attributes become readings of what exists:
 | Taste (how well you read a script) | report accuracy (§13.4): craft plus experience |
 | Efficiency | your on-budget history (from the log) |
 
+**How the table is computed (user, 2026-11-26: Prestige is a reputation and must not set how well
+someone directs; TypeScript engine).** DirectorSkill keeps part-07 §7.3's weights, 0.34 Vision +
+0.28 Command + 0.38 Craft. The table gives no weight to either "plus". These two readings keep the
+scores on the same scale as the abilities, so that neither "plus" lifts every director at once:
+- Command = craft − (20 − 4 for each film directed, to five films). A first-timer is 20 short and a
+  director with five films commands at their craft. The points are those a record earns when
+  pitching. Films directed stand in for years directing.
+- Vision = gift, moved by how far the Voice weight is from the typical director's. Above typical, each
+  point closes that share of what gift is missing. Below, it takes that share of gift away. "Typical"
+  is the mean Voice weight of the directors of the year's releases, measured with the other norms. A
+  world that has not measured it reads gift alone.
+
+Prestige still counts where it is about reputation: critics' scores (§4.10), final cut, the long-take
+critics' boost, studio notes, and pitching through standing. Part-07's per-project noise and its
+passion-or-paycheck modifier are not built.
+
 ### 14.7 Hire offers and the sellout choice (§7.10, §7.13)
 
 Studios are NPCs; they offer directing jobs by their own utility (your standing, how well your
@@ -1077,6 +1111,9 @@ budget must stay at a median of 4 and a 90th percentile of 8 or below.
 - **Salary offers (§15.8).** Built. Naming someone shows their average salary (`quote`). An offer
   replaces the standard fee in acceptance, and the budget takes the difference. Player films only.
 - **Casting director (§15.9).** Built. A news event (`cast_filled`) says how many parts you left open.
+- **Direct offers, widened (2026-11).** The casting office can now think of you for any part, scaled by
+  your exposure, your age and your typecasting (part-04 §4.4, "parts you did not apply for"). Tested in
+  `casting.test.ts`. The agent package path is not built. The note below is the earlier, narrower form.
 - **Direct offers (§15.3, §4.4).** Built, not yet tested. A part you did not apply for can be
   offered outright, when the utility margin clears `DIRECT_OFFER_MARGIN` and the director's
   affinity for you is 70 or more (`DIRECTOR_AFFINITY_OFFER`). There is no world-wide roll: an

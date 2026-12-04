@@ -212,6 +212,8 @@ P(acquired) = sigmoid(0.08·(FilmCriticScore − 55) + 0.05·(CastStarPower − 
 
 **Unsold films return ROI = 0.** This is the distribution gate that corrects the micro-budget tier in §8.2 from 80% profitable down to a realistic ~56%, and it does it *diegetically* — the film didn't lose money, it just never came out. Every player who has a beautiful little film die in a festival market will understand the industry better for it.
 
+**Awards memory (mogul-features step 3).** Voters forget. A performance keeps less of its buzz for each quarter between its film's release and the year's end; how much a world's voters forget is drawn per world from a range (`world/seasons.ts`, `forgetting`). A year-end film is remembered in full. Studios do not yet date for awards: they have no money reason to, so the late-year awards crowd is left for when awards pay a studio.
+
 ## 10.4 The territory market
 
 Twice a year, a film market opens. Sell distribution rights territory by territory before you shoot.

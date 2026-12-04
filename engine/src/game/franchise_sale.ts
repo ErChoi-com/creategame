@@ -11,6 +11,8 @@ import { clamp } from '../core/util.ts';
 import type { Rng } from '../core/rng.ts';
 import { buyoutCost, buyoutRefusalChance, studioProtectiveness } from '../genre/franchise.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
+import { addCash } from './cash.ts';
+import { familyOf, rootOf, studioFit } from './series.ts';
 
 /** The buyer id for the player. Studios use their own ids (0 and up). */
 export const PLAYER = -1;
@@ -34,9 +36,26 @@ export interface SaleWrites extends SaleReads {
 export interface SaleContext {
   readonly playerId: number;
   readonly cause: number;
+  /** The world seed: studios' tastes come from it. */
+  readonly seed?: number;
 }
 
 export type SaleResult = 'sold' | 'declined' | 'refused' | 'cannot_afford' | 'own_studio';
+
+/** The series of a universe that still carry any value: a dead one adds nothing to a sale. */
+function living(r: SaleReads, k: number): number[] {
+  return familyOf(r, k).filter((m) => r.franchises.get('alive', m) !== 0);
+}
+
+/** What a series is worth with every series under it: a universe changes hands as one (part-09 §9.6). */
+export function familyValue(r: SaleReads, k: number, year: number): number {
+  return living(r, k).reduce((sum, m) => sum + franchiseValue(r, m, year), 0);
+}
+
+/** How hard the owner holds a universe: as hard as its most prized living series. */
+export function familyProtectiveness(r: SaleReads, k: number): number {
+  return Math.max(0, ...living(r, k).map((m) => studioProtectiveness(r.franchises.get('installments', m), r.franchises.get('audience', m))));
+}
 
 /** What the franchise is worth to whoever holds it (the V of the formula). */
 export function franchiseValue(r: SaleReads, k: number, year: number): number {
@@ -51,6 +70,9 @@ export function franchiseValue(r: SaleReads, k: number, year: number): number {
   return buyoutCost(r.franchises.get('trailing', k), protectiveness) * audienceFactor * leadFactor * dormancyFactor;
 }
 
+/** A rival pays over a series' value only when it would do clearly better with it than the holder does. */
+const SALE_MARGIN = 1.1;
+
 /** Whether two studio kinds have overlapping budget ranges (the "kind fit" term). */
 function budgetOverlap(a: number, b: number): boolean {
   const ra = STUDIO_KINDS[a]?.budget, rb = STUDIO_KINDS[b]?.budget;
@@ -59,56 +81,70 @@ function budgetOverlap(a: number, b: number): boolean {
 }
 
 /**
- * What a buyer offers. The player offers V. A rival studio offers V × appetite, where
- * appetite = 0.6 + 0.4 × kind fit + 0.1 × min(1, cash ÷ V), kept between 0.5 and 1.2, and capped at
- * the studio's own cash. The current holder never bids against itself.
+ * What a buyer offers (part-09 §9.5, "Sales"). The player offers V. A rival studio offers V × what it
+ * would make of the series against what the holder makes of it, capped at its own cash, and nothing
+ * unless that is clearly more. Fit is fixed per studio and genre, so a series sold to a better home has
+ * no reason to go back. The current holder never bids against itself.
  */
-export function bidFor(r: SaleReads, k: number, year: number, buyer: number): number {
-  const value = franchiseValue(r, k, year);
-  if (buyer === PLAYER) return value;
+export function bidFor(r: SaleReads, k: number, year: number, buyer: number, seed = 0): number {
+  if (buyer === PLAYER) return familyValue(r, k, year);
   const holder = r.franchises.get('studio', k);
-  if (buyer === holder) return value;
-  const cash = r.studios.get('cash', buyer);
-  const fit = budgetOverlap(r.studios.get('kind', buyer), r.studios.get('kind', holder)) ? 1 : 0;
-  const cashRatio = value > 0 ? Math.min(1, cash / value) : 1;
-  const appetite = clamp(0.6 + 0.4 * fit + 0.1 * cashRatio, 0.5, 1.2);
-  return Math.max(0, Math.min(value * appetite, cash));
+  if (buyer === holder) return familyValue(r, k, year);
+  const genre = r.franchises.get('genre', k);
+  const theirs = studioFit(seed, buyer, r.studios.get('kind', buyer), genre);
+  const ours = studioFit(seed, holder, r.studios.get('kind', holder), genre);
+  // A studio that does not make films of this size does less with it.
+  const reach = budgetOverlap(r.studios.get('kind', buyer), r.studios.get('kind', holder)) ? 1 : 0.6;
+  const gain = (theirs * reach) / ours;
+  if (gain < SALE_MARGIN) return 0;
+  return Math.max(0, Math.min(familyValue(r, k, year) * gain, r.studios.get('cash', buyer)));
+}
+
+/** The one write of the year a series last had a release. */
+export function setLastYear(d: { readonly franchises: { set(col: 'lastYear', k: number, year: number): void } }, k: number, year: number): void {
+  d.franchises.set('lastYear', k, year);
 }
 
 /**
  * The one place ownership changes. The bid must meet the owner's reservation price and the buyer
  * must have the cash. Then the refusal roll is drawn once: a refusal costs only the attempt.
  */
-export function transferFranchise(d: SaleWrites, k: number, buyer: number, year: number, r: Rng, ctx: SaleContext): SaleResult {
+export function transferFranchise(d: SaleWrites, series: number, buyer: number, year: number, r: Rng, ctx: SaleContext): SaleResult {
+  // A bid for any series of a universe is a bid for the whole of it, made at its head (§9.6).
+  const k = rootOf(d, series);
   const seller = d.franchises.get('studio', k);
   const isPlayer = buyer === PLAYER; // only the sentinel means the player; a studio id can equal a person id
   if (!isPlayer && buyer === seller) return 'own_studio';
 
-  const value = franchiseValue(d, k, year);
-  const protectiveness = studioProtectiveness(d.franchises.get('installments', k), d.franchises.get('audience', k));
-  const price = bidFor(d, k, year, buyer);
+  const value = familyValue(d, k, year);
+  const protectiveness = familyProtectiveness(d, k);
+  const price = bidFor(d, k, year, buyer, ctx.seed);
   const cause = ctx.cause >= 0 ? [ctx.cause] : [];
   const buyerCash = isPlayer ? d.people.get('cash', ctx.playerId) : d.studios.get('cash', buyer);
+  /** The buyer as the log names it: the player's person id, else a studio id. */
+  const bidder = isPlayer ? ctx.playerId : buyer;
 
   if (buyerCash < price) return 'cannot_afford';
   if (price < value) { // the owner will not sell below its own value (V already carries the protectiveness premium)
-    d.emit('buyout_declined', isPlayer ? [ctx.playerId] : [], { franchise: k, price }, cause);
+    d.emit('buyout_declined', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: bidder, price }, cause);
     return 'declined';
   }
   if (r.chance(buyoutRefusalChance(protectiveness))) {
-    d.emit('buyout_refused', isPlayer ? [ctx.playerId] : [], { franchise: k, price }, cause);
+    d.emit('buyout_refused', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: bidder, price }, cause);
     return 'refused';
   }
 
   if (isPlayer) {
-    d.people.set('cash', ctx.playerId, buyerCash - price);
-    d.franchises.set('playerOwned', k, 1);
+    addCash(d, 'person', ctx.playerId, -price);
+    for (const m of familyOf(d, k)) d.franchises.set('playerOwned', m, 1);
   } else {
-    d.studios.set('cash', buyer, buyerCash - price);
-    d.studios.set('cash', seller, d.studios.get('cash', seller) + price);
-    d.franchises.set('studio', k, buyer);
-    d.franchises.set('playerOwned', k, 0);
+    addCash(d, 'studio', buyer, -price);
+    addCash(d, 'studio', seller, price);
+    for (const m of familyOf(d, k)) {
+      d.franchises.set('studio', m, buyer);
+      d.franchises.set('playerOwned', m, 0);
+    }
   }
-  d.emit('franchise_sold', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: isPlayer ? ctx.playerId : buyer, seller, price }, cause);
+  d.emit('franchise_sold', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: bidder, seller, price }, cause);
   return 'sold';
 }

@@ -34,6 +34,14 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       title: `Rewrite: ${title}`,
       body: 'The parts you added have to be written in before the shoot. The writer on the film does it unless you choose someone else. A better rewriter costs the script less.',
     };
+    case 'release_date': return {
+      title: `When ${title} comes out`,
+      body: 'The film is shot, and the date is yours. Some quarters draw more people, and a quarter full of big films, above all ones like yours, leaves fewer screens. Waiting for a better date costs time.',
+    };
+    case 'overrun': return {
+      title: `The shoot runs long: ${title}`,
+      body: 'The shoot needs more time, and you are due on your next film. Stay to finish and the next film recasts your part, or leave on schedule and this one finishes your part without you.',
+    };
     case 'shoot_style': return {
       title: `Director's approach: ${title}`,
       body: 'Select your shoot style for principal photography. Heavy coverage is safe; long takes and improvisation demand craft and carry schedule risks.',

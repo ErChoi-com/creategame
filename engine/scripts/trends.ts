@@ -3,20 +3,23 @@
  * world with the scripted player (scripts/player.ts), in parallel worker processes, writes
  * trends.csv, then prints the health checks, which kinds of thing wax and wane, and a text line
  * graph of each measure in the middle world, with the 10th and 90th percentile worlds' last decade.
- *   npx vite-node scripts/trends.ts [worlds=6] [workers=6] [small|medium|full] [out=trend-report]
+ *   npx vite-node scripts/trends.ts [worlds=6] [workers=6] [small|medium|full] [out=trend-report] [years]
+ * With `years`, each world keeps running on its own after the life ends, until that many years are recorded: the
+ * world must hold together long after any one career (user 2026-12-04: 200-year runs).
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AMBITIONS, type Ambition } from '../src/actor/ambition.ts';
 import { Game } from '../src/game/index.ts';
+import { runYears } from '../src/game/loop.ts';
 import { graph, healthChecks, shapeOf,TrendRecorder, type Movement, type Trend } from '../src/game/trends.ts';
 import { playCareer } from './player.ts';
 
 type Size = 'small' | 'medium' | 'full';
 interface Run extends Trend { readonly seed: number; readonly msPerYear: readonly number[] }
 
-function play(seed: number, size: Size): Run {
+function play(seed: number, size: Size, upTo = 0): Run {
   const ambition = AMBITIONS[seed % AMBITIONS.length] as Ambition;
   const g = Game.create({ seed, background: 'drama_school', ambition, size });
   const rec = new TrendRecorder(g.state);
@@ -28,16 +31,23 @@ function play(seed: number, size: Size): Run {
     const n = rec.recorded;
     if (n > years) { const now = performance.now(); msPerYear.push((now - last) / (n - years)); last = now; years = n; }
   });
+  // After the life, the world runs on with nobody to ask: one year at a time, each recorded.
+  for (let w = g.state; rec.recorded < upTo;) {
+    const before = performance.now();
+    w = runYears(w, 1);
+    rec.observe(w);
+    msPerYear.push(performance.now() - before);
+  }
   return { seed, msPerYear, ...rec.result() };
 }
 
-function inWorkers(worlds: number, workers: number, size: Size): Promise<Run[]> {
+function inWorkers(worlds: number, workers: number, size: Size, years: number): Promise<Run[]> {
   const runs: Run[] = [];
   let next = 0;
   const one = (): Promise<void> => new Promise((done) => {
     if (next >= worlds) { done(); return; }
     const seed = 3 + 8 * next++;
-    const child = spawn('npx', ['vite-node', 'scripts/trends.ts', 'worker', String(seed), size], { shell: true });
+    const child = spawn('npx', ['vite-node', 'scripts/trends.ts', 'worker', String(seed), size, String(years)], { shell: true });
     let buf = '';
     let errors = '';
     child.stdout.on('data', (b) => (buf += b.toString()));
@@ -88,14 +98,15 @@ function describeShape(l: Line): string {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args[0] === 'worker') {
-    process.stdout.write(`${JSON.stringify(play(Number(args[1]), args[2] as Size))}\n`);
+    process.stdout.write(`${JSON.stringify(play(Number(args[1]), args[2] as Size, Number(args[3] ?? 0)))}\n`);
     return;
   }
   const worlds = Number(args[0] ?? 6);
   const workers = Number(args[1] ?? 6);
   const size = (args[2] ?? 'medium') as Size;
   const out = args[3] ?? 'trend-report';
-  const runs = await inWorkers(worlds, Math.min(workers, worlds), size);
+  const years = Number(args[4] ?? 0);
+  const runs = await inWorkers(worlds, Math.min(workers, worlds), size, years);
   if (!runs.length) throw new Error('No world finished.');
   const all = lines(runs);
   const mid = (key: string): number[] => all.find((l) => l.key === key)?.mid ?? [];

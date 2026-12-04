@@ -66,9 +66,9 @@ describe('playtest fixes', () => {
     for (let seed = 1; seed < 40; seed++) {
       const g = start(seed);
       g.debugger.patchEntity('people', g.state.player.id, { cash: 500, prestige: 90, heat: 90, craft: 90, dirCredits: 5 });
-      const pitch = g.availableActions().find((a) => a.id.startsWith('pitch:') && !a.blocked && a.id !== 'pitch:development');
+      const pitch = g.availableActions().find((a) => a.id === 'pitch' && !a.blocked);
       if (!pitch) continue;
-      const news = g.perform(pitch.id);
+      const news = g.perform(pitch.id, 2);
       if (!news.some((n) => n.text.startsWith('Someone said yes'))) continue;
       expect(news.some((n) => n.text.includes('Name your cast before you move time on'))).toBe(true);
       const film = g.projects()[0]!.film;

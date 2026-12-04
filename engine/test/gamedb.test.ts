@@ -124,6 +124,38 @@ describe('game database', () => {
     expect(g.state.films.get('writer', 0)).toBe(-1);
   }), 60000);
 
+  // Bug guarded: a live game saved before series had a memory must load, play on, and save into the same file.
+  it('saves into a database written before a series column existed', () => inTemp((dir) => {
+    const file = join(dir, 'game.db');
+    new GameStore(file).save(fresh().state);
+    const db = new sql.DatabaseSync(file);
+    db.exec("DELETE FROM columns WHERE tbl = 'franchises' AND name = 'goodwill'");
+    db.exec('ALTER TABLE franchises DROP COLUMN goodwill');
+    db.close();
+    const store = new GameStore(file);
+    const g = store.load();
+    expect(g.state.franchises.get('goodwill', 0)).toBe(0);
+    play(g, 4);
+    store.save(g.state);
+    same(canon(new GameStore(file).load()), canon(g));
+  }), 120000);
+
+  // Bug guarded: an old save has no record of how studios' sizes moved; it must start at each kind's sizes, never near $0.
+  it('loads a database from before studio sizes could move', () => inTemp((dir) => {
+    const file = join(dir, 'game.db');
+    new GameStore(file).save(fresh().state);
+    const db = new sql.DatabaseSync(file);
+    db.exec("DELETE FROM columns WHERE tbl = 'studios' AND name = 'sizeShift'");
+    db.exec('ALTER TABLE studios DROP COLUMN sizeShift');
+    db.close();
+    const store = new GameStore(file);
+    const g = store.load();
+    expect(g.state.studios.get('sizeShift', 0)).toBe(0);
+    play(g, 4);
+    store.save(g.state);
+    same(canon(new GameStore(file).load()), canon(g));
+  }), 120000);
+
   it('answers every bundled query without being able to change the game', () => inTemp((dir) => {
     const g = fresh();
     play(g, 4);

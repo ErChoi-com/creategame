@@ -18,7 +18,7 @@ import { filmWord } from '../src/story/words.ts';
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 2 });
 const rich = (g: Game, cash: number): void => { g.adminSetPlayer({ cash }); };
 const adopt = (g: Game, d: WorldDraft): void => { g.debugger['g'].adopt(d.seal()); };
-const selfFinance = (g: Game): number => { rich(g, 5); g.perform('pitch:self_finance'); return g.state.player.bookings.find((b) => b.directing)!.film; };
+const selfFinance = (g: Game): number => { rich(g, 5); g.perform('pitch:self_finance', 0.5); return g.state.player.bookings.find((b) => b.directing)!.film; };
 /** Answers everything by default until the film is out (or has fallen apart). */
 const playOut = (g: Game, film: number): void => {
   for (let k = 0; k < 24 && g.state.live.includes(film); k++) {
@@ -55,7 +55,7 @@ describe('design calls', () => {
   it('a film you pay for is your money both ways', () => {
     const g = start(3);
     rich(g, 5);
-    g.perform('pitch:self_finance');
+    g.perform('pitch:self_finance', 0.5);
     const film = g.state.player.bookings.find((b) => b.directing)!.film;
     const budget = g.state.films.get('budget', film);
     expect(g.status().cash).toBeCloseTo(5 - budget, 2);
@@ -154,7 +154,7 @@ describe('design calls', () => {
     d.people.set('heat', me, 70);
     d.people.set('prestige', me, 70);
     adopt(g, d);
-    g.perform('sequel:self_finance:0');
+    g.perform('sequel:self_finance:0', 20);
     const film = g.state.player.bookings.at(-1)!.film;
     g.castNamed(film, 0, me);
     const asked: string[] = [];
@@ -243,7 +243,7 @@ describe('design calls', () => {
     const g = start(3);
     rich(g, 5);
     g.adminSetPlayer({ prestige: 60, heat: 60 });
-    g.perform('develop:project:indie');
+    g.perform('develop:project', 2);
     const me = g.state.player.id;
     const own = g.state.live.find((f) => g.state.films.get('writer', f) === me)!;
     const before = g.state.films.count;

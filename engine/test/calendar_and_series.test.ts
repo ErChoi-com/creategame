@@ -27,9 +27,9 @@ const calendarProblems = (g: Game): string[] => {
 
 /** Develop a script and push it until it gets the green light. */
 const greenLit = (g: Game): number | null => {
-  const develop = g.availableActions().find((a) => a.id.startsWith('develop:project:') && !a.blocked);
+  const develop = g.availableActions().find((a) => a.id === 'develop:project' && !a.blocked);
   if (!develop) return null;
-  g.perform(develop.id);
+  g.perform(develop.id, 2);
   const film = g.developmentSlate()[0]!.film;
   for (let k = 0; k < 40 && g.state.films.get('stage', film) === STAGE.development; k++) {
     answerDefaults(g);
@@ -69,7 +69,7 @@ describe('the player calendar', () => {
     answerDefaults(g);
     // This quarter is free; the next five are taken.
     g.debugger.patchEntity('people', g.state.player.id, { booked: 0b111110 });
-    g.perform('pitch:self_finance');
+    g.perform('pitch:self_finance', 0.5);
     const job = g.state.player.bookings.at(-1)!;
     expect(job.start - g.state.q).toBeGreaterThanOrEqual(6);
     expect(g.state.films.get('release', job.film)).toBe(job.start + job.quarters + 1);
@@ -87,7 +87,7 @@ describe('the player calendar', () => {
     const g = start(1);
     strong(g);
     answerDefaults(g);
-    g.perform('pitch:self_finance');
+    g.perform('pitch:self_finance', 0.5);
     const film = g.state.player.bookings.at(-1)!.film;
     const self = new NameCast(film, 0, g.state.player.id);
     // Your own directing job is the only thing on those quarters.
@@ -105,7 +105,7 @@ describe('the player calendar', () => {
     const g = start(1);
     strong(g);
     answerDefaults(g);
-    g.perform('pitch:self_finance');
+    g.perform('pitch:self_finance', 0.5);
     const film = g.state.player.bookings.at(-1)!.film;
     const job = g.state.player.bookings.at(-1)!;
     const end = job.start + job.quarters;
@@ -131,8 +131,9 @@ describe('the player calendar', () => {
           g.answer(item.id, take?.id ?? item.defaultOption);
           expect(calendarProblems(g)).toEqual([]);
         }
-        const pitches = g.availableActions().filter((a) => /^(pitch:|sequel:|develop:project:)/.test(a.id) && !a.blocked);
-        if (pitches.length && turn % 2 === 0) g.perform(pitches[turn % pitches.length]!.id);
+        const budget = [0.5, 2, 12, 30, 120][turn % 5]!;
+        const pitches = g.availableActions().filter((a) => /^(pitch$|pitch:|sequel:|develop:project$)/.test(a.id) && !a.blocked && !g.preview(a.id, budget).blocked);
+        if (pitches.length && turn % 2 === 0) g.perform(pitches[turn % pitches.length]!.id, budget);
         for (const p of g.projects()) {
           if (g.state.films.get('stage', p.film) !== STAGE.casting) continue;
           if (!new NameCast(p.film, 0, g.state.player.id).blocked(g.state)) g.castNamed(p.film, 0, g.state.player.id);
@@ -151,7 +152,7 @@ describe('film names and series', () => {
     for (let seed = 1; seed < 20; seed++) {
       const g = start(seed);
       strong(g);
-      g.perform('pitch:self_finance');
+      g.perform('pitch:self_finance', 0.5);
       for (let k = 0; k < 10; k++) {
         const item = g.inbox().find((i) => i.kind === 'shoot_style');
         if (!item) { answerDefaults(g); g.advance(); continue; }
@@ -184,8 +185,8 @@ describe('film names and series', () => {
       expect(numbers.has(key), `two released films are number ${key}`).toBe(false);
       numbers.add(key);
       const review = g.filmReviews(film);
-      // A spin-off has its own name (spinoff.test.ts).
-      if (review && w.films.get('installment', film) >= 2 && !(w.films.get('honours', film) & FILM_FLAGS.spinoff)) {
+      // A spin-off and a team-up have their own names (spinoff.test.ts, franchises_teamup.test.ts).
+      if (review && w.films.get('installment', film) >= 2 && !(w.films.get('honours', film) & (FILM_FLAGS.spinoff | FILM_FLAGS.teamup))) {
         sequels++;
         const first = titleOf(w, w.franchises.get('first', series));
         expect(JSON.stringify(review)).toContain(first);

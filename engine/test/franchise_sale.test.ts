@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { bidFor, franchiseValue, PLAYER, transferFranchise } from '../src/game/franchise_sale.ts';
 import { Rng } from '../src/core/rng.ts';
+import { studioFit } from '../src/game/series.ts';
+
+/** A world seed where studio 0 does at least (or less than) `over` times as well as studio 1 with genre 0. */
+function seedWhere(test: (gain: number) => boolean): number {
+  for (let seed = 1; seed < 500; seed++) if (test(studioFit(seed, 0, 3, 0) / studioFit(seed, 1, 3, 0))) return seed;
+  throw new Error('no such seed');
+}
 
 // A tiny in-memory world: enough columns to exercise the formula and the one sale path.
 function table(init: Record<number, Record<string, number>> = {}) {
@@ -79,13 +86,20 @@ describe('the one sale path', () => {
 
   it('a rival purchase moves the franchise to the buyer and pays the seller', () => {
     const w = world({ playerCash: 0, installments: 1, audience: 55 });
-    w.studios.set('cash', 0, 1e9); // a rich rival with budget fit (same kind as the holder)
+    w.studios.set('cash', 0, 1e9); // a rich rival who would do clearly better with it than the holder
+    const seed = seedWhere((gain) => gain >= 1.2);
     let res = 'refused';
-    for (let s = 0; s < 80 && res !== 'sold'; s++) res = transferFranchise(w, 0, 0, 2041, new Rng(s), { playerId: 9, cause: -1 });
+    for (let s = 0; s < 80 && res !== 'sold'; s++) res = transferFranchise(w, 0, 0, 2041, new Rng(s), { playerId: 9, cause: -1, seed });
     expect(res).toBe('sold');
     expect(w.franchises.get('studio', 0)).toBe(0);
     expect(w.franchises.get('playerOwned', 0)).toBe(0);
     expect(w.studios.get('cash', 1)).toBeGreaterThan(900); // the seller was paid
+  });
+
+  // Bug: any same-sized rival outbid the holder, so thousands of series sold straight back again.
+  it('a rival that would do no better bids nothing', () => {
+    const w = world();
+    expect(bidFor(w, 0, 2041, 0, seedWhere((gain) => gain < 1))).toBe(0);
   });
 
   it('a buyer who cannot afford the price cannot buy', () => {

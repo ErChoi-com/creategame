@@ -163,7 +163,10 @@ audience 55), and this world averages about 48, 51 and 50, so an ordinary lead r
 meters. Once a year the norms move halfway to that year's releases, weighted as the gains are (by
 billing; audience also by reach). The first closed year sets them; before that the fixed numbers
 apply. An ordinary part now holds level, a better one gains and a worse one loses. Directors' and
-writers' Prestige use the film's review norm. Heat keeps its fixed centres.
+writers' Prestige use the film's review norm. Heat's centres move the same way (2026-12-04): each keeps its set
+distance from the doc's typical film (ROI centre 0.07 below §4.5's median return of 0.97; audience centre 3 below
+55; notices centre 4 below 54), measured against this world's typical film. The median return is a norm too, moved
+halfway each year. With fixed centres, a world whose films earned more heated every actor a little more each year.
 
 **Derived values:**
 
@@ -201,7 +204,7 @@ Note that a prestige auteur *slightly rewards* notoriety and network TV punishes
 
 ## 4.4 The Offer Board & casting
 
-Each quarter, generate role listings from active productions in the world sim, at a rate that rises with Standing and your agent's reach and falls hard with age past the mid-40s (§4.9) — offers are lumpy on purpose: some quarters nothing at all comes in, and that has to be possible or the calendar has no downside. This board was always a filtered slice of something bigger, never the whole industry — §10.0 specifies the much larger set of productions moving through the pipeline underneath it, most of which you'll never see a listing for at all.
+Each quarter, generate role listings from active productions in the world sim, at a rate that rises with Standing and your agent's reach (age decides which parts, not how many: §4.9) — offers are lumpy on purpose: some quarters nothing at all comes in, and that has to be possible or the calendar has no downside. This board was always a filtered slice of something bigger, never the whole industry — §10.0 specifies the much larger set of productions moving through the pipeline underneath it, most of which you'll never see a listing for at all.
 
 **Offer probability** for role *r* from gatekeeper *G*:
 
@@ -238,6 +241,8 @@ P(offer) = 1 / (1 + e^(−0.11 · (Utility − r.difficulty)))
 1. **Open audition** — full RNG, low utility floor, always available. This is the grind.
 2. **Offer** — no audition; triggered when `Utility − difficulty > 14`. *(v9 — originally 25, which required a relationship bonus to ever clear and made this path and path 3 the same path in practice; phase 0's simulation flagged it as unreachable. At 14, a star who is obvious casting for a small film gets it outright, and the Rolodex path below stays genuinely distinct.)*
 3. **Direct offer via Rolodex** — a director who trusts you (`affinity > 70`) hands you the part regardless of Standing. **The single most valuable asset in the game.** It bypasses the casting system entirely, which is exactly how the relationship graph earns its keep.
+
+*TypeScript engine, parts you did not apply for:* two things put your name up. A director whose affinity for you is 70 or more, or the casting office thinking of you. The office looks as widely as it does for anyone, and your weight among everyone it could call is your exposure (Heat, Prestige, recognition, agent). That chance moves toward parts you suit: parts near your age (an average of 1 over the quarter's parts, so age never changes the total), and parts the town pictures you in (the part's genre and type against your own usual, felt as far as your Persona is sharp). Typecasting cuts both ways here: more in your lane, fewer outside it. Only an outright offer can follow (`Utility − difficulty > 14`, where Utility holds your Standing and Fit). Lying low brings none from the office.
 
 **Auditions are not a slot machine.** You bring a performance palette into the room (§5.5) — *play the anger / play the grief under the anger / play it flat and let them come to you* — and then choose whether to take the adjustment they give you. The room has visible preferences you learn by working with these people, and the casting director's own taste decides whether your contrast reads as bold or as wrong. This converts "another layer of luck" into a decision you can reason about.
 
@@ -381,18 +386,19 @@ world is making. Each part's type fixes the ages it can be written for, and the 
 
 - Your applications lean toward parts near your age, by what the age mismatch penalty leaves of your offer odds.
   The penalty is capped, so a far part is a long shot and never shut.
-- Fewer applications go out when fewer of this quarter's parts are your age. The count is measured against the
-  age those parts suit best, so it moves with each world and each quarter.
+- Your age decides which parts you go for, never how many applications go out (the user's rule, 2026-11).
 - Young-skewing types (hero, romantic) take most leads, so lead parts thin first. Character and authority parts
   stay open late.
 
-Measured on one actor with only the birth year changed (a mid-career standing, medium world): offers a year are about
-level from 30 to 50, about a quarter lower at 60 and about half at 70. Lead offers fall from the thirties on.
-In a whole career, fame still rises with age and hides part of this. The table above is the intent, not a lookup. So in played careers offers a year keep rising to about 64 and fall after that.
+Measured on one actor with only the birth year changed (small world, 8 seeds, 2 years, 2026-11): the outright offers
+stay about level with age, with a small drop for a star at 75. All offers together rise with age, by up to about 2×
+for an unknown, because few other actors that old are competing in a young small world. The mean age of the parts
+follows the actor: about 34 at 22, 42 at 35, 55 at 55 and 63 to 71 at 75. Lead offers thin from the thirties on.
+The table above is the intent for which parts come, not how many.
 
-**Part ages by type** (first set here; no earlier design gave them): hero 24 to 46, romantic 19 to 36, villain 28 to 62, everyman 18 to 58, character 18 to 78, authority 44 to 80. Everyman and character parts make up most supporting and small parts, so they start at 18: the student, the clerk, the friend. Adding the table's three columns gives each age band a share of the busiest one, and the parts written land within 5 points of it in every band. This leans on the character column, which the table keeps low for the young. At the same standing, 22 now draws about 5 to 25 percent fewer offers than 30.
+**Part ages by type** (first set here; no earlier design gave them): hero 24 to 46, romantic 19 to 36, villain 28 to 62, everyman 18 to 58, character 18 to 78, authority 44 to 80. Everyman and character parts make up most supporting and small parts, so they start at 18: the student, the clerk, the friend. Adding the table's three columns gives each age band a share of the busiest one, and the parts written land within 5 points of it in every band. This leans on the character column, which the table keeps low for the young.
 
-The design response is not to remove the slope, it's to make **the transition a playable arc**: pivoting Archetype from `ingenue` toward `character_actor` or `authority` before the cliff arrives is one of the game's real strategic problems. Players who don't plan for it hit 42 and watch the board go empty. Players who spent their thirties banking Prestige and building a Rolodex land the late-career renaissance.
+The design response is to make **the transition a playable arc**: pivoting Archetype from `ingenue` toward `character_actor` or `authority` before the leads thin is one of the game's real strategic problems. Players who don't plan for it hit 42 and find the parts offered have changed. Players who spent their thirties banking Prestige and building a Rolodex land the late-career renaissance.
 
 **Injury.** Stunt work rolls against Physicality; failures cost Health and can permanently cap Physicality, which retroactively closes an entire lane of roles. Stunt doubles are available and cost Prestige with certain directors.
 

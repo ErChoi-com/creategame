@@ -11,12 +11,12 @@ import { NO_TEAM, type TeamState } from '../life/team.ts';
 export type Stance = 'audition' | 'side' | 'low';
 
 export const STANCES: Record<Stance, { label: string; detail: string }> = {
-  audition: { label: 'Keep auditioning', detail: 'Applications go out every free quarter. Offers arrive in your inbox.' },
+  audition: { label: 'Keep auditioning', detail: 'Applications go out every quarter, fewer while you’re working. Offers arrive in your inbox.' },
   side: { label: 'Take side work', detail: 'A play, a commercial, a day on set: small money, a little craft. You audition half as much.' },
   low: { label: 'Lie low', detail: 'Nothing goes out. You remember why you wanted this. The town forgets a little faster.' },
 };
 
-export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'directing' | 'shoot_style' | 'script_note' | 'edit_cut' | 'casting' | 'rewrite';
+export type ItemKind = 'offers' | 'prep' | 'moment' | 'deal' | 'holdout' | 'awards' | 'agent' | 'directing' | 'shoot_style' | 'script_note' | 'edit_cut' | 'casting' | 'rewrite' | 'overrun' | 'release_date';
 
 /** A studio's offer to direct a film you were not pitching (§14.7). */
 export interface DirectingOffer {

@@ -17,7 +17,7 @@ describe('second playtest fixes', () => {
     for (let seed = 1; seed < 25 && screened < 6; seed++) {
       const g = start(seed);
       strong(g);
-      g.perform('pitch:self_finance');
+      g.perform('pitch:self_finance', 0.5);
       const film = g.state.player.bookings.at(-1)!.film;
       for (let k = 0; k < 12; k++) {
         for (const item of g.inbox()) {
@@ -41,9 +41,9 @@ describe('second playtest fixes', () => {
     for (let seed = 1; seed < 20; seed++) {
       const g = start(seed);
       strong(g);
-      const develop = g.availableActions().find((a) => a.id.startsWith('develop:project:') && !a.blocked);
+      const develop = g.availableActions().find((a) => a.id === 'develop:project' && !a.blocked);
       if (!develop) continue;
-      const texts = g.perform(develop.id).map((n) => n.text);
+      const texts = g.perform(develop.id, 2).map((n) => n.text);
       if (!texts.some((t) => t.startsWith('Someone said yes'))) continue;
       expect(texts.some((t) => t.includes('is in development with you to direct'))).toBe(true);
       expect(texts.some((t) => t.includes('You’re directing'))).toBe(false);
@@ -85,7 +85,7 @@ describe('second playtest fixes', () => {
     for (let seed = 1; seed < 150 && checked < 1; seed++) {
       const g = start(seed);
       strong(g);
-      const texts = g.perform('pitch:self_finance').map((n) => n.text);
+      const texts = g.perform('pitch:self_finance', 0.5).map((n) => n.text);
       const film = g.state.player.bookings.at(-1)!.film;
       answerDefaults(g);
       texts.push(...g.advance().news.map((n) => n.text));
@@ -104,7 +104,7 @@ describe('second playtest fixes', () => {
   it('casting someone who does not exist says so', () => {
     const g = start(1);
     strong(g);
-    g.perform('pitch:self_finance');
+    g.perform('pitch:self_finance', 0.5);
     const film = g.state.player.bookings.at(-1)!.film;
     expect(new NameCast(film, 0, 99_999_999).blocked(g.state)).toBe('No such person.');
   });

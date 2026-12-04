@@ -12,31 +12,34 @@ import type { ActionView } from '../core/interfaces.ts';
 import { appeal, KINDS, type FilmKind, type RoleFacts } from '../actor/ambition.ts';
 import { fee, fitScore, offerProbability, quartersFor, utility, DIRECT_OFFER_MARGIN, ageOdds, BREAKING_TYPE_THRESHOLD, typecastingPenalty } from '../actor/casting.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
-import { bankability, quote, standingScore, type Standing } from '../actor/standing.ts';
-import { ensembleChaos } from '../director/shoot_style.ts';
+import { bankability, quote, standingScore, type Norms, type Standing } from '../actor/standing.ts';
+import { ensembleChaos, startingChaos } from '../director/shoot_style.ts';
 import { addedPartScriptLoss } from '../director/notes.ts';
-import { directorSkill } from '../director/director.ts';
+import { directorCommand, directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { affinity, ensure, hasClash, slotsOf } from '../contacts/edges.ts';
-import { KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
-import { sequelChance, SPINOFF_SHARE } from '../genre/franchise.ts';
-import { bidFor, transferFranchise } from './franchise_sale.ts';
+import { affords, KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, sizePressure, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { sequelChance, spinoffChance, studioProtectiveness } from '../genre/franchise.ts';
+import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTeam } from './series.ts';
+import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeBudget, changeScript, isPlayer, partSizes, player, pushItem, scriptGainShare, setPlayer } from './inbox.ts';
+import { changeBudget, payOffScreen, changeScript, isPlayer, partSizes, player, pushItem, scriptGainShare, setPlayer, setScript, setMomentum, setBudget } from './inbox.ts';
 import { bookingMask, BILLING, CAST_FLAGS, FILM_FLAGS, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { TableDraft } from '../core/store.ts';
-import { clashAt, firstFreeStart, onBooked, playerClash } from './beats.ts';
+import { clashAt, firstFreeStart, onBooked, playerClash, standIn, holdersOn } from './beats.ts';
+import { addCash } from './cash.ts';
+import { bookQuarters, freeQuarters } from './calendar.ts';
+import { addRole } from './identity.ts';
 
 /** Affinity a director needs before handing you a part outright (§4.4). */
 const DIRECTOR_AFFINITY_OFFER = 70;
 /** CAST flags bit: this offer came without an application. */
-const DIRECT_FLAG = 2;
 /** Chance a studio looks at you for a film you did not pitch (§14.7). */
 const STUDIO_DIRECT_ODDS = 0.25;
 /** Standing a studio needs to think of you as a director, if you have not directed before (§14.7). */
@@ -96,7 +99,8 @@ const TYPE_AGES: Record<string, readonly [number, number]> = {
 };
 
 interface Band { ids: number[]; cum: number[]; names: number[] }
-export interface Pool { readonly bands: readonly Band[] }
+/** `field` is the weight everyone in the pool holds together, plain and as a name search reads it. */
+export interface Pool { readonly bands: readonly Band[]; readonly field: { readonly cum: number; readonly names: number } }
 
 /** How much harder a search for a name leans on exposure than an open search does (part-08 §8.2). */
 const MARQUEE_POWER = 3;
@@ -107,6 +111,9 @@ export function budgetReach(budget: number): number {
 }
 
 const band = (a: number): number => clamp(Math.floor((a - 16) / 4), 0, 18);
+
+/** How often the search for a lead or a supporting part goes after a name (§8.2). */
+const marqueeSearch = (budget: number, billing: number): number => budgetReach(budget) * (billing === 0 ? 0.8 : 0.4);
 
 /** Free NPC actors by age band with cumulative exposure. The player enters through applications. */
 export function buildPool(d: WorldDraft): Pool {
@@ -123,7 +130,8 @@ export function buildPool(d: WorldDraft): Pool {
     b.cum.push((b.cum[b.cum.length - 1] ?? 0) + seen);
     b.names.push((b.names[b.names.length - 1] ?? 0) + seen ** MARQUEE_POWER);
   }
-  return { bands };
+  const total = (key: 'cum' | 'names'): number => bands.reduce((s, b) => s + (b[key].at(-1) ?? 0), 0);
+  return { bands, field: { cum: total('cum'), names: total('names') } };
 }
 
 /** One person from a band. `marquee` reads the list the way a studio chasing a name does. */
@@ -142,7 +150,35 @@ function sampleBand(b: Band, r: Rng, marquee = false): number {
   return b.ids[lo] as number;
 }
 
-function pickWeighted(r: Rng, items: readonly [string, number][]): string {
+/**
+ * How strongly the town pictures you in a part (§4.4, "Typecasting, on the offer side"): the part's genre and type
+ * against your own usual, felt as far as your Persona is sharp. 1 for an open actor; more in your lane, less outside.
+ */
+function pictured(p: Reader, i: number, genre: number, type: number): number {
+  const gen = Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i));
+  const typ = Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as Col, i));
+  const against = (v: number[], k: number): number => (v[k] as number) / Math.max(1, v.reduce((s, x) => s + x, 0) / v.length);
+  return 1 + (legibility(gen, typ) / 100) * ((against(gen, genre) + against(typ, type)) / 2 - 1);
+}
+
+/**
+ * §4.4: whether the casting office thinks of you for a part you did not apply for. It looks as widely as it does
+ * for anyone, and your weight is your exposure (heat, prestige, recognition, agent) among everyone it could call.
+ * `leaning` moves that toward the parts you suit, by age and type. Whether it then offers the part outright is
+ * Utility, which holds your standing and how far the part is from you.
+ */
+function comesToMind(pool: Pool, p: Reader, you: number, leaning: number, looks: number, search: number, kindIdx: number, r: Rng): boolean {
+  const mine = exposure(p, you);
+  for (let k = 0; k < looks; k++) {
+    const marquee = r.chance(search);
+    const weight = marquee ? mine ** MARQUEE_POWER : mine;
+    const others = marquee ? pool.field.names : pool.field.cum;
+    if (r.chance((weight / (others + weight)) * leaning) && r.chance(willingness(p, you, kindIdx) / 2.5)) return true;
+  }
+  return false;
+}
+
+export function pickWeighted(r: Rng, items: readonly [string, number][]): string {
   const total = items.reduce((s, [, w]) => s + Math.max(0, w), 0);
   let x = r.float() * total;
   for (const [k, w] of items) {
@@ -173,7 +209,7 @@ function pickWriter(d: WorldDraft, film: number): number {
   for (let i = 0; i < p.size; i++) if (i !== you && (p.get('role', i) & ROLE.writer) && !busy(p, i, 1) && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) writers.push(i);
   if (!writers.length) return -1;
   const writer = stream(d.field('seed'), Purpose.writer, film, 1).pick(writers);
-  p.set('booked', writer, p.get('booked', writer) | 1);
+  bookQuarters(d, writer, 1);
   return writer;
 }
 
@@ -188,17 +224,17 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('director', id, -1);
   f.set('genre', id, genre);
   f.set('kind', id, KINDS.indexOf(kind));
-  f.set('budget', id, budget);
+  setBudget(d, id, budget);
   // Who wrote it is drawn on its own stream. The script is their craft on the day (§7.4).
   const writer = studioWriter ? pickWriter(d, id) : -1;
   f.set('writer', id, writer);
   const off = r.gauss(0, 1);
-  f.set('script', id, clamp(KIND_SCRIPT[kind] + (writer >= 0 ? d.people.get('craft', writer) + 7 * off : 60 + 14 * off), 5, 98));
+  setScript(d, id, KIND_SCRIPT[kind] + (writer >= 0 ? d.people.get('craft', writer) + 7 * off : 60 + 14 * off));
   // The studio pays the writer it hires, like anyone else on the film.
   if (writer >= 0) {
     const fee = writerFee(d.people.get('craft', writer), budget);
-    f.set('budget', id, budget + fee);
-    d.people.set('cash', writer, d.people.get('cash', writer) + fee);
+    setBudget(d, id, budget + fee);
+    addCash(d, 'person', writer, fee);
   }
   f.set('stage', id, STAGE.casting);
   f.set('start', id, start);
@@ -206,11 +242,13 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('release', id, start + quarters + 1);
   f.set('franchise', id, franchise);
   f.set('installment', id, installment);
-  f.set('chaos', id, r.float());
+  // A film starts as calm as its money is comfortable; the people on set add the rest when cameras roll (§7.6).
+  const info = studio >= 0 ? STUDIO_KINDS[d.studios.get('kind', studio)] : undefined;
+  f.set('chaos', id, startingChaos(info ? sizePressure(studioSizes(info, d.studios.get('sizeShift', studio)), budget) : 0.5, r.gauss(0, 0.1)));
   f.set('cast0', id, -1);
   f.set('reserved', id, -1);
   f.set('ev', id, -1);
-  f.set('momentum', id, clamp(0.5 + r.gauss(0, 0.05), 0.25, 0.95));
+  setMomentum(d, id, clamp(0.5 + r.gauss(0, 0.05), 0.25, 0.95));
   f.set('shootStyle', id, 0);
   d.set('live', [...d.field('live'), id]);
   return id;
@@ -243,19 +281,19 @@ export function commissionDraft(d: WorldDraft, r: Rng, film: number, writer: num
   const p = d.people;
   const pid = player(d).id;
   const self = writer === pid;
-  if (f.get('stage', film) === STAGE.development) f.set('momentum', film, clamp(f.get('momentum', film) + REWRITE_MOMENTUM, 0.1, 0.98));
+  if (f.get('stage', film) === STAGE.development) setMomentum(d, film, clamp(f.get('momentum', film) + REWRITE_MOMENTUM, 0.1, 0.98));
   f.set('draftQ', film, d.field('q') + 1);
-  if (!self) p.set('booked', writer, p.get('booked', writer) | 1);
+  if (!self) bookQuarters(d, writer, 1);
   const kind = KINDS[f.get('kind', film)] as FilmKind;
   const craft = p.get('craft', writer);
   const draft = self ? 55 + 0.3 * craft + r.gauss(0, 8) : craft + KIND_SCRIPT[kind] + r.gauss(0, 7);
   const fee = self ? 0 : writerFee(craft, f.get('budget', film));
   f.set('writer', film, writer);
-  f.set('script', film, clamp(draft, 5, 98));
-  if (self) p.set('role', pid, p.get('role', pid) | ROLE.writer);
+  setScript(d, film, draft);
+  if (self) addRole(d, pid, ROLE.writer);
   if (fee > 0) {
     changeBudget(d, film, f.get('budget', film) + fee);
-    p.set('cash', writer, p.get('cash', writer) + fee);
+    addCash(d, 'person', writer, fee);
     ensure(d.edges, writer, pid, yearOf(d.field('q')));
   }
   d.emit('writer_hired', [pid, ...(self ? [] : [writer])], { film, writer, fee, script: Math.round(f.get('script', film)) });
@@ -287,26 +325,31 @@ export function rewriteTerms(w: RewriteView, me: number, film: number, writer: n
 /** Pay (or, with a negative sum, take back) a rewrite fee. It is cost, not scale: it goes on the budget off screen. */
 function payRewrite(d: WorldDraft, film: number, writer: number, fee: number): void {
   if (fee === 0) return;
-  changeBudget(d, film, d.films.get('budget', film) + fee);
-  d.films.set('extraPay', film, d.films.get('extraPay', film) + fee);
-  d.people.set('cash', writer, d.people.get('cash', writer) + fee);
+  payOffScreen(d, film, fee);
+  addCash(d, 'person', writer, fee);
 }
 
 /**
- * A film with added parts is rewritten before it shoots. The film's writer does it at once, so no answer is
- * needed and none can be late. When the writer is your call, you are then asked whether someone else should
- * have done it: that answer replaces the first rewrite.
+ * A film with added parts is rewritten before it shoots, whoever makes it. The film's writer does it at once, so no
+ * answer is needed and none can be late. On a film you direct, you are then asked whether someone else should have
+ * done it, when the writer is your call: that answer replaces the first rewrite. Without a living writer, your own
+ * film falls to you, and anyone else's to the best writer who will work with its director.
  */
 function requireRewrite(d: WorldDraft, film: number): void {
   const pid = player(d).id;
+  const director = d.films.get('director', film);
+  const yours = director === pid;
   const current = d.films.get('writer', film);
-  const writer = current >= 0 && living(d.people, current) ? current : pid;
+  const writer = current >= 0 && living(d.people, current) ? current : yours ? pid
+    : willingWriters(d, d.people.size, director, film).reduce((best, i) => (best < 0 || d.people.get('craft', i) > d.people.get('craft', best) ? i : best), -1);
+  if (writer < 0) return;
   const view = { player: { id: pid }, people: d.people, films: d.films, cast: d.cast };
-  const { loss, fee } = rewriteTerms(view, pid, film, writer);
+  const { loss, fee } = rewriteTerms(view, yours ? pid : -1, film, writer);
   payRewrite(d, film, writer, fee);
   const moved = changeScript(d, film, -loss);
-  const done = d.emit('script_rewrite', [pid, ...(writer !== pid ? [writer] : [])], { film, writer, fee, scriptDelta: Math.round(moved * 10) / 10 });
-  if (studioSays(d, film, 'writer')) return;
+  const boss = yours ? pid : director;
+  const done = d.emit('script_rewrite', [boss, ...(writer !== boss ? [writer] : [])], { film, writer, fee, scriptDelta: Math.round(moved * 10) / 10 });
+  if (!yours || studioSays(d, film, 'writer')) return;
   const others = willingWriters(d, d.people.size, pid, film)
     .filter((i) => i !== writer)
     .sort((a, b) => d.people.get('craft', b) - d.people.get('craft', a) || a - b)
@@ -342,15 +385,15 @@ export class RewriteScript extends WorldAction {
   apply(d: WorldDraft): void {
     const pid = player(d).id;
     if (this.writer === this.first || d.films.get('stage', this.film) === STAGE.dead) return;
-    d.films.set('script', this.film, clamp(d.films.get('script', this.film) - this.moved, 5, 98));
+    setScript(d, this.film, d.films.get('script', this.film) - this.moved);
     payRewrite(d, this.film, this.first, -this.paid);
     const view = { player: { id: pid }, people: d.people, films: d.films, cast: d.cast };
     const { loss, fee } = rewriteTerms(view, pid, this.film, this.writer);
     payRewrite(d, this.film, this.writer, fee);
     const moved = changeScript(d, this.film, -loss);
-    if (this.writer === pid) d.people.set('role', pid, d.people.get('role', pid) | ROLE.writer);
+    if (this.writer === pid) addRole(d, pid, ROLE.writer);
     else {
-      d.people.set('booked', this.writer, d.people.get('booked', this.writer) | 1);
+      bookQuarters(d, this.writer, 1);
       ensure(d.edges, this.writer, pid, yearOf(d.field('q')));
     }
     d.emit('script_rewrite', [pid, ...(this.writer !== pid ? [this.writer] : [])], { film: this.film, writer: this.writer, fee, scriptDelta: Math.round(moved * 10) / 10, replaced: true });
@@ -365,11 +408,14 @@ export function autoWriter(d: WorldDraft, film: number): void {
   commissionDraft(d, r, film, r.pick(willing));
 }
 
-/** The one way a series gets its next film, studio or owner. A spin-off differs only in its name. */
-export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, spinoff: boolean, studioWriter = true): number {
+/** What a series' next film is: its main line, a supporting character's own, or its universe together. */
+export type SequelKind = 'main' | 'spinoff' | 'teamup';
+
+/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. */
+export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, kind: SequelKind = 'main', studioWriter = true): number {
   const fr = d.franchises;
   const film = newFilm(d, r, fr.get('studio', k), 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter);
-  if (spinoff) d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.spinoff);
+  if (kind !== 'main') d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS[kind]);
   return film;
 }
 
@@ -414,7 +460,7 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     const pkg = packageStrength(dirStanding, dirCraft, script, starBankability, heat, tend.starReliance);
     const currentMom = f.get('momentum', film);
     const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
-    f.set('momentum', film, newMom);
+    setMomentum(d, film, newMom);
     if (newMom < MOMENTUM_DEATH_FLOOR) {
       f.set('stage', film, STAGE.dead);
     } else {
@@ -466,6 +512,49 @@ export function slateBudget([lo, hi]: readonly [number, number], weights: readon
   return lo * (hi / lo) ** place;
 }
 
+/** The most one year moves a studio's film sizes, as a log: about 5%. A design choice. */
+export const SIZE_STEP = 0.05;
+/**
+ * How much of how far it had moved a studio keeps each year, so old results fade and a steady gap settles at a size
+ * instead of sliding forever: at most e^(±SIZE_STEP / (1 − SIZE_KEEP)), about a fifth to five times, for a studio whose
+ * every film beats or trails its kind every year. A design choice.
+ */
+export const SIZE_KEEP = 0.97;
+
+/** One film a studio paid for and released this year. */
+export interface StudioRelease { readonly studio: number; readonly kind: number; readonly roi: number }
+
+/**
+ * Once a year each studio's film sizes follow its results (part-08 §8.2). Every release is read against the typical
+ * (median) return of its own kind of film that year, so a studio is judged on how well it did, not on what it makes:
+ * sequels return more than originals whoever pays for them. A studio whose films mostly beat their kind makes bigger
+ * ones, one whose films mostly trail makes smaller ones. With no release it only drifts as its older results fade.
+ */
+export function moveStudioSizes(d: WorldDraft, releases: readonly StudioRelease[]): void {
+  const kinds = new Map<number, number[]>();
+  for (const x of releases) (kinds.get(x.kind) ?? kinds.set(x.kind, []).get(x.kind)!).push(x.roi);
+  const typical = new Map<number, number>();
+  for (const [kind, rois] of kinds) {
+    rois.sort((a, b) => a - b);
+    typical.set(kind, (rois[(rois.length - 1) >> 1]! + rois[rois.length >> 1]!) / 2);
+  }
+  const tally = new Map<number, { score: number; films: number }>();
+  for (const x of releases) {
+    const t = tally.get(x.studio) ?? { score: 0, films: 0 };
+    tally.set(x.studio, { score: t.score + Math.sign(x.roi - typical.get(x.kind)!), films: t.films + 1 });
+  }
+  for (let st = 0; st < d.studios.size; st++) {
+    const t = tally.get(st);
+    d.studios.set('sizeShift', st, SIZE_KEEP * d.studios.get('sizeShift', st) + (t ? SIZE_STEP * (t.score / t.films) : 0));
+  }
+}
+
+/** The kind of a new original film from a studio, drawn from what it makes. Real sequels come from franchises, not from here. */
+export function originalKind(r: Rng, mix: Readonly<Partial<Record<FilmKind, number>>>): FilmKind {
+  const kind = pickWeighted(r, Object.entries(mix) as [string, number][]) as FilmKind;
+  return kind === 'sequel' ? 'studio' : kind;
+}
+
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
 export function slate(d: WorldDraft, seed: number): void {
   stepDevelopment(d, seed);
@@ -483,10 +572,12 @@ export function slate(d: WorldDraft, seed: number): void {
     const expected = (kind.filmsPerYear / 4) * health;
     const n = Math.floor(expected) + (r.chance(expected - Math.floor(expected)) ? 1 : 0);
     for (let k = 0; k < n; k++) {
-      let fk = pickWeighted(r, Object.entries(kind.mix) as [string, number][]) as FilmKind;
-      if (fk === 'sequel') fk = 'studio'; // real sequels come from franchises, below
+      // The slate's sequel share is the room the studio keeps for its own series, greenlit once a year below: an
+      // original drawn into it would put every sequel on top of a full slate, and the industry would only grow.
+      if (pickWeighted(r, Object.entries(kind.mix) as [string, number][]) === 'sequel') continue;
+      const fk = originalKind(r, kind.mix);
       const genre = Number(pickWeighted(r, studioWeights));
-      newFilm(d, r, st, fk, genre, slateBudget(kind.budget, weights, heat, genre, r.float()));
+      newFilm(d, r, st, fk, genre, slateBudget(studioSizes(kind, s.get('sizeShift', st)).budget, weights, heat, genre, r.float()));
     }
   }
   if (quarterOf(q) === 0) {
@@ -496,25 +587,77 @@ export function slate(d: WorldDraft, seed: number): void {
       if (!fr.get('alive', k)) continue;
       if (fr.get('playerOwned', k)) continue; // the studio does not make sequels to IP it does not own
       const r = stream(seed, Purpose.franchise, k, year);
-      if (!r.chance(sequelChance(fr.get('audience', k), year - fr.get('lastYear', k), fr.get('installments', k)))) continue;
-      const kind = STUDIO_KINDS[s.get('kind', fr.get('studio', k))];
-      const [lo, hi] = kind?.budget ?? [20, 150];
-      const budget = Math.exp(r.uniform(Math.log(Math.max(lo, 20)), Math.log(Math.max(hi, 60)))) * (1 + 0.08 * fr.get('installments', k));
-      newSequel(d, r, k, budget, stream(seed, Purpose.spinoff, k, year).chance(SPINOFF_SHARE));
-      fr.set('lastYear', k, year);
+      const plan = planSequel(d, k, year, r);
+      if (!r.chance(plan.chance)) {
+        // A series the studio passes on, whose face has died or retired, is over: only a new film could recast it
+        // (part-09 §9.5). Every face leaves in time, so no series lies dormant for ever.
+        const face = fr.get('lead', k);
+        if (face < 0 || (d.people.get('flags', face) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) { fr.set('alive', k, 0); continue; }
+        // The series' lead hears why, once, when a sequel would normally be on the way.
+        const me = player(d).id;
+        const last = fr.get('last', k) - 1;
+        if (fr.get('lead', k) === me && last >= 0 && year - fr.get('lastYear', k) === 2 && plan.chance < 0.2) {
+          d.emit('series_resting', [me], { franchise: k, film: last, reason: plan.edge < 1 ? 'audience' : 'money' }, fr.get('ev', k) >= 0 ? [fr.get('ev', k)] : []);
+        }
+        continue;
+      }
+      newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
+      setLastYear(d, k, year);
     }
     // Rival studios bid for studio-owned franchises, once a year each: the best bid goes through the one sale path.
     for (let k = 0; k < fr.size; k++) {
-      if (!fr.get('alive', k) || fr.get('playerOwned', k)) continue;
+      // A universe sells as one, through its head (§9.6).
+      if (fr.get('parent', k) || fr.get('playerOwned', k) || !universeAlive(d, k)) continue;
       let best = -1, bestBid = 0;
       for (let s = 0; s < d.studios.size; s++) {
         if (s === fr.get('studio', k)) continue;
-        const bid = bidFor(d, k, year, s);
+        const bid = bidFor(d, k, year, s, seed);
         if (bid > bestBid) { best = s; bestBid = bid; }
       }
-      if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 100000, year), { playerId: -1, cause: -1 });
+      if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 100000, year), { playerId: -1, cause: -1, seed });
     }
   }
+}
+
+/** The chance this year's sequel is a spin-off: only a character who landed in the last film can carry one. */
+function spinoffOdds(d: WorldDraft, k: number): number {
+  const row = standoutRow(d, k);
+  return row < 0 ? 0 : spinoffChance(d.cast.get('notices', row), d.films.get('audience', d.cast.get('film', row)));
+}
+
+/**
+ * What the owner would do with a series this year (part-09 §9.5, "The studio's decision"): the budget it
+ * would spend and the chance it goes ahead. The budget follows the audience the series has: more for one
+ * that is pulling, less for one that is not, and a cheaper film when the full one would not pay.
+ */
+function planSequel(d: WorldDraft, k: number, year: number, r: Rng): { budget: number; chance: number; edge: number; team: boolean } {
+  const fr = d.franchises;
+  const reads = seriesReads(d);
+  const studio = fr.get('studio', k);
+  const last = fr.get('last', k) - 1;
+  const info = STUDIO_KINDS[d.studios.get('kind', studio)];
+  const [lo, hi] = info ? studioSizes(info, d.studios.get('sizeShift', studio)).budget : [20, 150];
+  const before = last >= 0 ? d.films.get('budget', last) - d.films.get('extraPay', last) : Math.exp((Math.log(lo) + Math.log(hi)) / 2);
+  // The margin trend alone sizes the next film (§9.5). The forecast below only decides whether it is made.
+  const budget = Math.max(0.5, before * seriesBacking(reads, k, studio) * Math.exp(r.gauss(0, 0.15)));
+  // The head of a universe weighs bringing the others in against going alone (§9.6).
+  const { team, forecast: f } = pickTeam(reads, k, studio, budget);
+  const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
+  // A studio short of cash finds a big film harder to say yes to.
+  const afford = affords(d.studios.get('cash', studio), budget + f.visitors);
+  return { budget, chance: sequelChance(f.edge, f.roi, year - fr.get('lastYear', k), prot) * afford, edge: f.edge, team: team.length > 0 };
+}
+
+// ---- what a person is as a director (§14.6) ------------------------------------------------------
+
+type DirectorRow = { get(c: 'craft' | 'gift' | 'w5' | 'dirCredits', i: number): number };
+
+export function skillOf(p: DirectorRow, i: number, norms: Norms | null): number {
+  return directorSkill(p.get('craft', i), p.get('gift', i), p.get('w5', i), norms?.voice, p.get('dirCredits', i));
+}
+
+export function commandOf(p: DirectorRow, i: number): number {
+  return directorCommand(p.get('craft', i), p.get('dirCredits', i));
 }
 
 // ---- what a role is to the person deciding ----------------------------------------------------
@@ -525,7 +668,7 @@ function facts(d: WorldDraft, person: number, film: number, billing: number, the
   const dir = f.get('director', film);
   return {
     scriptRead: f.get('script', film) + noise * Math.max(4, 20 - 0.15 * p.get('craft', person)),
-    directorSkill: dir >= 0 ? directorSkill(p.get('craft', dir), p.get('gift', dir), p.get('prestige', dir)) : 45,
+    directorSkill: dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45,
     directorPrestige: dir >= 0 ? p.get('prestige', dir) : 30,
     fee: theFee, quote: quote(standing(p, person), 50), budget: f.get('budget', film),
     franchise: f.get('franchise', film) >= 0, series: KINDS[f.get('kind', film)] === 'tv', billing,
@@ -575,8 +718,12 @@ export interface OfferFacts {
   readonly franchise: boolean;
   /** You are asked back to play a character of yours (§9.5). */
   readonly returning: boolean;
+  /** It came without an application. */
+  readonly unasked: boolean;
   /** The series' first title, when this film is a spin-off. */
   readonly spinoffOf: string | null;
+  /** The series at the head of the universe, when this film brings its series together. */
+  readonly teamupOf: string | null;
   readonly budget: number;
   readonly clash: string | null;
   readonly breaksType: boolean;
@@ -604,10 +751,12 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   return {
     castRow, film, title: titleOf(w, film), billing: BILLING[w.cast.get('billing', castRow)] ?? 'bit', kind,
     genre: GENRE_WORDS[GENRES[w.films.get('genre', film)] ?? 'drama'], type: TYPE_WORDS[TYPES[w.cast.get('type', castRow)] ?? 'everyman'],
-    fee: w.cast.get('fee', castRow), start, quarters: n, scriptRead: read, scriptWords,
+    fee: askedFee(w, castRow), start, quarters: n, scriptRead: read, scriptWords,
     director: dir >= 0 ? personName(w.seed, dir) : 'a director not yet attached', directorPrestige: dir >= 0 ? w.people.get('prestige', dir) : 0,
     returning: (w.cast.get('flags', castRow) & CAST_FLAGS.returning) !== 0,
+    unasked: (w.cast.get('flags', castRow) & CAST_FLAGS.direct) !== 0,
     spinoffOf: w.films.get('honours', film) & FILM_FLAGS.spinoff ? titleOf(w, w.franchises.get('first', w.films.get('franchise', film))) : null,
+    teamupOf: w.films.get('honours', film) & FILM_FLAGS.teamup ? titleOf(w, w.franchises.get('first', w.films.get('franchise', film))) : null,
     studio: studioName(w.seed, w.films.get('studio', film)), franchise: w.films.get('franchise', film) >= 0, budget: w.films.get('budget', film),
     clash: clashWith ? `Clashes with ${titleOf(w, clashWith.film)}` : why?.replace(/\.$/, '') ?? null,
     breaksType: typecastingPenalty(g, t, 0.6) >= BREAKING_TYPE_THRESHOLD,
@@ -617,13 +766,14 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
 export class TakeRole extends WorldAction {
   readonly key = 'take_role';
   readonly id: string;
-  constructor(readonly castRow: number, readonly person: number) {
+  /** `agreed`: the salary was already named, so a series lead's ask does not move it. */
+  constructor(readonly castRow: number, readonly person: number, readonly agreed = false) {
     super();
     this.id = `take:${castRow}`;
   }
 
   override cost(w: World) {
-    return { quarters: w.films.get('quarters', w.cast.get('film', this.castRow)), money: -w.cast.get('fee', this.castRow) };
+    return { quarters: w.films.get('quarters', w.cast.get('film', this.castRow)), money: -askedFee(w, this.castRow) };
   }
 
   override blocked(w: World): string | null {
@@ -636,7 +786,7 @@ export class TakeRole extends WorldAction {
     return {
       id: this.id, group: 'offer', cost: `${costWords({ quarters: o.quarters, money: 0 })} from ${quarterWords(o.start, w.q)}, pays ${money(o.fee)}`,
       label: `${o.title} — ${o.billing === 'lead' ? 'the lead' : o.billing === 'supporting' ? 'a supporting part' : 'a small part'}`,
-      detail: `${o.returning ? (o.spinoffOf ? 'Your character gets a film of their own. ' : 'They want you back as your character. ') : ''}${filmWord(o.kind, o.budget)}, ${o.genre}, ${money(o.budget)} budget${o.spinoffOf ? `, a spin-off of ${o.spinoffOf}` : o.franchise ? ', part of a franchise' : ''}: you'd play ${o.type}. ${o.scriptWords}. Directed by ${o.director}${o.directorPrestige >= 55 ? ', who the critics take seriously' : ''}, for ${o.studio}.${o.breaksType ? ' Against type.' : ''}${o.clash ? ` ${o.clash}.` : ''}`,
+      detail: `${o.returning ? (o.spinoffOf ? 'Your character gets a film of their own. ' : 'They want you back as your character. ') : ''}${o.unasked ? 'They came to you: no application, no audition. ' : ''}${filmWord(o.kind, o.budget)}, ${o.genre}, ${money(o.budget)} budget${o.spinoffOf ? `, a spin-off of ${o.spinoffOf}` : o.teamupOf ? `, a team-up in the ${o.teamupOf} universe` : o.franchise ? ', part of a franchise' : ''}: you'd play ${o.type}. ${o.scriptWords}. Directed by ${o.director}${o.directorPrestige >= 55 ? ', who the critics take seriously' : ''}, for ${o.studio}.${o.breaksType ? ' Against type.' : ''}${o.clash ? ` ${o.clash}.` : ''}`,
     };
   }
 
@@ -647,7 +797,18 @@ export class TakeRole extends WorldAction {
     c.set('person', this.castRow, this.person);
     c.set('pending', this.castRow, 0);
     const mask = bookingMask(d.field('q'), f.get('start', film), f.get('quarters', film));
-    d.people.set('booked', this.person, d.people.get('booked', this.person) | mask);
+    bookQuarters(d, this.person, mask);
+    const ask = this.agreed ? 1 : leadAsk(d, this.castRow, this.person, player(d).id);
+    if (c.get('flags', this.castRow) & CAST_FLAGS.crossover) {
+      payOffScreen(d, film, c.get('fee', this.castRow));
+      const rise = ensembleChaos(bankability(standing(d.people, this.person), 50));
+      f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
+    }
+    if (ask !== 1) {
+      const more = c.get('fee', this.castRow) * (ask - 1);
+      c.set('fee', this.castRow, c.get('fee', this.castRow) + more);
+      payOffScreen(d, film, more);
+    }
     learn(d.people, this.person, f.get('kind', film), true);
     if (isPlayer(d, this.person)) {
       const offer = player(d).offers[this.castRow];
@@ -657,6 +818,12 @@ export class TakeRole extends WorldAction {
       onBooked(d, this.castRow, film, false, ev);
     }
   }
+}
+
+/** What a part pays you: while the offer waits, the row holds the usual fee and your ask is added when you take it. */
+function askedFee(w: World, castRow: number): number {
+  const fee = w.cast.get('fee', castRow);
+  return w.cast.get('pending', castRow) === 1 ? fee * leadAsk(w, castRow, w.player.id, w.player.id) : fee;
 }
 
 /** Alive or retired-but-working: the people a film can still cast. */
@@ -781,10 +948,9 @@ export class AcceptDirecting extends WorldAction {
   apply(d: WorldDraft): void {
     const i = player(d).id;
     const f = d.films;
-    const p = d.people;
     setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'accepted' as const } : e)) }));
     f.set('director', this.film, i);
-    p.set('role', i, p.get('role', i) | ROLE.director);
+    addRole(d, i, ROLE.director);
     const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted' });
     onBooked(d, -1, this.film, true, ev);
   }
@@ -826,7 +992,7 @@ export class CounterDirectingDeal extends WorldAction {
     f.set('director', this.film, i);
     f.set('dirFee', this.film, result.revisedTerms.fee);
     f.set('dirPoints', this.film, 0.05);
-    p.set('role', i, p.get('role', i) | ROLE.director);
+    addRole(d, i, ROLE.director);
     if (result.goodwillDelta !== 0) {
       setPlayer(d, (x) => ({
         goodwill: { ...x.goodwill, [studio]: clamp((x.goodwill[studio] ?? 0) + result.goodwillDelta, -50, 50) },
@@ -874,7 +1040,6 @@ export class NegotiateFinalCut extends WorldAction {
   apply(d: WorldDraft): void {
     const i = player(d).id;
     const f = d.films;
-    const p = d.people;
     const budget = f.get('budget', this.film);
     const cutFee = Math.round(0.02 * budget * 1000) / 1000;
 
@@ -882,7 +1047,7 @@ export class NegotiateFinalCut extends WorldAction {
     f.set('director', this.film, i);
     f.set('dirFee', this.film, cutFee);
     f.set('honours', this.film, f.get('honours', this.film) | FILM_FLAGS.finalCut);
-    p.set('role', i, p.get('role', i) | ROLE.director);
+    addRole(d, i, ROLE.director);
     const ev = d.emit('directing_offer', [i], { film: this.film, outcome: 'accepted', fee: cutFee, finalCut: true });
     onBooked(d, -1, this.film, true, ev);
   }
@@ -928,13 +1093,11 @@ function giveToAlternate(d: WorldDraft, row: number): void {
   const was = c.get('person', row);
   const mask = bookingMask(d.field('q'), f.get('start', film), f.get('quarters', film));
   c.set('pending', row, 0);
-  if (alt >= 0 && !busy(d.people, alt, mask)) {
-    c.set('person', row, alt);
-    d.people.set('booked', alt, d.people.get('booked', alt) | mask);
-  } else {
-    c.set('person', row, -1);
-  }
+  const next = standIn(d, row, alt);
+  c.set('person', row, next);
+  if (next >= 0) bookQuarters(d, next, mask);
   if (was >= 0) learn(d.people, was, f.get('kind', film), false);
+  dropEmptyTeamup(d, film);
   if (isPlayer(d, was)) {
     const offer = player(d).offers[row];
     const took = c.get('person', row);
@@ -983,9 +1146,9 @@ function usualBillings(kind: FilmKind): number[] {
 }
 
 /** A director's score for a film, the same for every director: skill, heat, and how much the film wants them. */
-function directorScore(p: Reader, films: { get(c: keyof typeof FILMS, i: number): number }, dI: number, film: number, budget: number, kind: FilmKind, r: Rng): number {
+function directorScore(p: Reader, films: { get(c: keyof typeof FILMS, i: number): number }, dI: number, film: number, budget: number, kind: FilmKind, norms: Norms | null, r: Rng): number {
   const wants = appeal(weights(p, dI), { scriptRead: films.get('script', film) + r.gauss(0, 10), directorSkill: 50, directorPrestige: p.get('prestige', dI), fee: 0.03 * budget, quote: quote(standing(p, dI), 50), budget, franchise: films.get('franchise', film) >= 0, series: kind === 'tv', billing: 0 });
-  return directorSkill(p.get('craft', dI), p.get('gift', dI), p.get('prestige', dI)) + 0.3 * p.get('heat', dI) + 6 * wants + 6 * r.gumbel();
+  return skillOf(p, dI, norms) + 0.3 * p.get('heat', dI) + 6 * wants + 6 * r.gumbel();
 }
 
 /** The previous film's cast rows whose characters this one brings back, by the billing they get now. */
@@ -993,12 +1156,16 @@ function returningRows(d: WorldDraft, film: number): { row: number; billing: num
   const series = d.films.get('franchise', film);
   const last = series >= 0 ? d.franchises.get('last', series) - 1 : -1;
   if (last < 0) return [];
+  if (d.films.get('honours', film) & FILM_FLAGS.spinoff) {
+    const standout = standoutRow(d, series);
+    return standout >= 0 ? [{ row: standout, billing: 0 }] : [];
+  }
   const c = d.cast;
   const c0 = d.films.get('cast0', last);
-  const rows = Array.from({ length: d.films.get('castN', last) }, (_, k) => c0 + k).filter((row) => c.get('person', row) >= 0 && c.get('billing', row) <= 1);
-  if (!(d.films.get('honours', film) & FILM_FLAGS.spinoff)) return rows.map((row) => ({ row, billing: c.get('billing', row) }));
-  const supporting = rows.filter((row) => c.get('billing', row) === 1).sort((a, b) => c.get('notices', b) - c.get('notices', a));
-  return supporting.length ? [{ row: supporting[0]!, billing: 0 }] : [];
+  // Visitors from a team-up go home: only this series' own characters come back.
+  const rows = Array.from({ length: d.films.get('castN', last) }, (_, k) => c0 + k)
+    .filter((row) => c.get('person', row) >= 0 && c.get('billing', row) <= 1 && !(c.get('flags', row) & CAST_FLAGS.crossover));
+  return rows.map((row) => ({ row, billing: c.get('billing', row) }));
 }
 
 /**
@@ -1022,11 +1189,322 @@ function waitForLead(d: WorldDraft, film: number, back: readonly { row: number; 
   f.set('release', film, free + f.get('quarters', film) + 1);
 }
 
-/** Cast one greenlit film: a director, then each slot. Returns cast rows offered to the player. */
-export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, directors: readonly number[], applied: ReadonlySet<string> = new Set()): number[] {
+/**
+ * A team-up asks the other series' leads in as their characters (§9.6). Each is one part past the usual cast. One who
+ * is booked, clashes with the director or says no stays away, and their series' following stays away with them.
+ */
+function inviteTeam(d: WorldDraft, r: Rng, film: number, director: number, mask: number): number[] {
   const f = d.films;
   const c = d.cast;
   const p = d.people;
+  const q = d.field('q');
+  const k = f.get('franchise', film);
+  const budget = f.get('budget', film);
+  const pid = player(d).id;
+  const reads = seriesReads(d);
+  const picked = pickTeam(reads, k, f.get('studio', film), budget);
+  // It was greenlit as a team-up: if the sums have moved since, the strongest partner is still asked.
+  const team = picked.team.length ? picked.team : picked.ranked.slice(0, 1);
+  const offered: number[] = [];
+  for (const m of team) {
+    const who = d.franchises.get('lead', m);
+    if (!living(p, who) || busy(p, who, mask) || who === director || hasClash(d.edges, director, who) || holdersOn(d, film).has(who)) continue;
+    const last = d.franchises.get('last', m) - 1;
+    const from = f.get('cast0', last);
+    let was = -1;
+    for (let row = from; row < from + f.get('castN', last); row++) if (c.get('billing', row) === 0 && (was < 0 || c.get('person', row) === who)) was = row;
+    if (was < 0) continue;
+    const theFee = fee('lead', budget, standingScore(standing(p, who)) / 100, r.gauss());
+    const row = c.add();
+    c.set('film', row, film);
+    c.set('person', row, -1);
+    c.set('alt', row, -1);
+    c.set('billing', row, 0);
+    c.set('type', row, c.get('type', was));
+    c.set('charAge', row, Math.min(90, c.get('charAge', was) + Math.max(0, yearOf(q) - yearOf(f.get('release', last)))));
+    c.set('fee', row, theFee);
+    c.set('flags', row, CAST_FLAGS.crossover | CAST_FLAGS.returning);
+    f.set('castN', film, f.get('castN', film) + 1);
+    if (who === pid) {
+      c.set('person', row, who);
+      c.set('pending', row, 1);
+      offered.push(row);
+    } else if (roleAppeal(d, who, film, 0, theFee * leadAsk(d, row, who, pid), q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel()) {
+      new TakeRole(row, who).apply(d);
+    } else {
+      learn(p, who, f.get('kind', film), false);
+    }
+  }
+  return offered;
+}
+
+/** A team-up nobody from the other series is in, or still being asked to, is that series' next film and no more. */
+function dropEmptyTeamup(d: WorldDraft, film: number): void {
+  const honours = d.films.get('honours', film);
+  if (!(honours & FILM_FLAGS.teamup)) return;
+  const from = d.films.get('cast0', film);
+  for (let row = from; row < from + d.films.get('castN', film); row++) {
+    if (d.cast.get('flags', row) & CAST_FLAGS.crossover && d.cast.get('person', row) >= 0) return;
+  }
+  d.films.set('honours', film, honours & ~FILM_FLAGS.teamup);
+}
+
+/** Cast one greenlit film: a director, then each slot. Returns cast rows offered to the player. */
+/**
+ * The director for a film that has none (§7.3): the studio's best available by skill and Prestige, plus how much the
+ * film offers them by their own weights. `asked` means the studio put the job to you and waits for your answer.
+ * `mayAskYou` is false when the job opens on a film already in production: then the studio picks among the others.
+ * With nobody free the film dies, unless `canDie` is false (it is already shooting: it is finished without one).
+ */
+export function pickDirector(d: WorldDraft, seed: number, film: number, r: Rng, directors: readonly number[], mask: number, mayAskYou = true, canDie = true): 'ok' | 'asked' | 'dead' {
+  const f = d.films;
+  const p = d.people;
+  const q = d.field('q');
+  const kind = KINDS[f.get('kind', film)] as FilmKind;
+  const budget = f.get('budget', film);
+  const playerId = player(d).id;
+  let best = -1;
+  let bestScore = -Infinity;
+  // You are in the studio's pool only if you have no answer on this film yet, and the studio's own roll looks at you.
+  // A studio asks at most one film a year, one open at a time, and only if your record supports it (§14.7).
+  const thisYear = yearOf(q);
+  const studio = f.get('studio', film);
+  const rawTrust = player(d).goodwill[studio] ?? 0;
+  const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+  const frict = evaluateDirectorFriction(
+    rawTrust,
+    tend.riskAppetite,
+    budget,
+    p.get('prestige', playerId),
+    p.get('craft', playerId),
+  );
+  const youInPool = mayAskYou && playerId >= 0 && frict.allowPitch && !player(d).directing.some((x) => x.film === film)
+    && !player(d).directing.some((x) => x.state === 'asked' || x.year === thisYear)
+    && (p.get('dirCredits', playerId) >= 1 || standingScore(standing(p, playerId)) >= DIRECTING_STANDING)
+    && stream(seed, Purpose.directOffer, film, q * 16 + 15).float() < STUDIO_DIRECT_ODDS;
+  // Money buys a wider search (part-08 §8.2): a tentpole sees twice the directors a micro-budget film does.
+  const seen = Math.round(14 + 14 * budgetReach(budget));
+  for (let k = 0; k < seen && directors.length; k++) {
+    const dI = r.pick(directors);
+    // You are never drawn here: the studio weighs you below, on your own stream.
+    if (busy(p, dI, mask) || dI === playerId) continue;
+    const sc = directorScore(p, f, dI, film, budget, kind, d.field('norms'), r);
+    if (sc > bestScore) { bestScore = sc; best = dI; }
+  }
+  // The studio also weighs you, on the same reading as any director (§14.7). Only when the studio's own roll looked at you.
+  // Your score has its own stream, so the NPC draws above do not depend on whether the studio looked at you.
+  if (youInPool && !busy(p, playerId, mask)) {
+    let sc = directorScore(p, f, playerId, film, budget, kind, d.field('norms'), stream(seed, Purpose.directOffer, film, q * 16 + 14));
+    if (frict.effectiveTrust < 0) {
+      sc += frict.effectiveTrust * 0.8;
+    }
+    if (sc > bestScore) { bestScore = sc; best = playerId; }
+  }
+  if (best < 0) { if (canDie) f.set('stage', film, STAGE.dead); return 'dead'; }
+  if (best === playerId) {
+    // The studio picked you: ask, rather than assign. Your answer, or the default (decline), comes first.
+    pushItem(
+      d,
+      {
+        kind: 'directing',
+        film,
+        about: String(film),
+        options: [
+          new AcceptDirecting(film),
+          new CounterDirectingDeal(film),
+          new NegotiateFinalCut(film),
+          new DeclineDirecting(film),
+        ],
+        defaultIndex: 3,
+        deadline: q,
+      },
+      [],
+    );
+    setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked', year: yearOf(q) }] }));
+    d.emit('directing_offer', [playerId], { film, outcome: 'asked' });
+    return 'asked';
+  }
+  f.set('director', film, best);
+  bookQuarters(d, best, mask);
+  return 'ok';
+}
+
+/** What every part on one film shares while it is cast (§4.4). */
+interface PartCall {
+  /** The budget as casting began: every part on the film is priced from it, whatever a raise does meanwhile. */
+  readonly budget: number;
+  readonly film: number; readonly r: Rng; readonly pool: Pool; readonly applied: ReadonlySet<string>; readonly ageLean: (charAge: number) => number;
+  readonly director: number; readonly mask: number; readonly known: readonly number[]; readonly franchiseLead: number; readonly spinoff: boolean;
+  /** False on a film already shooting: a lead nobody will take is finished around, not the end of the film. */
+  readonly canDie: boolean;
+  readonly playerDirects: boolean; readonly askNamed: boolean; readonly usedNamed: Set<number>; readonly openRows: number[]; readonly offered: number[];
+}
+
+/**
+ * Cast one part (§4.4): the cast row exists, empty. Draws the room, asks whoever you named, then offers down the list.
+ * `slot` is the part's place on the film, `was` the row of whoever played the character before (-1 for none). False
+ * when the film dies because nobody will play its lead.
+ */
+function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot: number, billing: number, type: number, charAge: number, was: number, extra: boolean): boolean {
+  const { film, r, director, mask, budget } = call;
+  const f = d.films;
+  const c = d.cast;
+  const p = d.people;
+  const q = d.field('q');
+  const kindIdx = f.get('kind', film);
+  const kind = KINDS[kindIdx] as FilmKind;
+  const playerId = player(d).id;
+  const gatekeeper = KIND_GATEKEEPER[kind];
+  const strictness = r.uniform(0.15, 0.7);
+  const difficulty = clamp(27 + 20.5 * Math.log10(budget + 1) + r.gauss(0, 15) - (billing === 1 ? 10 : billing === 2 ? 24 : 0), 5, 95);
+  const feeCeiling = budget * (billing === 0 ? 0.3 : billing === 1 ? 0.09 : 0.02);
+  const candidates = new Set<number>();
+  const reserved = billing === 0 ? f.get('reserved', film) : -1;
+  if (reserved >= 0) candidates.add(reserved);
+  // A spin-off is someone else's film: the series lead doesn't compete for it.
+  if (billing === 0 && call.franchiseLead >= 0 && !call.spinoff) candidates.add(call.franchiseLead);
+  // Whoever played the character is asked back first (§9.5). A no, a clash or a booked calendar means a recast.
+  const returner = was >= 0 ? c.get('person', was) : -1;
+  if (returner >= 0) candidates.add(returner);
+  for (const k of call.known) if (r.chance(0.35)) candidates.add(k);
+  if (playerId >= 0 && call.applied.has(`${film}:${billing}`)) candidates.add(playerId);
+  const homeBand = band(charAge);
+  // A lead is cast carefully from many names; a bit part from the few faces in the room (§4.4).
+  const want = billing === 0 ? (budget < 12 ? 10 : 18) : billing === 1 ? 12 : 7;
+  let tries = 0;
+  while (candidates.size < want && tries < 60) {
+    tries++;
+    const b = call.pool.bands[clamp(homeBand + r.pick([-1, 0, 0, 1]), 0, 18)];
+    if (!b) continue;
+    // The more a film costs, the more its studio goes looking for a name to sell it with (§8.2).
+    const cand = sampleBand(b, r, billing < 2 && r.chance(marqueeSearch(budget, billing)));
+    if (cand < 0) continue;
+    // Casting reads who says yes to this kind of film (learned, by rejection, ≤ 2.5).
+    if (!r.chance(willingness(p, cand, kindIdx) / 2.5)) continue;
+    candidates.add(cand);
+  }
+  // §4.4 direct offers (Python's resolve_casting_path): you can be handed a part you did not apply for.
+  // Whether you come to mind has its own stream. Once you are in the room, your read is drawn like anyone's.
+  // §4.4 paths: a director who likes you (affinity 70 and up) puts your name up, or the casting office thinks of
+  // you as it would of anyone. Either way only an outright offer can follow: the margin decides.
+  const directOnly = playerId >= 0 && !candidates.has(playerId)
+    && (affinity(d.edges, director, playerId) >= DIRECTOR_AFFINITY_OFFER
+      || (player(d).stance !== 'low' && comesToMind(call.pool, p, playerId, call.ageLean(charAge) * pictured(p, playerId, f.get('genre', film), type), want, billing < 2 ? marqueeSearch(budget, billing) : 0, kindIdx, stream(seed, Purpose.directOffer, film, q, slot + 1))));
+  if (directOnly) candidates.add(playerId);
+  const scored: { id: number; u: number }[] = [];
+  // One part to a person on a film (engine/DESIGN.md). Your pending offer books nothing, so the calendar can't see it.
+  const holding = holdersOn(d, film);
+  for (const cand of candidates) {
+    if (holding.has(cand) || busy(p, cand, mask) || cand === director || hasClash(d.edges, director, cand)) continue;
+    if ((p.get('flags', cand) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    const a = age(p, cand, q);
+    const gen: number[] = [];
+    const typ: number[] = [];
+    for (let k = 0; k < 10; k++) gen.push(p.get(`g${k}` as Col, cand));
+    for (let k = 0; k < 6; k++) typ.push(p.get(`t${k}` as Col, cand));
+    const fit = fitScore(charAge, a, gen[f.get('genre', film)] as number, typ[type] as number, strictness, gatekeeper, legibility(gen, typ));
+    const st = standing(p, cand);
+    const rel = 0.3 * affinity(d.edges, director, cand);
+    const recog = billing > 0 ? 0.3 * p.get('recognition', cand) : 0;
+    const baseQuote = quote(st, 50);
+    const askingQuote = (gatekeeper === 'indie' || gatekeeper === 'auteur') ? Math.min(baseQuote, feeCeiling * 1.1) : baseQuote;
+    const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: askingQuote, feeCeiling });
+    // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
+    const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;
+    scored.push({ id: cand, u: cand === reserved ? 1e6 : cand === returner ? 5e5 : u + noise * r.gumbel() });
+  }
+  scored.sort((x, y) => y.u - x.u);
+  let chosen = -1;
+  // A part you named is asked first (§14.3). A yes fills the slot; a no falls through to the usual casting.
+  let namedIdx = -1;
+  for (let ni = 0; call.askNamed && ni < player(d).named.length; ni++) {
+    const n = player(d).named[ni]!;
+    if (n.film === film && n.billing === billing && !call.usedNamed.has(ni)) {
+      namedIdx = ni;
+      call.usedNamed.add(ni);
+      break;
+    }
+  }
+  const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
+  // You can book something else after naming yourself: check your calendar again when casting runs.
+  const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), f.get('quarters', film), film) !== null;
+  if (!extra && (!named || selfBusy) && call.playerDirects) call.openRows.push(row);
+  if (named && !selfBusy && living(p, named.person)) {
+    const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, named.person)) / 100, r.gauss());
+    // A salary you offer replaces the standard fee (§14.11). The budget takes the difference, so it is not counted twice.
+    const offer = named.salary ?? theFee;
+    c.set('fee', row, offer);
+    // You are always a yes. Anyone else reads the offer as any NPC would, and a busy person cannot take it.
+    const says = named.person === playerId || (!busy(p, named.person, mask) && roleAppeal(d, named.person, film, billing, offer, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel());
+    if (says) {
+      // A usual part's standard fee is already in the budget. An added part's whole fee is new money, off screen.
+      if (!extra && offer !== theFee) changeBudget(d, film, Math.max(0, f.get('budget', film) + offer - theFee));
+      if (extra) {
+        payOffScreen(d, film, offer);
+        const rise = ensembleChaos(bankability(standing(p, named.person), 50));
+        f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
+      }
+      new TakeRole(row, named.person, named.salary !== undefined).apply(d);
+      return true;
+    }
+    learn(p, named.person, kindIdx, false);
+  }
+  // Nobody else is cast in a part you added.
+  if (extra) return true;
+  for (const s of scored) {
+    const cand = s.id;
+    // A part you did not apply for is only offered outright, when it clears the margin (no audition).
+    if (cand === playerId && directOnly && !(s.u - difficulty > DIRECT_OFFER_MARGIN)) continue;
+    if (!(s.u - difficulty > DIRECT_OFFER_MARGIN || r.chance(offerProbability(s.u, difficulty)))) continue;
+    const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, cand)) / 100, r.gauss());
+    if (chosen < 0) {
+      c.set('fee', row, theFee);
+      if (cand === playerId) {
+        chosen = cand;
+        c.set('person', row, cand);
+        c.set('pending', row, 1);
+        const outright = !call.applied.has(`${film}:${billing}`) && cand !== returner && cand !== reserved && s.u - difficulty > DIRECT_OFFER_MARGIN;
+        if (outright) c.set('flags', row, c.get('flags', row) | CAST_FLAGS.direct);
+        if (cand === returner) c.set('flags', row, c.get('flags', row) | CAST_FLAGS.returning);
+        call.offered.push(row);
+        continue; // keep looking for the person next in line
+      }
+      if (roleAppeal(d, cand, film, billing, theFee, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel()) {
+        new TakeRole(row, cand).apply(d);
+        chosen = cand;
+        break;
+      }
+      learn(p, cand, kindIdx, false); // an NPC's pass teaches the town too
+    } else if (cand !== playerId) {
+      c.set('alt', row, cand);
+      break;
+    }
+  }
+  if (billing === 0 && chosen < 0) {
+    // A greenlit film settles for the best lead who will say yes, with no offer roll (§5.2's
+    // cascade). DESIGN.md notes this as the one place the offer odds are bypassed.
+    for (const s of scored) {
+      if (s.id === playerId || busy(p, s.id, mask)) continue;
+      const theFee = fee('lead', budget, standingScore(standing(p, s.id)) / 100, r.gauss());
+      if (roleAppeal(d, s.id, film, 0, theFee, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel()) {
+        c.set('fee', row, theFee);
+        new TakeRole(row, s.id).apply(d);
+        chosen = s.id;
+        break;
+      }
+    }
+  }
+  if (billing === 0 && chosen < 0 && call.canDie) {
+    f.set('stage', film, STAGE.dead);
+    freeQuarters(d, director, mask);
+    return false;
+  }
+  return true;
+}
+
+export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, directors: readonly number[], applied: ReadonlySet<string> = new Set(), ageLean: (charAge: number) => number = () => 1): number[] {
+  const f = d.films;
+  const c = d.cast;
   const q = d.field('q');
   const r = stream(seed, Purpose.casting, film, q);
   const kindIdx = f.get('kind', film);
@@ -1042,73 +1520,8 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   // A sequel carries its characters on; a spin-off gives the best-reviewed supporting character the lead (§9.5).
   if (f.get('director', film) < 0) waitForLead(d, film, returningRows(d, film));
   const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
-  if (f.get('director', film) < 0) {
-    let best = -1;
-    let bestScore = -Infinity;
-    // You are in the studio's pool only if you have no answer on this film yet, and the studio's own roll looks at you.
-    // A studio asks at most one film a year, one open at a time, and only if your record supports it (§14.7).
-    const thisYear = yearOf(q);
-    const studio = f.get('studio', film);
-    const rawTrust = player(d).goodwill[studio] ?? 0;
-    const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
-    const frict = evaluateDirectorFriction(
-      rawTrust,
-      tend.riskAppetite,
-      budget,
-      p.get('prestige', playerId),
-      p.get('craft', playerId),
-    );
-    const youInPool = playerId >= 0 && frict.allowPitch && !player(d).directing.some((x) => x.film === film)
-      && !player(d).directing.some((x) => x.state === 'asked' || x.year === thisYear)
-      && (p.get('dirCredits', playerId) >= 1 || standingScore(standing(p, playerId)) >= DIRECTING_STANDING)
-      && stream(seed, Purpose.directOffer, film, q * 16 + 15).float() < STUDIO_DIRECT_ODDS;
-    // Money buys a wider search (part-08 §8.2): a tentpole sees twice the directors a micro-budget film does.
-    const seen = Math.round(14 + 14 * budgetReach(budget));
-    for (let k = 0; k < seen && directors.length; k++) {
-      const dI = r.pick(directors);
-      // You are never drawn here: the studio weighs you below, on your own stream.
-      if (busy(p, dI, mask) || dI === playerId) continue;
-      const sc = directorScore(p, f, dI, film, budget, kind, r);
-      if (sc > bestScore) { bestScore = sc; best = dI; }
-    }
-    // The studio also weighs you, on the same reading as any director (§14.7). Only when the studio's own roll looked at you.
-    // Your score has its own stream, so the NPC draws above do not depend on whether the studio looked at you.
-    if (youInPool && !busy(p, playerId, mask)) {
-      let sc = directorScore(p, f, playerId, film, budget, kind, stream(seed, Purpose.directOffer, film, q * 16 + 14));
-      if (frict.effectiveTrust < 0) {
-        sc += frict.effectiveTrust * 0.8;
-      }
-      if (sc > bestScore) { bestScore = sc; best = playerId; }
-    }
-    if (best < 0) { f.set('stage', film, STAGE.dead); return offered; }
-    if (best === playerId) {
-      // The studio picked you: ask, rather than assign. Your answer, or the default (decline), comes first.
-      pushItem(
-        d,
-        {
-          kind: 'directing',
-          film,
-          about: String(film),
-          options: [
-            new AcceptDirecting(film),
-            new CounterDirectingDeal(film),
-            new NegotiateFinalCut(film),
-            new DeclineDirecting(film),
-          ],
-          defaultIndex: 3,
-          deadline: q,
-        },
-        [],
-      );
-      setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked', year: yearOf(q) }] }));
-      d.emit('directing_offer', [playerId], { film, outcome: 'asked' });
-      return offered;
-    }
-    f.set('director', film, best);
-    p.set('booked', best, p.get('booked', best) | mask);
-  }
+  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, mask) !== 'ok') return offered;
   const director = f.get('director', film);
-  const gatekeeper = KIND_GATEKEEPER[kind];
   const slots = usualBillings(kind);
   // Whoever you name beyond the usual cast is one more part. Added parts come last, so the usual draws do not move.
   const usual = slots.length;
@@ -1116,78 +1529,14 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     const more = player(d).named.filter((x) => x.film === film && x.billing === billing).length - n;
     for (let k = 0; k < more; k++) slots.push(billing);
   });
-  // People the director already knows are put up for parts directly (§3.4).
-  const known: number[] = [];
-  for (const row of slotsOf(d.edges, director)) {
-    const o = d.edges.get('other', row);
-    if (d.edges.get('aff', row) >= 25 && d.edges.get('clash', row) === 0 && (p.get('role', o) & ROLE.actor) && (p.get('flags', o) & (FLAG.alive | FLAG.retired)) === FLAG.alive) known.push(o);
-  }
-  const fr = f.get('franchise', film);
-  const franchiseLead = fr >= 0 ? d.franchises.get('lead', fr) : -1;
-
+  const known = knownBy(d, director);
+  const franchiseLead = leadOf(d, film);
   const spinoff = (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0;
 
   f.set('cast0', film, c.size);
-  const playerDirects = f.get('director', film) === playerId;
   const openRows: number[] = []; // parts you left to the casting director
-  const usedNamed = new Set<number>();
+  const call: PartCall = { film, budget, r, pool, applied, ageLean, director, mask, known, franchiseLead, spinoff, canDie: true, playerDirects: director === playerId, askNamed: true, usedNamed: new Set(), openRows, offered };
   for (const [slot, { billing, type, charAge, was }] of breakdown(d, seed, film, slots).entries()) {
-    const extra = slot >= usual;
-    const strictness = r.uniform(0.15, 0.7);
-    const difficulty = clamp(27 + 20.5 * Math.log10(budget + 1) + r.gauss(0, 15) - (billing === 1 ? 10 : billing === 2 ? 24 : 0), 5, 95);
-    const feeCeiling = budget * (billing === 0 ? 0.3 : billing === 1 ? 0.09 : 0.02);
-    const candidates = new Set<number>();
-    const reserved = billing === 0 ? f.get('reserved', film) : -1;
-    if (reserved >= 0) candidates.add(reserved);
-    // A spin-off is someone else's film: the series lead doesn't compete for it.
-    if (billing === 0 && franchiseLead >= 0 && !spinoff) candidates.add(franchiseLead);
-    // Whoever played the character is asked back first (§9.5). A no, a clash or a booked calendar means a recast.
-    const returner = was >= 0 ? c.get('person', was) : -1;
-    if (returner >= 0) candidates.add(returner);
-    for (const k of known) if (r.chance(0.35)) candidates.add(k);
-    if (playerId >= 0 && applied.has(`${film}:${billing}`)) candidates.add(playerId);
-    const homeBand = band(charAge);
-    // A lead is cast carefully from many names; a bit part from the few faces in the room (§4.4).
-    const want = billing === 0 ? (budget < 12 ? 10 : 18) : billing === 1 ? 12 : 7;
-    let tries = 0;
-    while (candidates.size < want && tries < 60) {
-      tries++;
-      const b = pool.bands[clamp(homeBand + r.pick([-1, 0, 0, 1]), 0, 18)];
-      if (!b) continue;
-      // The more a film costs, the more its studio goes looking for a name to sell it with (§8.2).
-      const cand = sampleBand(b, r, billing < 2 && r.chance(budgetReach(budget) * (billing === 0 ? 0.8 : 0.4)));
-      if (cand < 0) continue;
-      // Casting reads who says yes to this kind of film (learned, by rejection, ≤ 2.5).
-      if (!r.chance(willingness(p, cand, kindIdx) / 2.5)) continue;
-      candidates.add(cand);
-    }
-    // §4.4 direct offers (Python's resolve_casting_path): you can be handed a part you did not apply for.
-    // Drawn on its own stream and added after the NPC sampling, so the casting draws of NPCs do not move.
-    // §4.4 path: a director who likes you (affinity 70 and up) can hand you a part outright. Only the margin decides the rest.
-    const directOnly = playerId >= 0 && !candidates.has(playerId)
-      && affinity(d.edges, director, playerId) >= DIRECTOR_AFFINITY_OFFER;
-    if (directOnly) candidates.add(playerId);
-    const scored: { id: number; u: number }[] = [];
-    for (const cand of candidates) {
-      if (busy(p, cand, mask) || cand === director || hasClash(d.edges, director, cand)) continue;
-      if ((p.get('flags', cand) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
-      const a = age(p, cand, q);
-      const gen: number[] = [];
-      const typ: number[] = [];
-      for (let k = 0; k < 10; k++) gen.push(p.get(`g${k}` as Col, cand));
-      for (let k = 0; k < 6; k++) typ.push(p.get(`t${k}` as Col, cand));
-      const fit = fitScore(charAge, a, gen[f.get('genre', film)] as number, typ[type] as number, strictness, gatekeeper, legibility(gen, typ));
-      const st = standing(p, cand);
-      const rel = 0.3 * affinity(d.edges, director, cand);
-      const recog = billing > 0 ? 0.3 * p.get('recognition', cand) : 0;
-      const baseQuote = quote(st, 50);
-      const askingQuote = (gatekeeper === 'indie' || gatekeeper === 'auteur') ? Math.min(baseQuote, feeCeiling * 1.1) : baseQuote;
-      const u = utility({ standing: st, gatekeeper, fit, craft: p.get('craft', cand), gift: p.get('gift', cand), relationship: rel + recog, quote: askingQuote, feeCeiling });
-      // How noisy the read in the room is: a tentpole's lead is a careful choice, a small film's isn't.
-      const noise = billing === 0 ? (budget < 12 ? 10 : 5) : billing === 1 ? 9 : 14;
-      scored.push({ id: cand, u: cand === reserved ? 1e6 : cand === returner ? 5e5 : u + noise * r.gumbel() });
-    }
-    scored.sort((x, y) => y.u - x.u);
     const row = c.add();
     c.set('film', row, film);
     c.set('person', row, -1);
@@ -1196,96 +1545,16 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     c.set('type', row, type);
     c.set('charAge', row, charAge);
     f.set('castN', film, f.get('castN', film) + 1);
-    let chosen = -1;
-    // A part you named is asked first (§14.3). A yes fills the slot; a no falls through to the usual casting.
-    let namedIdx = -1;
-    for (let ni = 0; ni < player(d).named.length; ni++) {
-      const n = player(d).named[ni]!;
-      if (n.film === film && n.billing === billing && !usedNamed.has(ni)) {
-        namedIdx = ni;
-        usedNamed.add(ni);
-        break;
-      }
-    }
-    const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
-    // You can book something else after naming yourself: check your calendar again when casting runs.
-    const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), f.get('quarters', film), film) !== null;
-    if (!extra && (!named || selfBusy) && playerDirects) openRows.push(row);
-    if (named && !selfBusy && living(p, named.person)) {
-      const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, named.person)) / 100, r.gauss());
-      // A salary you offer replaces the standard fee (§14.11). The budget takes the difference, so it is not counted twice.
-      const offer = named.salary ?? theFee;
-      c.set('fee', row, offer);
-      // You are always a yes. Anyone else reads the offer as any NPC would, and a busy person cannot take it.
-      const says = named.person === playerId || (!busy(p, named.person, mask) && roleAppeal(d, named.person, film, billing, offer, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel());
-      if (says) {
-        // A usual part's standard fee is already in the budget. An added part's whole fee is new money.
-        const more = extra ? offer : offer - theFee;
-        if (more !== 0) changeBudget(d, film, Math.max(0, f.get('budget', film) + more));
-        if (extra) {
-          f.set('extraPay', film, f.get('extraPay', film) + offer);
-          const rise = ensembleChaos(bankability(standing(p, named.person), 50));
-          f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
-        }
-        new TakeRole(row, named.person).apply(d);
-        continue;
-      }
-      learn(p, named.person, kindIdx, false);
-    }
-    // Nobody else is cast in a part you added.
-    if (extra) continue;
-    for (const s of scored) {
-      const cand = s.id;
-      // A part you did not apply for is only offered outright, when it clears the margin (no audition).
-      if (cand === playerId && directOnly && !(s.u - difficulty > DIRECT_OFFER_MARGIN)) continue;
-      if (!(s.u - difficulty > DIRECT_OFFER_MARGIN || r.chance(offerProbability(s.u, difficulty)))) continue;
-      const theFee = fee(billing === 0 ? 'lead' : billing === 1 ? 'supporting' : 'bit', budget, standingScore(standing(p, cand)) / 100, r.gauss());
-      if (chosen < 0) {
-        c.set('fee', row, theFee);
-        if (cand === playerId) {
-          chosen = cand;
-          c.set('person', row, cand);
-          c.set('pending', row, 1);
-          if (directOnly) c.set('flags', row, c.get('flags', row) | DIRECT_FLAG);
-          if (cand === returner) c.set('flags', row, c.get('flags', row) | CAST_FLAGS.returning);
-          offered.push(row);
-          continue; // keep looking for the person next in line
-        }
-        if (roleAppeal(d, cand, film, billing, theFee, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel()) {
-          new TakeRole(row, cand).apply(d);
-          chosen = cand;
-          break;
-        }
-        learn(p, cand, kindIdx, false); // an NPC's pass teaches the town too
-      } else if (cand !== playerId) {
-        c.set('alt', row, cand);
-        break;
-      }
-    }
-    if (billing === 0 && chosen < 0) {
-      // A greenlit film settles for the best lead who will say yes, with no offer roll (§5.2's
-      // cascade). DESIGN.md notes this as the one place the offer odds are bypassed.
-      for (const s of scored) {
-        if (s.id === playerId || busy(p, s.id, mask)) continue;
-        const theFee = fee('lead', budget, standingScore(standing(p, s.id)) / 100, r.gauss());
-        if (roleAppeal(d, s.id, film, 0, theFee, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel()) {
-          c.set('fee', row, theFee);
-          new TakeRole(row, s.id).apply(d);
-          chosen = s.id;
-          break;
-        }
-      }
-    }
-    if (billing === 0 && chosen < 0) {
-      f.set('stage', film, STAGE.dead);
-      p.set('booked', director, p.get('booked', director) & ~mask);
-      return offered.filter((x) => c.get('film', x) !== film);
-    }
+    if (!fillPart(d, seed, call, row, slot, billing, type, charAge, was, slot >= usual)) return offered.filter((x) => c.get('film', x) !== film);
+  }
+  if (f.get('honours', film) & FILM_FLAGS.teamup) {
+    offered.push(...inviteTeam(d, r, film, director, mask));
+    dropEmptyTeamup(d, film);
   }
   const filled = openRows.filter((row) => c.get('person', row) >= 0).length;
   if (filled > 0 && f.get('stage', film) !== STAGE.dead) d.emit('cast_filled', [playerId], { film, open: filled });
   // Any job you left open is filled when casting runs, the writer included (§7.5).
-  if (playerDirects && f.get('stage', film) !== STAGE.dead && f.get('writer', film) < 0) autoWriter(d, film);
+  if (call.playerDirects && f.get('stage', film) !== STAGE.dead && f.get('writer', film) < 0) autoWriter(d, film);
   // The script has to be rewritten for the people you added. It comes after the writer, whose draft this is.
   if (f.get('stage', film) !== STAGE.dead && partSizes(d, film).added > 0) requireRewrite(d, film);
   if (f.get('stage', film) === STAGE.casting) f.set('stage', film, STAGE.booked);
@@ -1295,13 +1564,14 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
 /**
  * The player's applications this quarter (§3.1 "applications go out"). NPCs reach casting through
  * the coarse exposure sample; the player, at full grain (world-sim §3.2 L0), applies to specific
- * parts. How many follows the same exposure rule (three, times the agent factor; half under side
- * work; none lying low). Which ones follows the player's own weights over each part's facts (a big
- * agency blends in its own) and each part's age, which the breakdown states. §4.4 / §4.9: fewer go
- * out when fewer of this quarter's parts are your age. "Fewer" is measured against the age these
- * parts suit best, so it moves with what the world is making.
+ * parts. How many follows the same exposure rule (three, times the agent factor; none lying low).
+ * A quarter you are working in, booked or under side work, gets half as many tries, among the parts
+ * that fit your calendar (open-calendar §3.1, the user's rule, 2026-11-27: some, and fewer than when
+ * looking; none can go out when every open part clashes). Which ones follows the player's own weights over each part's facts (a big
+ * agency blends in its own) and each part's age, which the breakdown states. §4.9: your age decides
+ * which parts you go for, never how many.
  */
-function applications(d: WorldDraft, seed: number): Set<string> {
+export function applications(d: WorldDraft, seed: number): Set<string> {
   const out = new Set<string>();
   const pl = player(d);
   if (pl.id < 0 || pl.endedAt !== null || pl.stance === 'low') return out;
@@ -1314,10 +1584,8 @@ function applications(d: WorldDraft, seed: number): Set<string> {
   const baseSubmissions = (3 + heatLift) * af;
   const variance = r.gauss(0, 1.25);
   let n = Math.max(2, Math.round(baseSubmissions + variance));
-  if (pl.stance === 'side') n = Math.max(1, Math.floor(n / 2));
+  if (pl.stance === 'side' || busy(p, pl.id, 1)) n = Math.max(1, Math.floor(n / 2));
   const myAge = age(p, pl.id, q);
-  /** The age of every part being cast. */
-  const partAges: number[] = [];
   const w = submitWeights(p, pl.id);
   const st = standingScore(standing(p, pl.id));
   const myQuote = quote(standing(p, pl.id), 50);
@@ -1326,7 +1594,6 @@ function applications(d: WorldDraft, seed: number): Set<string> {
     if (f.get('stage', film) !== STAGE.casting) continue;
     const fk = KINDS[f.get('kind', film)] as FilmKind;
     const parts = breakdown(d, seed, film, usualBillings(fk));
-    for (const part of parts) partAges.push(part.charAge);
     if (busy(p, pl.id, bookingMask(q, f.get('start', film), f.get('quarters', film)))) continue;
     for (const billing of [0, 1, 2]) {
       // How many of these parts there are, each counted by what its age leaves of your chance.
@@ -1340,16 +1607,112 @@ function applications(d: WorldDraft, seed: number): Set<string> {
       options.push([`${film}:${billing}`, reach * suits * Math.exp(1.5 * want)]);
     }
   }
-  const supply = (a: number): number => partAges.reduce((s, c) => s + ageOdds(c, a), 0);
-  let best = 0;
-  for (let a = 18; a <= 90; a++) best = Math.max(best, supply(a));
-  n = best > 0 ? Math.round((n * supply(myAge)) / best) : 0;
   for (let k = 0; k < n && options.length; k++) {
     const key = pickWeighted(r, options);
     out.add(key);
     options.splice(options.findIndex(([x]) => x === key), 1);
   }
   return out;
+}
+
+/**
+ * §4.9: how a part's age moves your name toward or away from it. It averages 1 over this quarter's parts, so your
+ * age decides which parts you come to mind for, never how many.
+ */
+function ageLeaning(d: WorldDraft, seed: number): (charAge: number) => number {
+  const you = player(d).id;
+  if (you < 0) return () => 0;
+  const mine = age(d.people, you, d.field('q'));
+  let sum = 0;
+  let n = 0;
+  for (const film of d.field('live')) {
+    if (d.films.get('stage', film) !== STAGE.casting) continue;
+    for (const part of breakdown(d, seed, film, usualBillings(KINDS[d.films.get('kind', film)] as FilmKind))) {
+      sum += ageOdds(part.charAge, mine);
+      n++;
+    }
+  }
+  return (charAge) => (sum > 0 ? (ageOdds(charAge, mine) * n) / sum : 0);
+}
+
+/** People the director already knows, put up for parts directly (§3.4). */
+function knownBy(d: WorldDraft, director: number): number[] {
+  const p = d.people;
+  const known: number[] = [];
+  for (const row of slotsOf(d.edges, director)) {
+    const o = d.edges.get('other', row);
+    if (d.edges.get('aff', row) >= 25 && d.edges.get('clash', row) === 0 && (p.get('role', o) & ROLE.actor) && (p.get('flags', o) & (FLAG.alive | FLAG.retired)) === FLAG.alive) known.push(o);
+  }
+  return known;
+}
+
+function leadOf(d: WorldDraft, film: number): number {
+  const fr = d.films.get('franchise', film);
+  return fr >= 0 ? d.franchises.get('lead', fr) : -1;
+}
+
+/**
+ * Someone leaves a film before it is shot (part-11: they died or retired). Their part goes empty and is flagged, their
+ * quarters on it are freed, and the next casting step refills it like any part. A lost director leaves the film without
+ * one; the next casting step picks another. Returns whether they were on it.
+ */
+export function leaveFilm(d: WorldDraft, film: number, person: number, cause: 'died' | 'retired' | 'overrun'): boolean {
+  const f = d.films;
+  const c = d.cast;
+  const mask = bookingMask(d.field('q'), f.get('start', film), f.get('quarters', film));
+  let billing = -2;
+  if (f.get('director', film) === person) { f.set('director', film, -1); billing = -1; }
+  for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) {
+    if (c.get('person', row) !== person) continue;
+    c.set('person', row, -1);
+    c.set('alt', row, -1);
+    c.set('pending', row, 0);
+    c.set('flags', row, (c.get('flags', row) & ~(CAST_FLAGS.direct | CAST_FLAGS.returning)) | CAST_FLAGS.vacant);
+    billing = c.get('billing', row);
+  }
+  if (billing === -2) return false;
+  freeQuarters(d, person, mask);
+  const pid = player(d).id;
+  const yours = pid >= 0 && (f.get('director', film) === pid || holdersOn(d, film).has(pid));
+  const shooting = f.get('stage', film) === STAGE.shooting;
+  if (yours || d.near(person)) d.emit('left_film', yours ? [person, pid] : [person], { film, billing, cause, ...(shooting ? { shooting } : {}) });
+  return true;
+}
+
+/**
+ * Parts left empty on a film already cast, and a lost director, refilled by the same casting as any part (§4.4). Each
+ * empty part is tried once: a lead nobody will play ends the film, as it does in first casting.
+ */
+function recast(d: WorldDraft, seed: number, film: number, pool: Pool, directors: readonly number[], applied: ReadonlySet<string>, ageLean: (charAge: number) => number): number[] {
+  const f = d.films;
+  const c = d.cast;
+  const q = d.field('q');
+  const offered: number[] = [];
+  const r = stream(seed, Purpose.recast, film, q);
+  const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
+  // The studio does not put a film already in production to you: it picks among the directors free for it.
+  const canDie = f.get('stage', film) !== STAGE.shooting;
+  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, mask, false, canDie) === 'dead' && canDie) return offered;
+  const director = f.get('director', film);
+  const cast0 = f.get('cast0', film);
+  const call: PartCall = {
+    film, budget: f.get('budget', film), r, pool, applied, ageLean, director, mask, known: knownBy(d, director), franchiseLead: leadOf(d, film),
+    spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, canDie, playerDirects: director === player(d).id, askNamed: false, usedNamed: new Set(), openRows: [], offered,
+  };
+  for (let row = cast0, end = cast0 + f.get('castN', film); row < end; row++) {
+    if (!(c.get('flags', row) & CAST_FLAGS.vacant)) continue;
+    c.set('flags', row, c.get('flags', row) & ~CAST_FLAGS.vacant);
+    if (!fillPart(d, seed, call, row, row - cast0, c.get('billing', row), c.get('type', row), c.get('charAge', row), -1, false)) return offered.filter((x) => c.get('film', x) !== film);
+  }
+  return offered;
+}
+
+/** Whether a cast film has an empty part or no director to refill. */
+function needsRecast(d: WorldDraft, film: number): boolean {
+  const f = d.films;
+  if (f.get('director', film) < 0) return true;
+  for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) if (d.cast.get('flags', row) & CAST_FLAGS.vacant) return true;
+  return false;
 }
 
 /** The casting system: cast every film greenlit this quarter; batch the player's offers. */
@@ -1362,9 +1725,15 @@ export function casting(d: WorldDraft, seed: number): void {
   for (let i = 0; i < p.size; i++) if ((p.get('role', i) & ROLE.director) && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) directors.push(i);
   const offered: number[] = [];
   const applied = applications(d, seed);
+  const ageLean = ageLeaning(d, seed);
   for (const film of d.field('live')) {
     if (f.get('stage', film) !== STAGE.casting) continue;
-    offered.push(...castFilm(d, seed, film, pool, directors, applied));
+    offered.push(...castFilm(d, seed, film, pool, directors, applied, ageLean));
+  }
+  // Parts someone left on films already cast are refilled now, before cameras roll.
+  for (const film of d.field('live')) {
+    const stage = f.get('stage', film);
+    if ((stage === STAGE.booked || stage === STAGE.shooting) && needsRecast(d, film)) offered.push(...recast(d, seed, film, pool, directors, applied, ageLean));
   }
   const live = offered.filter((row) => d.cast.get('pending', row) === 1 && f.get('stage', d.cast.get('film', row)) !== STAGE.dead);
   if (!live.length) return;
@@ -1375,9 +1744,9 @@ export function casting(d: WorldDraft, seed: number): void {
     const film = d.cast.get('film', row);
     const dir = f.get('director', film);
     const id = d.emit('offer', [pid, ...(dir >= 0 ? [dir] : [])], {
-      film, row, billing: d.cast.get('billing', row), fee: d.cast.get('fee', row), start: f.get('start', film), quarters: f.get('quarters', film),
+      film, row, billing: d.cast.get('billing', row), fee: d.cast.get('fee', row) * leadAsk(d, row, pid, pid), start: f.get('start', film), quarters: f.get('quarters', film),
       kind: f.get('kind', film), genre: f.get('genre', film), budget: f.get('budget', film), studio: f.get('studio', film), director: dir,
-      installment: f.get('installment', film), via: applied.has(`${film}:${d.cast.get('billing', row)}`) ? 'applied' : (d.cast.get('flags', row) & DIRECT_FLAG) ? 'direct' : 'seen',
+      installment: f.get('installment', film), via: applied.has(`${film}:${d.cast.get('billing', row)}`) ? 'applied' : (d.cast.get('flags', row) & CAST_FLAGS.direct) ? 'direct' : 'seen',
     });
     offers[row] = id;
     ids.push(id);

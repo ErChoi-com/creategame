@@ -107,7 +107,9 @@ The escape valves are real too: residuals from a deep filmography (§10.1), a fr
 
 Health curves bend. Insurance gets harder. The late-career renaissance is available but conditional: it requires banked `Prestige`, a live `Rolodex`, and an `Archetype` pivot made in advance (§4.9).
 
-Death can arrive mid-project. The film gets completed with a double, a rewrite, or — in the synthetic era — your licensed likeness. Posthumous awards carry the largest `NarrativeBonus` in the game (+20), which is bleak and accurate.
+Death can arrive mid-project. The film gets completed with a double, a rewrite, or — in the synthetic era — your licensed likeness.
+
+*(mogul-features step 2, built.)* Death and retirement reach the films people are booked on. Before a film starts shooting, whoever dies or retires leaves it, and the part is recast by the same casting as any part; a lost lead nobody will play ends the film, as in first casting. Mid-shoot, a dead lead or director stops the film for a quarter while the part is recast, and what was already shot with the lead is paid again. Anyone else is finished around, and a retiree finishes the job they started. Posthumous awards carry the largest `NarrativeBonus` in the game (+20), which is bleak and accurate.
 
 ## 11.8 The obituary
 

@@ -14,13 +14,16 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Game, type CreateOptions } from '../src/game/game.ts';
-import { playerActions } from '../src/game/playeractions.ts';
+import { BudgetAction, playerActions } from '../src/game/playeractions.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { SHOOT_STYLES } from '../src/director/shoot_style.ts';
+import { GENRES } from '../src/actor/persona.ts';
+import { KINDS } from '../src/actor/ambition.ts';
+import { genreTrait } from '../src/genre/traits.ts';
 import { handle, server, TOOLS } from '../mcp/play/server.ts';
 
 export type Move =
-  | { op: 'perform'; id: string }
+  | { op: 'perform'; id: string; budget?: number }
   | { op: 'answer'; item: string; option: string }
   | { op: 'advance' }
   | { op: 'stance'; key: string }
@@ -90,8 +93,9 @@ export function declare(cov: Coverage): void {
   let parsed = 0;
   for (const file of readdirSync(fileURLToPath(SRC))) {
     const text = readFileSync(new URL(file, SRC), 'utf-8');
-    classes += [...text.matchAll(/class \w+ extends WorldAction\b/g)].length;
-    for (const m of text.matchAll(/class \w+ extends WorldAction \{\s*readonly key = '(\w+)'/g)) { parsed++; cov.see(`action:${m[1]}`); }
+    // A shared abstract base (BudgetAction) is not an action of its own.
+    classes += [...text.matchAll(/^(?:export )?class \w+ extends (?:World|Budget)Action\b/gm)].length;
+    for (const m of text.matchAll(/^(?:export )?class \w+ extends (?:World|Budget)Action \{\s*readonly key = '(\w+)'/gm)) { parsed++; cov.see(`action:${m[1]}`); }
   }
   if (!parsed || parsed !== classes) throw new Error(`fuzz: found ${classes} action classes but read ${parsed} keys; fix declare()`);
   const kinds = /export type ItemKind =([^;]+);/.exec(readFileSync(new URL('player.ts', SRC), 'utf-8'))?.[1]?.match(/\w+/g);
@@ -180,7 +184,7 @@ function performable(g: Game): Map<string, { key: string }> {
 /** Applies one move to a game. Throws whatever the engine throws. */
 export function applyMove(g: Game, m: Move): void {
   switch (m.op) {
-    case 'perform': checkPlain(g.perform(m.id), 'perform news'); return;
+    case 'perform': checkPlain(g.perform(m.id, m.budget), 'perform news'); return;
     case 'answer': checkPlain(g.answer(m.item, m.option), 'answer news'); return;
     case 'advance': checkPlain(g.advance(), 'advance'); return;
     case 'stance': g.setStance(m.key as never); return;
@@ -405,9 +409,13 @@ const answers = (g: Game, item: ReturnType<Game['inbox']>[number]): Choice[] => 
   return { move, units: [`option:${item.kind}: ${shapeOf(a)}`, `action:${a.key}`, `kind:${item.kind}`] };
 });
 
-const performs = (g: Game): Choice[] => g.availableActions().filter((a) => a.blocked === null).map((a) => {
+/** Budgets to try in $M: nothing, the smallest there is, ordinary sizes, the biggest asked for, and far past it. */
+const BUDGETS = [0, 0.001, 0.5, 2, 30, 120, 400, 100000];
+const performs = (g: Game): Choice[] => g.availableActions().filter((a) => a.blocked === null).flatMap((a) => {
   const x = performable(g).get(a.id)!;
-  return { move: { op: 'perform', id: a.id }, units: [`option:action: ${shapeOf(x)}`, `action:${x.key}`] };
+  const units = [`option:action: ${shapeOf(x)}`, `action:${x.key}`];
+  if (!(x instanceof BudgetAction)) return [{ move: { op: 'perform' as const, id: a.id }, units }];
+  return BUDGETS.filter((b) => g.preview(a.id, b).blocked === null).map((budget) => ({ move: { op: 'perform' as const, id: a.id, budget }, units: [...units, `budget:${budget}`] }));
 });
 
 /** Moves for films the player directs: casting, shoot style and the facade's shortcut methods. */
@@ -427,7 +435,7 @@ function directing(g: Game, r: () => number): Move[] {
   if (attach) out.push({ op: 'call', method: 'attachStar', args: [attach.film, (attach.person ?? attach.from)!] });
   const writer = offered.find((a) => a.key === 'hire_writer');
   if (writer) out.push({ op: 'call', method: 'hireWriter', args: [writer.film, writer.person!] });
-  out.push({ op: 'call', method: 'developProject', args: ['micro'] }, { op: 'call', method: 'selfFinanceFilm', args: [] });
+  out.push({ op: 'call', method: 'developProject', args: [0.5] }, { op: 'call', method: 'selfFinanceFilm', args: [0.001] });
   return out;
 }
 
@@ -564,6 +572,31 @@ export function career(seed: number, profile: string, cfg: RunConfig, cov: Cover
       for (const i of copy.inbox()) for (const c of answers(copy, i)) if (!cov.count(c.units[0]!)) fork(c, copy, before);
     };
 
+    /**
+     * A lead in a studio's sequel, in the genre that sells the most toys this world, offered to someone with standing:
+     * the deal then offers merchandising points (mogul-features step 4). Every answer to the deal is tried in a copy.
+     */
+    const tryMerch = () => {
+      if (forked.has('merch')) return;
+      const w = g.state;
+      const take = w.player.inbox.flatMap((i) => i.options).find((o) => o.key === 'take_role' && o.blocked(w) === null && w.cast.get('billing', (o as unknown as { castRow: number }).castRow) <= 1);
+      const franchise = Array.from({ length: w.franchises.count }, (_, k) => k).find((k) => w.franchises.get('alive', k) && w.franchises.get('lead', k) !== me(g));
+      if (!take || franchise === undefined) return;
+      forked.add('merch');
+      const toys = GENRES.map((_, i) => i).sort((a, b) => genreTrait(w.seed, 'merchAppeal', b) - genreTrait(w.seed, 'merchAppeal', a))[0]!;
+      const item = w.player.inbox.find((i) => i.options.includes(take))!;
+      const film = w.cast.get('film', (take as unknown as { castRow: number }).castRow);
+      const before: Move[] = [
+        patchMe(g, famous),
+        { op: 'patch', table: 'franchises', id: franchise, fields: { playerOwned: 0 } },
+        { op: 'patch', table: 'films', id: film, fields: { franchise, genre: toys, kind: KINDS.indexOf('sequel') } },
+        { op: 'answer', item: item.id, option: take.id },
+      ];
+      const copy = forkOf(g);
+      try { for (const m of before) applyMove(copy, m); checkState(copy, cov); } catch (e) { moves.push(...before); throw e; }
+      for (const i of copy.inbox()) for (const c of answers(copy, i)) if (!cov.count(c.units[0]!)) fork(c, copy, before);
+    };
+
     checkState(g, cov);
     for (const m of PROFILES[profile]!(g)) play(m);
     let forksLeft = cfg.forks;
@@ -576,6 +609,7 @@ export function career(seed: number, profile: string, cfg: RunConfig, cov: Cover
         // Here, not once a step: one answer can raise the next question at once.
         tryClash(item.kind);
         trySequel();
+        tryMerch();
         const choices = answers(g, item);
         if (!choices.length) fail('dead-end', `${item.kind} ${item.id} has no open option`);
         explore(choices);
@@ -718,7 +752,8 @@ export function mcpSweep(cov: Coverage, rounds = 3): Failure | null {
         const item = look.inbox?.[0];
         if (item) { json('answer', { game_id: id, item_id: item.id, option_id: item.defaultOption }); continue; }
         const next = (look.actions as { id: string; group: string; blocked: string | null }[]).find((a) => !a.blocked && a.group === 'directing' && !tried.has(a.id));
-        if (next) { tried.add(next.id); json('perform', { game_id: id, action_id: next.id }); continue; }
+        // The actions that make a film of your size also take an amount; the rest refuse one.
+        if (next) { tried.add(next.id); json('perform', { game_id: id, action_id: next.id, ...(/^pitch$|^develop:project$|self_finance/.test(next.id) ? { budget: 2 } : {}) }); continue; }
         tried.clear();
         json('debug_patch', { game_id: id, table: 'people', id: player, fields: famous });
         json('advance', { game_id: id });

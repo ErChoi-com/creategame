@@ -48,7 +48,7 @@ describe('spin-offs', () => {
     g.debugger['g'].adopt(d.seal());
     const offered = g.availableActions().filter((a) => a.id === `sequel:self_finance:${k}` || a.id === `spinoff:self_finance:${k}`);
     expect(offered.map((a) => a.label)).toEqual(['Make the next sequel yourself', 'Make a spin-off yourself']);
-    g.perform(`spinoff:self_finance:${k}`);
+    g.perform(`spinoff:self_finance:${k}`, 20);
     const w = g.state;
     const film = w.player.bookings.at(-1)!.film;
     expect(w.films.get('franchise', film)).toBe(k);
@@ -88,7 +88,7 @@ describe('returning cast', () => {
     d.people.set('booked', pid, bookedBits);
     d.franchises.set('indisp', k, indisp);
     for (const film of d.field('live')) if (d.films.get('stage', film) === STAGE.casting) d.films.set('stage', film, STAGE.dead);
-    const film = newSequel(d, stream(g.state.seed, Purpose.casting, 999999, 1), k, 60, spinoff);
+    const film = newSequel(d, stream(g.state.seed, Purpose.casting, 999999, 1), k, 60, spinoff ? 'spinoff' : 'main');
     casting(d, g.state.seed);
     const w = d.seal();
     const rows = Array.from({ length: w.films.get('castN', film) }, (_, i) => w.films.get('cast0', film) + i);

@@ -13,7 +13,7 @@ import type { EventLog, WorldEvent } from '../core/events.ts';
 import { personName, plainTitles, studioName, type Titler } from '../core/names.ts';
 import { hashKey } from '../core/rng.ts';
 import { GENRES, GENRE_WORDS } from '../actor/persona.ts';
-import { yearOfQ } from './words.ts';
+import { festivalBuzzWord, festivalName, yearOfQ } from './words.ts';
 import { money } from './money.ts';
 const SLOTS = 24;
 
@@ -490,21 +490,25 @@ export function tradeArticles(
       const d = e.data;
       const filmId = num(d.film);
       const title = titled(filmId);
-      const fest = String(d.festival ?? 'cannes').toUpperCase();
-      const buzz = String(d.buzz ?? 'strong');
+      const fest = festivalName(d.festival).toUpperCase();
+      const buzz = festivalBuzzWord(num(d.buzz));
       const h = hashKey(seed, 701, e.id);
+      // A film with no buzz only premiered because a buyer picked it up: no ovation to report.
       const ovationMin = buzz === 'furious' ? 9 : buzz === 'strong' ? 6 : buzz === 'warm' ? 3 : 1;
+      const cheered = num(d.buzz) > 0;
 
       candidates.push({
-        priority: buzz === 'furious' ? 88 : 75,
+        priority: buzz === 'furious' ? 88 : cheered ? 75 : 55,
         article: {
           id: `trade-festival-${e.id}`,
           outlet: 'indiewire',
           outletName: OUTLET_NAMES.indiewire,
           kind: 'festival',
-          headline: `${fest} DISPATCH: '${title}' sparks ${buzz} ${ovationMin}-minute standing ovation`,
+          headline: cheered ? `${fest} DISPATCH: '${title}' draws a ${buzz} ${ovationMin}-minute standing ovation` : `${fest} DISPATCH: quiet premiere for '${title}', but a buyer bites`,
           byline: pick(BYLINES.indiewire, h),
-          snippet: `${fest} attendees erupted in thunderous applause as '${title}' made its world premiere.${d.acquired ? ' Buyers immediately initiated an aggressive midnight bidding war on the ground.' : ''}`,
+          snippet: cheered
+            ? `${buzz === 'furious' || buzz === 'strong' ? `${fest} attendees erupted in applause` : `${fest} gave a ${buzz} welcome`} as '${title}' made its world premiere.${d.acquired ? ' Buyers started a bidding war before the lights came up.' : ''}`
+            : `'${title}' played to a quiet room at ${fest}. A distributor picked it up anyway.`,
           isRumor: false,
           year,
           quarter: e.t % 4 + 1,
@@ -673,6 +677,28 @@ export function tradeArticles(
           headline: `The industry has turned: Hollywood pours capital into ${rose} as ${fell} falls out of favor`,
           byline: pick(BYLINES.variety, h),
           snippet: `Major studio heads are radically overhauling their slates, greenlighting an avalanche of ${rose} projects while systematically canceling development on ${fell} titles.`,
+          isRumor: false,
+          year,
+          quarter: e.t % 4 + 1,
+          personIds: [],
+        },
+      });
+    }
+
+    if (e.kind === 'studio_bankrupt') {
+      const sName = studioName(seed, num(e.data.studio));
+      const h = hashKey(seed, 977, e.id);
+      candidates.push({
+        // A studio going under is front-page news in any year, above a hit.
+        priority: 90,
+        article: {
+          id: `trade-bankrupt-${e.id}`,
+          outlet: 'variety',
+          outletName: OUTLET_NAMES.variety,
+          kind: 'scoop',
+          headline: `${sName} files for bankruptcy as lenders seize its film library`,
+          byline: pick(BYLINES.variety, h),
+          snippet: `With $${Math.round(num(e.data.debt))}M owed and nothing left to borrow against, ${sName}'s creditors take its back catalogue and write off the rest. The studio will go on, with a thinner slate.`,
           isRumor: false,
           year,
           quarter: e.t % 4 + 1,

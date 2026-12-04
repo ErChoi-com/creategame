@@ -48,6 +48,19 @@ export const Purpose = {
   writer: 25,
   /** Each part's type and age, as its breakdown states them (§4.4). */
   breakdown: 27,
+  /** How far each release opens from what was expected (part-09 §9.5). */
+  opening: 28,
+  /** The studio's own screening of a cut, which can be wrong. */
+  screening: 29,
+  /** Each series' personality, and each of its films' wobble. */
+  series: 30,
+  /** Refilling a part someone left on a film already cast. */
+  recast: 31,
+  /** Setbacks on a shoot: weather, stunts, equipment. */
+  setback: 32,
+  genreTrait: 33,
+  season: 34,
+  books: 35,
 } as const;
 
 function fmix32(h: number): number {

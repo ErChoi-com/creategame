@@ -52,7 +52,7 @@ describe('Game facade', () => {
   it('small work is always available to someone with a free quarter (§11.2)', () => {
     const g = Game.create({ seed: 14, background: 'stage_veteran', ambition: 'run', size: 'small', warmupYears: 2 });
     const ids = g.availableActions().map((a) => a.id);
-    expect(ids).toEqual(expect.arrayContaining(['small:background', 'small:commercial', 'small:theatre', 'small:student', 'short', 'seek_agent', 'pitch:indie']));
+    expect(ids).toEqual(expect.arrayContaining(['small:background', 'small:commercial', 'small:theatre', 'small:student', 'short', 'seek_agent', 'pitch']));
   });
 
   it('enforces one booking per quarter', () => {

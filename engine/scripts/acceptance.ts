@@ -98,7 +98,7 @@ function report(all: CareerStats[]): void {
   const quarters = sum((c) => c.quartersTo60);
   const offers = sum((c) => c.offersBy.applied + c.offersBy.direct + c.offersBy.seen);
   console.log(`\nOffers before 60: offers per year ${((4 * offers) / quarters).toFixed(1)} (applied ${pct(sum((c) => c.offersBy.applied), offers)}, direct ${pct(sum((c) => c.offersBy.direct), offers)}, seen ${pct(sum((c) => c.offersBy.seen), offers)}); parts taken per year ${((4 * sum((c) => c.partsTaken)) / quarters).toFixed(2)}; bit parts among parts taken, once a star ${pct(sum((c) => c.starBitParts), sum((c) => c.partsTaken))}`);
-  // §4.4 says offers fall hard with age past the mid-40s, and that some quarters bring none.
+  // §4.9: age decides which parts come, not how many; §4.4: some quarters bring none.
   console.log('  by age, stars apart from everyone else (quarters played; share with no offer; offers per year):');
   AGE_BANDS.forEach(([from, to], k) => {
     const cell = (j: number): string => {

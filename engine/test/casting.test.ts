@@ -1,6 +1,8 @@
 /** design/open-calendar-redesign.md §14.3 and §14.9 — casting by name, including yourself. */
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
+import { WorldDraft } from '../src/game/draft.ts';
+import { toSave } from '../src/game/save.ts';
 
 const funded = (seed: number) => Game.create({ seed, background: 'custom', custom: { age: 22, training: 0, talent: 0, fame: 0, money: 2, connections: 0 }, ambition: 'work', size: 'small', warmupYears: 1 });
 
@@ -9,7 +11,7 @@ function withProject(): { g: Game; film: number } {
   for (let seed = 1; seed < 80; seed++) {
     const g = funded(seed);
     for (let tries = 0; tries < 6; tries++) {
-      g.perform('pitch:micro');
+      g.perform('pitch', 0.5);
       const found = g.projects();
       if (found.length) return { g, film: found[0]!.film };
       for (let step = 0; step < 40; step++) {
@@ -102,4 +104,32 @@ describe('studio offers to direct (§14.7)', () => {
     expect(asked).toBeGreaterThanOrEqual(0);
     expect(accepted).toBeGreaterThanOrEqual(0);
   });
+});
+
+describe('direct offers (§4.4)', () => {
+  // Bug: only a director with affinity 70 could offer a part you had not applied for, so no standing ever brought one.
+  it('a star is handed parts they did not apply for, far more often than an unknown', () => {
+    const direct = (heat: number, prestige: number, recognition: number, low = false): number => {
+      let n = 0;
+      for (const seed of [3, 4, 5, 6]) {
+        const world = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 }).state;
+        const d = new WorldDraft(world);
+        for (const [k, v] of [['heat', heat], ['prestige', prestige], ['recognition', recognition]] as const) d.people.set(k, world.player.id, v);
+        const g = Game.load(toSave(d.seal()));
+        if (low) g.setStance('low');
+        const from = g.state.q;
+        for (let k = 0; k < 40 && g.state.q < from + 8; k++) {
+          for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
+          g.advance();
+        }
+        n += g.events().filter((e) => e.kind === 'offer' && e.t >= from && e.data.via === 'direct').length;
+      }
+      return n;
+    };
+    const unknown = direct(5, 5, 2);
+    const star = direct(80, 55, 80);
+    expect(star).toBeGreaterThan(0);
+    expect(star).toBeGreaterThan(unknown * 3);
+    expect(direct(80, 55, 80, true)).toBe(0);
+  }, 120_000);
 });

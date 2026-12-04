@@ -9,12 +9,17 @@ import { AMBITIONS, KINDS } from '../actor/ambition.ts';
 import { GENRES, TYPES } from '../actor/persona.ts';
 import { personName, studioName } from '../core/names.ts';
 import { titleOf } from './world.ts';
-import { pitchChance, chanceWords, directorSkill, directorCommand } from '../director/director.ts';
+import { chanceWords } from '../director/director.ts';
+import { backersFor, checkBudget, pitchOdds, pitchParts, townOf } from './pitching.ts';
+import { commandOf, skillOf } from './market.ts';
 import { projectDifficulty, packageStrength, greenlightProbability, momentumWords } from '../director/development.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
-import { calculateNegotiationLeverage } from '../leverage/deals.ts';
-import { productionValue, GENRE_CRITIC_BIAS } from '../actor/reception.ts';
+import { worldGenreTraits } from '../genre/traits.ts';
+import { releaseMarket, seasonFactor } from '../world/seasons.ts';
+import { kindBooks, worldBooks } from '../studio/books.ts';
+import { STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { calculateNegotiationLeverage, NET_BREAKEVEN } from '../leverage/deals.ts';
+import { productionValue, GENRE_CRITIC_BIAS, MARKETING_SHARE, RIGHTS_SHARE } from '../actor/reception.ts';
 import { slotsOf } from '../contacts/edges.ts';
 import { quarterName } from '../story/words.ts';
 import { fromSave, type SaveFile } from './save.ts';
@@ -157,8 +162,8 @@ export class EngineDebugger {
         // Mainstream clarity aliases
         actingSkill: p.get('craft', pid),
         naturalTalent: p.get('gift', pid),
-        directorSkill: directorSkill(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
-        directorCommand: directorCommand(p.get('craft', pid), p.get('gift', pid), p.get('prestige', pid)),
+        directorSkill: skillOf(p, pid, w.norms),
+        directorCommand: commandOf(p, pid),
       },
       ambitions: Object.fromEntries(AMBITIONS.map((a, i) => [a, Math.round(p.get(`w${i}` as any, pid) * 1000) / 1000])),
       genreAffinities: Object.fromEntries(GENRES.map((g, i) => [g, Math.round(p.get(`g${i}` as any, pid) * 10) / 10])),
@@ -275,6 +280,7 @@ export class EngineDebugger {
     const kindIdx = s.get('kind', studioId);
     const kind = STUDIO_KINDS[kindIdx];
     const tend = studioTendencies(w.seed, studioId, kindIdx);
+    const sizes = kind ? studioSizes(kind, s.get('sizeShift', studioId)).budget : null;
     const trust = w.player.goodwill[studioId] ?? 0;
     const inJail = trust <= -15;
 
@@ -290,10 +296,13 @@ export class EngineDebugger {
       studioId,
       name: studioName(w.seed, studioId),
       category: kind?.key ?? 'studio',
-      budgetRange: kind?.budget ?? [1, 50],
+      budgetRange: sizes?.map((x) => Math.round(x * 100) / 100) ?? [1, 50],
       filmsPerYear: kind?.filmsPerYear ?? 4,
       finances: {
         cash: s.get('cash', studioId),
+        /** What its older films pay it this year (studio/books.ts), and this world's rates for its kind. */
+        library: Math.round(s.get('library', studioId) * 10) / 10,
+        rates: Object.fromEntries(Object.entries({ ...kindBooks(w.seed, s.get('kind', studioId)), ...worldBooks(w.seed) }).map(([k, v]) => [k, Math.round(1000 * v) / 1000])),
       },
       tendencies: {
         riskAppetite: Math.round(tend.riskAppetite * 100) / 100,
@@ -367,6 +376,12 @@ export class EngineDebugger {
         byStage: stageCounts,
       },
       genreHeatLeaderboard: genreHeatMap,
+      /** What this world drew for each genre trait, inside each genre's range (genre/traits.ts). */
+      genreTraits: worldGenreTraits(w.seed),  // values only; the ranges are in genre/traits.ts
+      /** This year's moviegoing by quarter against the year's average of 1, and how films out together compete (world/seasons.ts). */
+      season: [0, 1, 2, 3].map((k) => Math.round(100 * seasonFactor(w.seed, w.q - (w.q % 4) + k)) / 100),
+      releaseMarket: Object.fromEntries(Object.entries(releaseMarket(w.seed)).map(([k, v]) => [k, Math.round(1000 * v) / 1000])),
+      typicalCrowd: w.norms?.crowd ?? null,
       eventLogSize: w.log.size,
     };
   }
@@ -416,40 +431,23 @@ export class EngineDebugger {
 
     switch (topic) {
       case 'pitch': {
-        const scale = (args.scale as string) || 'indie';
-        const budgets: Record<string, number> = { micro: 0.5, indie: 2.0, prestige: 12.0, studio: 30.0, tentpole: 120.0 };
-        const budget = budgets[scale] ?? 2.0;
-
-        const dirCredits = p.get('dirCredits', pid);
-        const avgCritic = dirCredits > 0 ? p.get('dirCriticSum', pid) / dirCredits : 0;
-        const stScore = (p.get('heat', pid) + p.get('prestige', pid) + p.get('affection', pid) - p.get('notoriety', pid) * 0.2);
-
-        let relationshipBonus = 0;
-        for (const row of slotsOf(w.edges, pid)) {
-          relationshipBonus += Math.max(0, w.edges.get('aff', row)) * 0.05;
-          if (w.edges.get('owed', row) > 0) relationshipBonus += 2.5 * w.edges.get('owed', row);
-        }
-        relationshipBonus = Math.min(relationshipBonus, 25);
-
-        const recordTerm = dirCredits > 0 ? 0.4 * (avgCritic - 55) + 4 * Math.min(dirCredits, 5) : 0;
-        const standingTerm = 0.55 * stScore;
-        const need = 30 + 14 * Math.log10(budget + 1);
-        const netLeverage = standingTerm + recordTerm + relationshipBonus - need;
-        const prob = pitchChance(stScore, dirCredits, avgCritic, relationshipBonus, budget);
-
+        const budget = checkBudget(args.budget === undefined ? 2 : Number(args.budget));
+        const town = townOf(w);
+        const backers = backersFor(town, pid, budget);
+        const prob = pitchOdds(town, pid, budget, backers);
+        const parts = pitchParts(town, pid, budget);
         return {
-          formula: 'P(pitch) = clamp(sigmoid(0.09 * (0.55 * Standing + Record + Relationship - Need)), 0.02, 0.9)',
-          scale,
+          formula: 'P(pitch) = trust at this size (pitchChance: standing, record and people who like you against 30 + 14·log10(budget+1)) × the readiest studio able to pay it (size stretch × cash)',
           budgetMillions: budget,
           breakdown: {
-            standingScore: Math.round(stScore * 10) / 10,
-            standingTerm: Math.round(standingTerm * 10) / 10,
-            directorCredits: dirCredits,
-            averageCriticRating: Math.round(avgCritic * 10) / 10,
-            recordTerm: Math.round(recordTerm * 10) / 10,
-            relationshipBonus: Math.round(relationshipBonus * 10) / 10,
-            budgetDifficultyNeed: Math.round(need * 10) / 10,
-            netLeverage: Math.round(netLeverage * 10) / 10,
+            standingScore: Math.round(parts.standing * 10) / 10,
+            budgetDifficultyNeed: Math.round(parts.need * 10) / 10,
+            averageCritic: Math.round(parts.avgCritic * 10) / 10,
+            peopleWhoLikeYou: Math.round(parts.relationship * 10) / 10,
+            trustAtThisSize: Math.round(parts.trust * 1000) / 1000,
+            directorCredits: p.get('dirCredits', pid),
+            studiosThatWillHearYou: backers.length,
+            readiestBackerCanPay: Math.round(backers.reduce((best, b) => Math.max(best, b.means), 0) * 1000) / 1000,
           },
           greenlightProbability: Math.round(prob * 1000) / 10,
           ratingWord: chanceWords(prob),
@@ -536,8 +534,8 @@ export class EngineDebugger {
         const script = Number(args.script ?? (film >= 0 ? w.films.get('script', film) : 65.0));
         const genre = (args.genre as string) || (film >= 0 ? GENRES[w.films.get('genre', film)] ?? 'drama' : 'drama');
         const pv = productionValue(budget);
-        const marketing = 0.45 * budget;
-        const breakEven = budget * 2.2;
+        const marketing = MARKETING_SHARE * budget;
+        const breakEven = budget * NET_BREAKEVEN;
 
         return {
           budgetMillions: budget,
@@ -550,10 +548,10 @@ export class EngineDebugger {
             genreCriticBias: GENRE_CRITIC_BIAS[genre] ?? 0,
           },
           profitShareModel: {
-            netPointsThreshold: `${breakEven.toFixed(2)}M (2.2x budget)`,
+            netPointsThreshold: `${breakEven.toFixed(2)}M (${NET_BREAKEVEN}x budget)`,
             firstDollarGrossThreshold: '$0.00 (all gross receipts from dollar one)',
             examplePayoutOn100MGross: {
-              fivePercentGrossPoints: `$${(100 * 0.05 * 0.62).toFixed(2)}M (guaranteed rental share)`,
+              fivePercentGrossPoints: `$${(100 * 0.05 * RIGHTS_SHARE).toFixed(2)}M (guaranteed rental share)`,
               fivePercentNetPoints: breakEven >= 100 ? '$0.00 (wiped out by budget & marketing)' : `$${((100 - breakEven) * 0.05).toFixed(2)}M`,
             },
           },
@@ -571,7 +569,6 @@ export class EngineDebugger {
 
   advanceUntil(condition: BreakpointCondition, maxQuarters = 24): BreakpointResult {
     const startQ = this.g.state.q;
-    let advanced = 0;
     const collectedNews: NewsView[] = [];
     if (condition.type === 'metric') {
       const ops = ['<', '<=', '>', '>=', '=='];
@@ -587,7 +584,7 @@ export class EngineDebugger {
       if (STAGE_NAMES[this.g.state.films.get('stage', film)] === want) throw new Error(`Film ${film} is already at stage ${want}.`);
     }
 
-    while (advanced < maxQuarters && !this.g.isOver()) {
+    while (this.g.state.q - startQ < maxQuarters && !this.g.isOver()) {
       // 1. Inspect inbox triggers
       const inbox = this.g.inbox();
       if (inbox.length > 0) {
@@ -630,9 +627,8 @@ export class EngineDebugger {
 
       // 2. Advance by one step
       const stepLogStart = this.g.state.log.size;
-      const adv = this.g.advance();
+      const adv = this.g.advance(1);
       collectedNews.push(...adv.news);
-      advanced++;
 
       // 3. Inspect newly emitted events
       const newEvents = this.g.events(stepLogStart);
@@ -802,7 +798,7 @@ export class EngineDebugger {
     const derived: Record<string, string> = {
       scandal: 'notoriety', fame: 'recognition', commercialBuzz: 'heat', criticalAcclaim: 'prestige', audienceAppeal: 'affection',
       actingSkill: 'craft', naturalTalent: 'gift', starPower: 'heat, prestige, affection or notoriety', score: 'heat, prestige, affection or notoriety',
-      directorSkill: 'craft, gift or prestige', directorCommand: 'craft, gift or prestige', ...(table === 'people' ? { age: 'born (birth year)' } : {}),
+      directorSkill: 'craft, gift, w5 or dirCredits', directorCommand: 'craft or dirCredits', ...(table === 'people' ? { age: 'born (birth year)' } : {}),
     };
     for (const col of Object.keys(fields)) {
       if (derived[col]) throw new Error(`'${col}' is calculated, not stored. Patch ${derived[col]} instead. Nothing was changed.`);

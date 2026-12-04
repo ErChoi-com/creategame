@@ -143,3 +143,38 @@ export function resolveEditCut(
 export function ensembleChaos(bankability: number): number {
   return 0.04 + (0.13 - 0.04) * Math.min(1, Math.max(0, bankability) / 100);
 }
+
+/**
+ * §7.6 / part-04 §4.7: how calm a film is before anyone is on set. It starts from budget pressure (`pressure`,
+ * studios.ts sizePressure: 0 at the bottom of the studio's range, 1 at its top, up to 2 past it).
+ */
+export function startingChaos(pressure: number, noise: number): number {
+  return clamp(0.15 + 0.3 * clamp(pressure, 0, 2) + noise, 0.05, 0.95);
+}
+
+/**
+ * §7.6: what the people add once cameras roll. `commandGap` is the world's typical director command minus this
+ * director's (points; a stronger hand calms the set), `clashes` counts director/lead pairs with a history of clashing,
+ * `coldness` is how much they dislike each other on average, 0 to 1.
+ */
+export function setChaos(commandGap: number, clashes: number, coldness: number): number {
+  return 0.006 * commandGap + 0.06 * clashes + 0.2 * clamp(coldness, 0, 1);
+}
+
+/** §7.6: chemistry on screen follows how the people feel about each other. Strangers read 50. `meanAff` is -100 to 100. */
+export function chemistry(meanAff: number, noise: number): number {
+  return clamp(50 + 0.3 * meanAff + noise, 0, 100);
+}
+
+/**
+ * §7.6 setbacks: the chance a shooting quarter loses days. A curve of the set's chaos, rare on a calm set and climbing
+ * steeply as it comes apart, plus the genre's own risk (`genre/traits.ts`: a range, drawn per world).
+ */
+export function setbackChance(chaos: number, genreRisk: number): number {
+  return clamp(chaos * chaos + genreRisk, 0, 0.5);
+}
+
+/** How bad a setback is: a draw from 0 to 1 scaled by the set's chaos. Above 1 the shoot loses a quarter, so only a set past 0.5 can. */
+export function setbackSeverity(u: number, chaos: number): number {
+  return u * (0.5 + chaos);
+}

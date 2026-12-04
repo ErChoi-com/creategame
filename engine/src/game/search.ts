@@ -5,11 +5,12 @@
  * that need them, and links between kinds cost at most one pass over a table.
  */
 import { personName, studioName } from '../core/names.ts';
+import { seriesWear, familyOf } from './series.ts';
 import { KINDS } from '../actor/ambition.ts';
 import { GENRES, TYPES, topIndex } from '../actor/persona.ts';
 import { quote, standingBand, standingScore } from '../actor/standing.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
+import { STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { living } from './market.ts';
 import { FILM_FLAGS, FLAG, ROLE, STAGE, titleOf, yearOf, type PEOPLE, type World } from './world.ts';
@@ -191,6 +192,7 @@ function films(w: World): Source {
       installment: num((i) => (f.get('franchise', i) >= 0 ? f.get('installment', i) : undefined), 'its number in a series'),
       sequel: yes((i) => f.get('installment', i) > 1),
       spinoff: yes(flag(FILM_FLAGS.spinoff)),
+      teamup: yes(flag(FILM_FLAGS.teamup)),
       selfFinanced: yes(flag(FILM_FLAGS.selfFinanced)),
       parts: num((i) => f.get('castN', i), 'cast size'),
       critic: result('critic'),
@@ -230,15 +232,69 @@ function studios(w: World): Source {
       directorJail: yes((i) => goodwill(i) <= -15),
       risk: num((i) => round(habit(i).riskAppetite, 2)),
       wantsStars: num((i) => round(habit(i).starReliance, 2)),
+      usualBudget: num((i) => {
+        const [lo, hi] = studioSizes(STUDIO_KINDS[w.studios.get('kind', i)]!, w.studios.get('sizeShift', i)).budget;
+        return round(Math.sqrt(lo * hi), 2);
+      }, 'the middle size in $M of the films it makes now'),
       notes: num((i) => round(habit(i).noteFrequency, 2)),
       released: num((i) => tally(i).out, 'films out'),
       franchises: num((i) => tally(i).series, 'series still running'),
+      cash: num((i) => round(w.studios.get('cash', i), 1), '$M in hand (studio-economy-plan §3)'),
+      library: num((i) => round(w.studios.get('library', i), 1), '$M its older films pay this year'),
     },
   };
 }
 
+/** One bid on a series, as the log has it: a sale, or a bid the owner turned down. */
+export interface SaleRow {
+  readonly franchise: number;
+  readonly title: string;
+  readonly year: number;
+  readonly outcome: 'sold' | 'declined' | 'refused';
+  /** Who bid. Absent on a turned-down bid logged before the bidder was recorded. */
+  readonly buyer?: string;
+  /** The studio that bid; absent when you did. */
+  readonly buyerStudioId?: number;
+  readonly seller?: string;
+  readonly sellerStudioId?: number;
+  readonly price: number;
+}
+
+const SALE_KINDS: Readonly<Record<string, SaleRow['outcome']>> = { franchise_sold: 'sold', buyout_declined: 'declined', buyout_refused: 'refused' };
+
+/** Every bid on any series (or on one), oldest first. */
+export function saleRows(w: World, only?: number): SaleRow[] {
+  const out: SaleRow[] = [];
+  for (const e of w.log.since(0)) {
+    const outcome = SALE_KINDS[e.kind];
+    const franchise = Number(e.data.franchise);
+    if (!outcome || (only !== undefined && franchise !== only)) continue;
+    const buyer = e.data.buyer === undefined ? undefined : Number(e.data.buyer);
+    // The player's own bid names a person, and the player is then the event's actor.
+    const yours = buyer !== undefined && e.actors.includes(buyer);
+    const seller = e.data.seller === undefined ? undefined : Number(e.data.seller);
+    out.push({
+      franchise, title: titleOf(w, w.franchises.get('first', franchise)), year: yearOf(e.t), outcome,
+      ...(buyer === undefined ? {} : yours ? { buyer: w.player.name } : { buyer: studioName(w.seed, buyer), buyerStudioId: buyer }),
+      ...(seller === undefined ? {} : { seller: studioName(w.seed, seller), sellerStudioId: seller }),
+      price: round(Number(e.data.price), 2),
+    });
+  }
+  return out;
+}
+
 function franchises(w: World): Source {
   const s = w.franchises;
+  /** Completed sales of each series, oldest first: the log is read once, and only if a sale is asked about. */
+  let sold: Map<number, SaleRow[]> | undefined;
+  const salesOf = (i: number): readonly SaleRow[] => {
+    if (!sold) {
+      sold = new Map();
+      for (const row of saleRows(w)) if (row.outcome === 'sold') (sold.get(row.franchise) ?? sold.set(row.franchise, []).get(row.franchise)!).push(row);
+    }
+    return sold.get(i) ?? [];
+  };
+  const last = (i: number): SaleRow | undefined => salesOf(i)[salesOf(i).length - 1];
   const id = (column: 'studio' | 'lead' | 'first') => (i: number): number => s.get(column, i);
   return {
     count: s.count,
@@ -254,8 +310,19 @@ function franchises(w: World): Source {
       lead: named(id('lead'), (x) => nameOf(w, x)),
       leadId: ref(id('lead')),
       alive: { type: 'yes/no', get: (i) => s.get('alive', i) !== 0 },
+      wear: num((i) => Math.round(seriesWear(w, i, w.q + 6) * 10) / 10 || 0, 'how tired its audience is of weak films, its universe included: 0 is not at all, below 0 lowers the next opening'),
       lastYear: num((i) => s.get('lastYear', i)),
       yours: yes((i) => s.get('playerOwned', i) !== 0, 'you own it'),
+      parent: named((i) => { const head = s.get('parent', i) - 1; return head >= 0 ? s.get('first', head) : -1; }, (f) => titleOf(w, f)),
+      parentId: ref((i) => s.get('parent', i) - 1, 'the head of its universe'),
+      subSeries: num((i) => (s.get('parent', i) ? 0 : familyOf(w, i).length - 1), 'series that spun off under it'),
+      sales: num((i) => salesOf(i).length, 'times it changed hands'),
+      lastSaleYear: num((i) => last(i)?.year),
+      lastBuyer: text((i) => last(i)?.buyer),
+      lastSeller: text((i) => last(i)?.seller),
+      lastPrice: num((i) => last(i)?.price, '$M'),
+      soldById: link((i, studio) => salesOf(i).some((r) => r.sellerStudioId === studio), 'this studio has sold it'),
+      boughtById: link((i, studio) => salesOf(i).some((r) => r.buyerStudioId === studio), 'this studio has bought it'),
     },
   };
 }

@@ -1,4 +1,4 @@
-/** part-04 §4.4 / §4.9: age slopes your work away; it never shuts a door. */
+/** part-04 §4.4 / §4.9: age decides which parts you get, never how many (user's rule, 2026-11). */
 import { describe, expect, it } from 'vitest';
 import { ageOdds } from '../src/actor/casting.ts';
 import { Game } from '../src/game/index.ts';
@@ -35,15 +35,21 @@ describe('age and casting', () => {
   });
 
   // Bug: age gates shut whole billings to the young, and with them off a star of 70 was offered the same work as at 30.
-  it('the same actor gets fewer offers at 75 than at 35, and still some', () => {
+  it('an older actor is offered older parts, and no fewer of them', () => {
     const count = { 35: 0, 75: 0 };
+    const partAge = { 35: 0, 75: 0 };
     for (const seed of [3, 4, 5, 6]) {
       const base = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
       base.adminSetPlayer({ heat: 45, prestige: 40 });
-      for (const age of [35, 75] as const) count[age] += offers(aged(base.save(), age)).length;
+      for (const age of [35, 75] as const) {
+        for (const [gap] of offers(aged(base.save(), age))) {
+          count[age]++;
+          partAge[age] += age - gap;
+        }
+      }
     }
-    expect(count[75]).toBeGreaterThan(0);
-    expect(count[75]).toBeLessThan(count[35] * 0.85);
+    expect(count[75]).toBeGreaterThan(count[35] * 0.75);
+    expect(partAge[75] / count[75]).toBeGreaterThan(partAge[35] / count[35] + 15);
   });
 
   // Bug: no part type but romantic started below 24, so with a public breakdown a 22-year-old drew half the offers.

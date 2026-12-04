@@ -21,6 +21,12 @@ export interface ReceptionInputs {
   readonly demand: number;
   /** Money spent that puts nothing on screen (parts added beyond the usual cast): a cost only. */
   readonly extraPay?: number;
+  /** A series' own audience (part-09 §9.5): the opening its record points to, and how much that counts (0..1). */
+  readonly series?: { readonly record: number; readonly weight: number };
+  /** How far the real opening lands from the expected one (`openingMiss`). 1 or omitted = as expected. */
+  readonly miss?: number;
+  /** The release date's share of the audience (part-08 §8.6): the season times the film's share of the screens. 1 or omitted = a typical quarter. */
+  readonly window?: number;
 }
 
 export interface Reception {
@@ -153,6 +159,40 @@ export function calculateMarketingShare(
   return Math.round(clamp(raw, 0.18, 0.82) * 1000) / 1000;
 }
 
+/**
+ * The expected opening, before luck (part-09 §9.5, "The opening and its forecast"). The one home of this
+ * number: releases, studio sequel decisions and sale prices all read it.
+ */
+export function expectedOpening(i: Pick<ReceptionInputs, 'budget' | 'starPower' | 'demand' | 'series' | 'window'>, marketingShare?: number): number {
+  // If marketingShare is explicitly passed, opening reflects promotional awareness:
+  // heavily promoted films gain an opening lift (up to +12%), while dumped films open softer.
+  // When marketingShare is omitted (parity test vectors), mktFactor is exactly 1.0.
+  const mktFactor = marketingShare !== undefined ? clamp(Math.pow(marketingShare / MARKETING_SHARE, 0.25), 0.82, 1.18) : 1.0;
+  const reach = i.budget * (0.92 + 0.005 * i.starPower + 0.005 * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1);
+  const s = i.series;
+  // A series opens partly on the people it already has: a blend of what the money reaches and what the record shows.
+  const base = s && s.weight > 0 && s.record > 0 ? Math.pow(reach, 1 - s.weight) * Math.pow(s.record, s.weight) : reach;
+  return base * mktFactor * (i.window ?? 1);
+}
+
+/** How long a film runs: its opening times this is its gross. */
+export function legsFor(audience: number, zeitgeist: number): number {
+  return clamp(1.7 + 0.048 * (audience - 50) + 0.032 * Math.pow(Math.max(0, zeitgeist - 70), 1.5), 1.15, 8);
+}
+
+/**
+ * How unsure an opening is (a log-scale spread). A wide release is easier to call, and none is certain.
+ * A series gets no extra certainty: in the research its smaller misses are mostly its size.
+ */
+export function openingSpread(budget: number): number {
+  return clamp(0.34 - 0.05 * clamp(Math.log10(Math.max(budget, 0.1) / 10), 0, 1.5), 0.15, 0.36);
+}
+
+/** The real opening against the expected one, from one standard normal. It averages exactly 1. */
+export function openingMiss(z: number, spread: number): number {
+  return Math.exp(spread * z - (spread * spread) / 2);
+}
+
 /** z = [postLuck, critic, audience, zeitgeist], each standard normal. */
 export function resolveReception(
   i: ReceptionInputs,
@@ -166,13 +206,9 @@ export function resolveReception(
   const audience = clamp(0.62 * quality + 0.17 * i.demand + 0.11 * i.starPower + 0.06 * (100 - quality) + 4.5 * z[2], 0, 100);
   const mShare = marketingShare ?? MARKETING_SHARE;
   const marketing = mShare * i.budget;
-  // If marketingShare is explicitly passed, opening reflects promotional awareness:
-  // heavily promoted films gain an opening lift (up to +12%), while dumped films open softer.
-  // When marketingShare is omitted (parity test vectors), mktFactor is exactly 1.0.
-  const mktFactor = marketingShare !== undefined ? clamp(Math.pow(mShare / MARKETING_SHARE, 0.25), 0.82, 1.18) : 1.0;
-  const opening = i.budget * (0.92 + 0.005 * i.starPower + 0.005 * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1) * mktFactor;
+  const opening = expectedOpening(i, marketingShare) * (i.miss ?? 1);
   const zeitgeist = audience + 0.5 * (i.demand - 50) + 12 * z[3];
-  const legs = clamp(1.7 + 0.048 * (audience - 50) + 0.032 * Math.pow(Math.max(0, zeitgeist - 70), 1.5), 1.15, 8);
+  const legs = legsFor(audience, zeitgeist);
   const gross = opening * legs;
   const cost = i.budget + (i.extraPay ?? 0) + marketing;
   const rShare = rightsShare ?? RIGHTS_SHARE;

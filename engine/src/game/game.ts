@@ -28,9 +28,10 @@ import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/w
 import { WorldDraft } from './draft.ts';
 import { changeLiving, setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
-import { payWords, playerActions, type PitchScale, HireWriter } from './playeractions.ts';
+import { payWords, playerActions, BudgetAction, HireWriter } from './playeractions.ts';
+import { checkBudget } from './pitching.ts';
 import { NameCast } from './market.ts';
-import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where } from './search.ts';
+import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where, saleRows, type SaleRow } from './search.ts';
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
@@ -60,7 +61,7 @@ function teamLines(w: World): string[] {
 export { BACKGROUNDS, CUSTOM };
 export type { BackgroundKey, CustomStart };
 
-export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null }
+export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null; /** Set only when perform() needs a budget in $M. */ readonly budget?: true }
 export interface ProjectSlot { readonly part: string; readonly person: string | null; readonly personId: number | null }
 export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly writer: string | null;
   /** Jobs the studio fills itself; every other job is yours to name or leave to autofill. */
@@ -90,6 +91,8 @@ export interface CreateOptions {
 }
 
 import { EngineDebugger } from './debugger.ts';
+import { setCash, setFloor } from './cash.ts';
+import { setStat } from './stats.ts';
 
 export class Game {
   private newsFrom: number;
@@ -135,7 +138,7 @@ export class Game {
       genreLane, typeLane, laneStrength: b.laneStrength, drive: 65, flags: FLAG.alive | FLAG.player,
     }, year);
     connectStart(d, b, id, year, r);
-    d.people.set('floor', id, SPENDING_MIN); // a new life starts at the least you can spend (§11.6 analog)
+    setFloor(d, id, SPENDING_MIN); // a new life starts at the least you can spend (§11.6 analog)
     const name = o.name?.trim() || personName(o.seed, id);
     d.set('player', newPlayerState(id, name, o.background, o.ambition));
     d.emit('debut', [id], { role: ROLE.actor, age: b.age, player: true, background: o.background, ambition: o.ambition, cash: Math.round(d.people.get('cash', id) * 1000) / 1000 });
@@ -307,7 +310,7 @@ export class Game {
     const w = this.w;
     if (id < 0 || id >= w.people.count) throw new Error(`no such person: ${id}`);
     const h = history(w.log, w.seed, id, w.people.get('born', id), this.titler);
-    return { name: personName(w.seed, id), age: yearOf(w.q) - w.people.get('born', id), alive: (w.people.get('flags', id) & FLAG.alive) !== 0, skill: Math.round(w.people.get('craft', id)), films: filmography(h), withYou: together(this.hist(), id) };
+    return { name: nameOf(w, id), age: yearOf(w.q) - w.people.get('born', id), alive: (w.people.get('flags', id) & FLAG.alive) !== 0, skill: Math.round(w.people.get('craft', id)), films: filmography(h, w.player.id), withYou: together(this.hist(), id) };
   }
 
   eras() {
@@ -336,9 +339,22 @@ export class Game {
     this.w = d.seal();
   }
 
-  perform(actionId: string): NewsView[] {
-    const a = playerActions(this.w).find((x) => x.id === actionId);
+  /** The listed action at the budget you name, in $M. Only the actions that make a film of your size take one, and they need it. */
+  private actionAt(actionId: string, budget: number | undefined) {
+    const a = playerActions(this.w, budget === undefined ? null : checkBudget(budget)).find((x) => x.id === actionId);
     if (!a) throw new Error(`no such action right now: ${actionId}`);
+    if (budget !== undefined && !(a instanceof BudgetAction)) throw new Error(`${actionId} takes no budget`);
+    return a;
+  }
+
+  /** What an action would be at this budget, the odds in words, without doing it. */
+  preview(actionId: string, budget?: number): ChoiceView {
+    return this.view(this.actionAt(actionId, budget));
+  }
+
+  perform(actionId: string, budget?: number): NewsView[] {
+    const a = this.actionAt(actionId, budget);
+    if (a instanceof BudgetAction && a.budget === null) throw new Error(`${actionId} needs a budget in $M, any amount: 0.5 is $500K, 120 is $120M`);
     const why = a.blocked(this.w);
     if (why) throw new Error(why);
     this.w = a.perform(this.w, this.rngFor(actionId)).state;
@@ -519,15 +535,15 @@ export class Game {
     const pid = d.field('player').id;
     if (pid < 0) throw new Error('No active player in world');
     const p = d.people;
-    if (mutations.cash !== undefined) p.set('cash', pid, mutations.cash);
-    if (mutations.heat !== undefined) p.set('heat', pid, clamp(mutations.heat, 0, 100));
-    if (mutations.prestige !== undefined) p.set('prestige', pid, clamp(mutations.prestige, 0, 100));
-    if (mutations.affection !== undefined) p.set('affection', pid, clamp(mutations.affection, 0, 100));
-    if (mutations.notoriety !== undefined) p.set('notoriety', pid, clamp(mutations.notoriety, 0, 100));
-    if (mutations.craft !== undefined) p.set('craft', pid, clamp(mutations.craft, 0, 100));
-    if (mutations.gift !== undefined) p.set('gift', pid, clamp(mutations.gift, 0, 100));
-    if (mutations.drive !== undefined) p.set('drive', pid, clamp(mutations.drive, 0, 100));
-    if (mutations.spendingFloor !== undefined) p.set('floor', pid, Math.max(0.06, mutations.spendingFloor));
+    if (mutations.cash !== undefined) setCash(d, 'person', pid, mutations.cash);
+    if (mutations.heat !== undefined) setStat(d, pid, 'heat', mutations.heat);
+    if (mutations.prestige !== undefined) setStat(d, pid, 'prestige', mutations.prestige);
+    if (mutations.affection !== undefined) setStat(d, pid, 'affection', mutations.affection);
+    if (mutations.notoriety !== undefined) setStat(d, pid, 'notoriety', mutations.notoriety);
+    if (mutations.craft !== undefined) setStat(d, pid, 'craft', mutations.craft);
+    if (mutations.gift !== undefined) setStat(d, pid, 'gift', mutations.gift);
+    if (mutations.drive !== undefined) setStat(d, pid, 'drive', mutations.drive);
+    if (mutations.spendingFloor !== undefined) setFloor(d, pid, Math.max(0.06, mutations.spendingFloor));
     this.w = d.seal();
     return {
       cash: p.get('cash', pid),
@@ -555,6 +571,12 @@ export class Game {
   /** Search people, films, studios or franchises by any field a player could know (search.ts). */
   find(kind: SearchKind, where: Where = {}, options: SearchOptions = {}): { total: number; rows: SearchRow[] } {
     return search(this.w, kind, where, options);
+  }
+
+  /** Who bid for a series (or for any), from whom, and for how much. */
+  franchiseSales(franchise?: number): SaleRow[] {
+    if (franchise !== undefined && !(franchise >= 0 && franchise < this.w.franchises.count)) throw new Error(`no such franchise: ${franchise}`);
+    return saleRows(this.w, franchise);
   }
 
   /** What each kind can be searched by. */
@@ -595,12 +617,12 @@ export class Game {
     return this.freshNews();
   }
 
-  selfFinanceFilm(): NewsView[] {
-    return this.perform('pitch:self_finance');
+  selfFinanceFilm(budget: number): NewsView[] {
+    return this.perform('pitch:self_finance', budget);
   }
 
-  developProject(scale: PitchScale): NewsView[] {
-    return this.perform(`develop:project:${scale}`);
+  developProject(budget: number): NewsView[] {
+    return this.perform('develop:project', budget);
   }
 
   polishScript(film: number): NewsView[] {
@@ -631,13 +653,18 @@ export class Game {
     return this.freshNews();
   }
 
-  /** Run the world until something needs an answer, or the year ends. Quiet quarters fold (§11.7). */
-  advance(): AdvanceResult {
+  /**
+   * Run the world until something needs an answer, or the year ends. Quiet quarters fold (§11.7).
+   * The calendar moves at most `quarters` quarters: a number you give is never passed (the user's rule, 2026-11-27).
+   */
+  advance(quarters = Infinity): AdvanceResult {
     if (this.isOver()) return { waiting: false, news: this.freshNews(), recap: null, over: true };
     if (this.w.player.inbox.length) return { waiting: true, news: this.freshNews(), recap: null, over: false };
     let recap: YearCard | null = null;
-    for (let guard = 0; guard < 8; guard++) {
+    let passed = 0;
+    for (let guard = 0; guard < 8 && passed < quarters; guard++) {
       const out = step(this.w);
+      if (out.result !== 'input') passed++;
       this.w = out.world;
       if (out.result === 'year') recap = yearCard(this.hist(), this.w.player.ambition, yearOf(this.w.q) - 1);
       if (out.result === 'input' || out.result === 'year' || this.isOver()) break;
@@ -718,7 +745,7 @@ export class Game {
   }
 
   private view(a: WorldAction): ChoiceView {
-    return { ...a.describe(this.w), blocked: a.blocked(this.w) };
+    return { ...a.describe(this.w), blocked: a.blocked(this.w), ...(a instanceof BudgetAction ? { budget: true as const } : {}) };
   }
 
   private rngFor(id: string) {
