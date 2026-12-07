@@ -117,7 +117,7 @@ reworked. Verdicts are the same as above. EXISTS means already built.
 Three facts decide most verdicts:
 - **No health stat (F20).** The toll of a transformation, method acting or a stunt is drive (and so
   condition), booked recovery quarters, and contact edges.
-- **TV is a film of kind `tv`, and its sequels are seasons (F18).** Renewal, spin-offs and franchise
+- **TV is a film of kind `tv`, and its sequels are seasons (F18).** (Fixed 2026-12-06: a show's later seasons are now kind `tv`, not `sequel`; every season starts a series and an unrenewed show is cancelled, part-05 §5.18.) Renewal, spin-offs and franchise
   sales already work for it. Episodes are not modelled, so any per-episode idea has nothing to act on.
 - **Crew are not people yet.** People hold six `ROLE` bits (actor, director, agent, producer, critic,
   writer). Bits 64 and 128 are free, enough for editor and composer. A cinematographer would need the

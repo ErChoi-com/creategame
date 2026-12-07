@@ -89,11 +89,13 @@ export interface PlayerState {
   readonly named: readonly NamedCast[];
   /** Studio offers to direct. Older saves have none. */
   readonly directing: readonly DirectingOffer[];
+  /** Last year's money as it was settled at year end, in $M: earned, kept after team and tax, spent on living. */
+  readonly lastYear: { readonly earned: number; readonly kept: number; readonly spent: number } | null;
 }
 
 export function newPlayerState(id: number, name: string, background: string, ambition: Ambition): PlayerState {
   return {
     id, name, background, ambition, refocusedAt: null, stance: 'audition', inbox: [], bookings: [], offers: {}, goodwill: {},
-    itemSeq: 0, endedAt: null, endReason: null, campaign: null, awayYear: -1, team: NO_TEAM, named: [], directing: [],
+    itemSeq: 0, endedAt: null, endReason: null, campaign: null, awayYear: -1, team: NO_TEAM, named: [], directing: [], lastYear: null,
   };
 }

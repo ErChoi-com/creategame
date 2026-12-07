@@ -22,6 +22,12 @@ function selfMade(seed: number, billings: readonly number[]): { g: Game; film: n
   g.adminSetPlayer({ cash: 500 });
   g.perform('pitch:self_finance', 0.5);
   const film = g.state.player.bookings.find((b) => b.directing)!.film;
+  // The strongest writer who will take it: a weak one's script can hit the floor, where no change shows.
+  const p = g.state.people;
+  const writers: number[] = [];
+  for (let i = 0; i < p.count; i++) if (p.get('role', i) & ROLE.writer && (p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) writers.push(i);
+  writers.sort((a, b) => p.get('craft', b) - p.get('craft', a));
+  for (const w of writers) { try { g.hireWriter(film, w); break; } catch { /* busy or unwilling: the next one */ } }
   for (const billing of billings) g.castNamed(film, billing, g.state.player.id);
   return { g, film };
 }
@@ -56,6 +62,8 @@ describe('any number of parts', () => {
     for (const id of names) g.castNamed(film, 0, id, 0.5);
     expect(g.state.player.named.filter((n) => n.film === film).map((n) => n.person)).toEqual(names);
     const cash = g.state.people.get('cash', g.state.player.id);
+    const onScreen = g.state.films.get('budget', film) - g.state.films.get('extraPay', film);
+    const seen = g.events().length;
     advanceUntil(g, () => g.state.films.get('castN', film) > 0 || g.state.films.get('stage', film) === STAGE.dead);
     expect(g.state.films.get('stage', film)).not.toBe(STAGE.dead);
     const leads = rows(g, film).filter((row) => g.state.cast.get('billing', row) === 0);
@@ -65,7 +73,11 @@ describe('any number of parts', () => {
     const signed = leads.slice(1).filter((row) => g.state.cast.get('person', row) >= 0);
     expect(signed.every((row) => names.includes(g.state.cast.get('person', row)))).toBe(true);
     const rewrite = g.events().find((e) => e.kind === 'script_rewrite' && e.data.film === film)!.data.fee as number;
-    expect(extra).toBeCloseTo(0.5 * signed.length + rewrite, 3);
+    // The usual lead's offer moved the budget by its raise over the standard fee, as pay, never scale (§14.11).
+    expect(Math.abs(extra - 0.5 * signed.length - rewrite)).toBeLessThan(0.5);
+    // A writer hired after the snapshot adds their fee to the scale; one hired before is already in it.
+    const writer = g.events().slice(seen).filter((e) => e.kind === 'writer_hired' && e.data.film === film).reduce((sum, e) => sum + (e.data.fee as number), 0);
+    expect(g.state.films.get('budget', film) - extra).toBeCloseTo(onScreen + writer, 2);
     expect(signed.length).toBeGreaterThan(0);
     expect(g.state.people.get('cash', g.state.player.id)).toBeLessThan(cash);
   });

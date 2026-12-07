@@ -4,6 +4,7 @@
  * studio's forecast before it greenlights, and how well a studio fits a series it might buy. All of
  * them end in `expectedOpening` (actor/reception.ts), so they cannot disagree about the box office.
  */
+import { setSeriesMeter } from './stats.ts';
 import { calculateMarketingShare, calculateRightsShare, expectedOpening, legsFor } from '../actor/reception.ts';
 import { fee } from '../actor/casting.ts';
 import { DOC_NORMS, starPower, type Norms, drawWithMoreNames, standingScore } from '../actor/standing.ts';
@@ -11,6 +12,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drawTraits, FAMILY_RUSH, FAMILY_TRUST, MEMORY_KEEP, recordWeight, sequelPull, spacingPull, trendBacking, type SeriesTraits, FAMILY_OVERLAP } from '../genre/franchise.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
+import { studioTaste, type OwnerReads } from '../studio/companies.ts';
 import { FILM_FLAGS, FLAG, paidYourself, STAGE, CAST_FLAGS } from './world.ts';
 import type { WorldDraft } from './draft.ts';
 
@@ -71,7 +73,7 @@ export function joinFamily(d: WorldDraft, child: number, root: number): void {
 /** The one write of a series' memory (§9.5): how a film was liked, against what is typical now, joins what its audience carries. */
 export function remember(d: WorldDraft, k: number, audience: number): void {
   const typical = (d.field('norms') ?? DOC_NORMS).audience;
-  d.franchises.set('goodwill', k, MEMORY_KEEP * (d.franchises.get('goodwill', k) + audience - typical));
+  setSeriesMeter(d, k, 'affection', MEMORY_KEEP * (d.franchises.get('affection', k) + audience - typical));
 }
 
 /** How much of a series is still in people's minds this long after its last film: 1 just after it, fading smoothly. */
@@ -89,12 +91,12 @@ function remembered(w: SeriesReads, m: number, release: number): number {
  */
 function inherited(w: SeriesReads, k: number, release: number, aside: readonly number[]): { sibling: number; wear: number } {
   let sibling = -1;
-  let wear = Math.min(0, w.franchises.get('goodwill', k));
+  let wear = Math.min(0, w.franchises.get('affection', k));
   for (const m of familyOf(w, k)) {
     const film = w.franchises.get('last', m) - 1;
     if (film < 0 || w.films.get('stage', film) !== STAGE.released || w.films.get('release', film) > release) continue;
     // Most series carry no shortfall, and working out how well one is remembered costs more than asking that first.
-    if (m !== k && w.franchises.get('goodwill', m) < 0) wear += FAMILY_TRUST * w.franchises.get('goodwill', m) * remembered(w, m, release);
+    if (m !== k && w.franchises.get('affection', m) < 0) wear += FAMILY_TRUST * w.franchises.get('affection', m) * remembered(w, m, release);
     if (!aside.includes(m) && (sibling < 0 || w.films.get('release', film) > w.films.get('release', sibling))) sibling = film;
   }
   return { sibling, wear };
@@ -336,7 +338,7 @@ export function leadAsk(w: Pick<SeriesReads, 'franchises' | 'films' | 'studios'>
 }
 
 /** How well a studio does with a series of this genre: its taste, its marketing and its reach. */
-export function studioFit(seed: number, studio: number, kind: number, genre: number): number {
-  const t = studioTendencies(seed, studio, kind);
-  return (t.genreTaste[genre] ?? 1) * Math.pow(t.marketingPush, 0.25) * t.distributionLeverage;
+export function studioFit(seed: number, studios: OwnerReads, studio: number, genre: number, year: number): number {
+  const t = studioTendencies(seed, studio, studios.get('kind', studio));
+  return (studioTaste(seed, studios, studio, year)[genre] ?? 1) * Math.pow(t.marketingPush, 0.25) * t.distributionLeverage;
 }

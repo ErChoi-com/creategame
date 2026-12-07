@@ -29,28 +29,33 @@ export function netIncome(gross: number, taxRate = TAX_RATE): number {
   return Math.max(0, afterTeam * (1 - BUSINESS_MANAGER) * (1 - taxRate));
 }
 
-/** The ratchet (§11.6): the lifestyle floor follows the peak, and falls slowly when income stops. */
-function settle(m: Money, income: number, lifestyleIncome: number, u: number): Money {
+/**
+ * The ratchet (§11.6): the lifestyle floor follows the peak, and falls slowly when income stops.
+ * `stolen` is the Python reference's random theft, kept for its vectors only: the game has no business
+ * manager to steal, and nothing happens without someone to cause it (playtest 2026-12-04: banks fell
+ * by 30% with no one named).
+ */
+function settle(m: Money, income: number, lifestyleIncome: number, stolen = false): Money {
   const peak = Math.max(lifestyleIncome, m.peak * FLOOR_DECAY);
   const target = FLOOR_RATIO * peak;
   const floor = Math.max(0, target > m.floor ? target : m.floor * FLOOR_DECAY);
   let cash = m.cash + income - floor;
-  if (u < EMBEZZLEMENT_CHANCE) cash *= 1 - EMBEZZLEMENT_LOSS;
+  if (stolen) cash *= 1 - EMBEZZLEMENT_LOSS;
   return { cash, peak, floor };
 }
 
 // orphan-ok: parity reference vectors (test/parity.test.ts)
 export function moneyYear(m: Money, gross: number, windfall: number, u: number): Money {
-  return settle(m, netIncome(gross + windfall), gross + WINDFALL_WEIGHT * windfall, u);
+  return settle(m, netIncome(gross + windfall), gross + WINDFALL_WEIGHT * windfall, u < EMBEZZLEMENT_CHANCE);
 }
 
 /**
  * An NPC's year. Only what they really pay is taken: their own agent's cut (applied by the caller,
  * since it depends on who signed them), then tax. No hidden team fees (§13.1).
  */
-export function npcMoneyYear(m: Money, grossAfterAgent: number, windfall: number, u: number): Money {
+export function npcMoneyYear(m: Money, grossAfterAgent: number, windfall: number): Money {
   const income = Math.max(0, grossAfterAgent + windfall) * (1 - TAX_RATE);
-  return settle(m, income, grossAfterAgent + WINDFALL_WEIGHT * windfall, u);
+  return settle(m, income, grossAfterAgent + WINDFALL_WEIGHT * windfall);
 }
 
 /**
@@ -113,10 +118,14 @@ export function playerNet(gross: number, team: TeamState = NO_TEAM, taxRate = TA
   return after - taxRate * Math.max(0, after);
 }
 
-/** One year of player money with a fixed spending amount: the floor never moves on its own. */
-export function spendYear(m: Money, gross: number, u: number, team: TeamState = NO_TEAM): Money {
-  let cash = m.cash + playerNet(gross, team) - m.floor;
-  if (u < EMBEZZLEMENT_CHANCE) cash *= 1 - EMBEZZLEMENT_LOSS;
+/**
+ * One year of player money with a fixed spending amount: the floor never moves on its own. Only what
+ * you could pay leaves (playtest 2026-12-04: $1B a year on a $5K bank ran up debt). The amount you
+ * set is what you would like to live on; nobody sells you a life you cannot pay for. Only the least a
+ * life costs, and a team's set fees, can put you in debt.
+ */
+export function spendYear(m: Money, gross: number, team: TeamState = NO_TEAM): Money {
+  const cash = m.cash + playerNet(gross, team) - spendingPaid(m, gross, team);
   return { cash, peak: Math.max(gross, m.peak * FLOOR_DECAY), floor: m.floor };
 }
 

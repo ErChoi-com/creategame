@@ -106,6 +106,25 @@ export function payOffScreen(d: WorldDraft, film: number, amount: number): void 
 }
 
 /**
+ * Pay a part you named (§14.11). Whoever pays for the film covers the person's usual fee and no more:
+ * nobody spends another's money on a raise they did not agree. What you offer above it comes from you,
+ * paid straight to them, so it is never scale. On a film you pay for, all of it is yours anyway.
+ * `inBudget` is the fee already in the budget (a usual part's standard fee; 0 for an added part).
+ * Returns the fee the person is paid: a raise you give yourself on another's film is no raise at all.
+ */
+export function payNamed(d: WorldDraft, film: number, person: number, offer: number, theFee: number, inBudget: number): number {
+  if (paidYourself(d.films.get('honours', film))) { payOffScreen(d, film, offer - inBudget); return offer; }
+  payOffScreen(d, film, Math.min(offer, theFee) - inBudget);
+  const above = offer - theFee;
+  const i = player(d).id;
+  if (!(above > 0)) return offer;
+  if (person === i) return theFee;
+  addCash(d, 'person', i, -above);
+  d.emit('own_money', [i, person], { film, amount: Math.round(above * 1000) / 1000, person });
+  return offer;
+}
+
+/**
  * The one way the player's yearly spending changes: your own choice, a creditor, or a court
  * (§11.6). Whoever makes the cut, your people feel it by how deep it goes.
  */

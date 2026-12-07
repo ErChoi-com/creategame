@@ -1,6 +1,7 @@
 /** part-09 §9.5–§9.6 — a weak run tires a series' audience, and its universe's less. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
+import { KINDS } from '../src/actor/ambition.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { familyOf, remember, seriesPull, seriesWear } from '../src/game/series.ts';
 import { FILM_FLAGS, FLAG, STAGE, type World } from '../src/game/world.ts';
@@ -25,9 +26,9 @@ beforeAll(() => {
 /** The world with this universe's memory wiped, then set as given. */
 function withGoodwill(ofHead: number, ofSub: number): WorldDraft {
   const d = new WorldDraft(world);
-  for (const m of familyOf(world, head)) d.franchises.set('goodwill', m, 0);
-  d.franchises.set('goodwill', head, ofHead);
-  d.franchises.set('goodwill', sub, ofSub);
+  for (const m of familyOf(world, head)) d.franchises.set('affection', m, 0);
+  d.franchises.set('affection', head, ofHead);
+  d.franchises.set('affection', sub, ofSub);
   return d;
 }
 
@@ -65,7 +66,7 @@ describe('audience fatigue', () => {
 
   it('builds slowly, and liked films win the audience back', () => {
     const d = withGoodwill(0, 0);
-    const at = () => d.franchises.get('goodwill', head);
+    const at = () => d.franchises.get('affection', head);
     const typical = d.field('norms')!.audience;
     remember(d, head, typical - 6);
     const one = at();
@@ -80,7 +81,8 @@ describe('audience fatigue', () => {
   });
 
   // Bugs guarded: a spin-off that stayed in its series never reached the memory; a wall ended weak series for good.
-  // A series may end now, but only on an installment that lost money or once its face is gone, never from wear alone.
+  // A series may end now, but only on an installment that lost money, once its face is gone, or as an unrenewed show;
+  // never from wear alone.
   it('is kept by the world as series release, spin-offs included, and ends a series only on a flop or with no face', () => {
     const f = world.franchises;
     const installments = new Map<number, number[]>();
@@ -95,9 +97,11 @@ describe('audience fatigue', () => {
       // A film already being made still comes out after its series ends, so the flop need not be the last one.
       const face = f.get('lead', k);
       const faceGone = face < 0 || (world.people.get('flags', face) & (FLAG.alive | FLAG.retired)) !== FLAG.alive;
-      if (!f.get('alive', k)) expect(faceGone || later.some((film) => world.films.get('roi', film) < 1)).toBe(true);
-      if (!later.length) { expect(f.get('goodwill', k)).toBe(0); untouched++; }
-      else if (later.every((film) => world.films.get('honours', film) & FILM_FLAGS.spinoff)) { expect(f.get('goodwill', k)).not.toBe(0); spun++; }
+      // A show the studio does not renew is cancelled (part-05 §5.18).
+      const show = KINDS[world.films.get('kind', f.get('first', k))] === 'tv';
+      if (!f.get('alive', k)) expect(show || faceGone || later.some((film) => world.films.get('roi', film) < 1)).toBe(true);
+      if (!later.length) { expect(f.get('affection', k)).toBe(0); untouched++; }
+      else if (later.every((film) => world.films.get('honours', film) & FILM_FLAGS.spinoff)) { expect(f.get('affection', k)).not.toBe(0); spun++; }
     }
     expect(untouched).toBeGreaterThan(0);
     expect(spun).toBeGreaterThan(0);

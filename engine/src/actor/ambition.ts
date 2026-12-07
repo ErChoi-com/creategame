@@ -44,6 +44,10 @@ export interface RoleFacts {
   readonly franchise: boolean;
   readonly series: boolean;
   readonly billing: number;
+  /** The studio's Prestige: its films' usual reviews against a typical film's, in critic points (interactions-plan §3a). 0 = unknown or typical. */
+  readonly studioPrestige?: number;
+  /** The studio's Notoriety: trouble on its sets and in its books (interactions-plan §3a). 0 = none. */
+  readonly studioNotoriety?: number;
 }
 
 /**
@@ -53,11 +57,14 @@ export interface RoleFacts {
 export function roleFeatures(f: RoleFacts): Weights {
   const script = clamp((f.scriptRead - 55) / 25, -1, 1);
   const auteur = clamp((f.directorPrestige - 40) / 40, -1, 1);
+  // A respected house is a step toward prizes, as a respected director is; a house whose sets fight costs those who want the work and a steady one.
+  const house = clamp((f.studioPrestige ?? 0) / 10, -1, 1);
+  const trouble = clamp((f.studioNotoriety ?? 0) / 40, 0, 1);
   return [
-    clamp(script + 0.5 * (f.directorSkill - 50) / 30, -1, 1.2),
-    clamp(0.6 * script + 0.6 * auteur + (f.billing === 0 ? 0.2 : 0), -1, 1.2),
+    clamp(script + 0.5 * (f.directorSkill - 50) / 30 - 0.5 * trouble, -1, 1.2),
+    clamp(0.6 * script + 0.6 * auteur + 0.4 * house + (f.billing === 0 ? 0.2 : 0), -1, 1.2),
     clamp(Math.log((f.fee + 0.005) / (f.quote + 0.005)) / 2 + (f.budget >= 60 ? 0.2 : 0), -1, 1.2),
-    clamp((f.series ? 0.9 : 0.4) + (f.billing === 2 ? -0.2 : 0), -1, 1.2),
+    clamp((f.series ? 0.9 : 0.4) + (f.billing === 2 ? -0.2 : 0) - 0.5 * trouble, -1, 1.2),
     f.franchise ? 1 : f.budget >= 60 ? 0.4 : -0.3,
     clamp(auteur + (f.budget < 10 ? 0.3 : -0.3), -1, 1.2),
   ];

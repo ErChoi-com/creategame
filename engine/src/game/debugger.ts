@@ -9,6 +9,7 @@ import { AMBITIONS, KINDS } from '../actor/ambition.ts';
 import { GENRES, TYPES } from '../actor/persona.ts';
 import { personName, studioName } from '../core/names.ts';
 import { titleOf } from './world.ts';
+import { bringToLife, die, setRole } from './identity.ts';
 import { chanceWords } from '../director/director.ts';
 import { backersFor, checkBudget, pitchOdds, pitchParts, townOf } from './pitching.ts';
 import { commandOf, skillOf } from './market.ts';
@@ -812,7 +813,14 @@ export class EngineDebugger {
     for (const [col, val] of Object.entries(fields)) {
       try {
         previous[col] = targetTable.get(col, id);
-        targetTable.set(col, id, val);
+        // A job or a life goes through identity.ts, so the living lists stay what a loaded save would rebuild.
+        if (table === 'people' && col === 'role') setRole(d, id, val);
+        else if (table === 'people' && col === 'flags') {
+          const wasAlive = (previous[col] as number) & FLAG.alive;
+          targetTable.set(col, id, (val & ~FLAG.alive) | wasAlive);
+          if (val & FLAG.alive && !wasAlive) bringToLife(d, id);
+          else if (!(val & FLAG.alive) && wasAlive) die(d, id);
+        } else targetTable.set(col, id, val);
         updated[col] = targetTable.get(col, id);
       } catch (err) {
         throw new Error(`Failed to patch column '${col}' on table '${table}': ${String(err)}`);

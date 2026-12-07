@@ -883,8 +883,11 @@ your bankability helps finance it, and your performance and the edit are both yo
 - **Cast anyone by name, yourself included.** You name a person for a part. They decide for
   themselves with the same reading NPCs use; you always say yes. A busy person cannot take the part.
 - **Offer a salary.** When you name someone, you are shown their average salary (their quote). You
-  may offer more or less. The salary is added to the film's budget. Acceptance uses the offer the
-  same way a fee already does; no new formula.
+  may offer more or less. Acceptance uses the offer the same way a fee already does; no new formula.
+  Whoever pays for the film covers the person's usual fee and no more (playtest 2026-12-04: a
+  studio paid a $500M self-cast fee). Above that, the rest comes from your own money, paid to them,
+  and is a cost only: it never adds to the film's scale. A raise you give yourself on someone
+  else's film is no raise. Less than the fee saves the payer the difference.
 - **Finding things** (user, 2026-11-26: all sorts of criteria; TypeScript engine). One search covers
   people, films, studios and franchises. A field can be an exact value, any one of a list, a range,
   an exclusion, a piece of text, or present or missing. Groups combine with any, all and not. Results

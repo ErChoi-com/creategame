@@ -1,0 +1,141 @@
+/** design/companies-plan.md §2–§3: companies own companies; money and taste move along the link. */
+import { describe, expect, it } from 'vitest';
+import { WorldDraft } from '../src/game/draft.ts';
+import { createWorld, SMALL } from '../src/game/population.ts';
+import { worldTurn } from '../src/game/yearly.ts';
+import { runYears } from '../src/game/loop.ts';
+import { bidFor } from '../src/game/franchise_sale.ts';
+import { START_YEAR } from '../src/game/world.ts';
+import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
+import { payout, worldBooks } from '../src/studio/books.ts';
+import { depthOf, isAbove, ownerOf, ownerTake, studioTaste, topOwner } from '../src/studio/companies.ts';
+import { studioTendencies } from '../src/studio/tendencies.ts';
+
+const GROUP = STUDIO_KINDS.findIndex((k) => k.key === 'group');
+const groupsOf = (t: { get(c: 'kind', i: number): number }, n: number): number[] =>
+  Array.from({ length: n }, (_, i) => i).filter((i) => t.get('kind', i) === GROUP);
+
+describe('who owns whom', () => {
+  it('starts a world with media groups that own some of its studios, and own nothing above them', () => {
+    const w = createWorld(3, SMALL);
+    const groups = groupsOf(w.studios, w.studios.count);
+    expect(groups.length).toBeGreaterThan(0);
+    let owned = 0;
+    for (let s = 0; s < w.studios.count; s++) {
+      const o = ownerOf(w.studios, s);
+      if (o < 0) continue;
+      owned++;
+      expect(groups).toContain(o);
+      expect(makesFilms(w.studios.get('kind', s))).toBe(true);
+      expect(w.studios.get('since', s)).toBeLessThanOrEqual(START_YEAR);
+    }
+    expect(owned).toBeGreaterThan(0);
+    expect(owned).toBeLessThan(w.studios.count - groups.length);
+  });
+
+  it('follows a chain of owners to its top, and knows who stands above whom', () => {
+    const d = new WorldDraft(createWorld(3, SMALL));
+    const s = d.studios;
+    s.set('owner', 0, 0); s.set('owner', 1, 0 + 1); s.set('owner', 2, 1 + 1);
+    expect(topOwner(s, 2)).toBe(0);
+    expect(depthOf(s, 2)).toBe(2);
+    expect(isAbove(s, 0, 2)).toBe(true);
+    expect(isAbove(s, 2, 0)).toBe(false);
+  });
+
+  it('draws different counts of each kind in different worlds', () => {
+    const counts = [1, 2, 3, 4, 5].map((seed) => {
+      const t = createWorld(seed, SMALL).studios;
+      return STUDIO_KINDS.map((_, k) => Array.from({ length: t.count }, (_, i) => t.get('kind', i)).filter((x) => x === k).length).join();
+    });
+    expect(new Set(counts).size).toBeGreaterThan(1);
+  });
+});
+
+describe('money along the link', () => {
+  // An owned studio's payout used to leave the world like an independent's.
+  it('pays an owner its share of what an owned studio pays out', () => {
+    const w = createWorld(3, SMALL);
+    const d = new WorldDraft(w);
+    const s = d.studios;
+    const [g] = groupsOf(w.studios, w.studios.count) as [number];
+    for (let i = 0; i < s.size; i++) s.set('owner', i, 0);
+    s.set('owner', 0, g + 1);
+    s.set('library', 0, 0);
+    s.set('cash', 0, 5000);
+    const floor = STUDIO_KINDS[s.get('kind', 0)]!.startCash;
+    const books = worldBooks(w.seed);
+    worldTurn(d, w.seed);
+    const paid = payout(5000, 0, floor, books.reserveYears, books.payout);
+    // The group's own payout comes after what it was paid, so read what it received from the log.
+    const year = d.seal().log.toArray().find((e) => e.kind === 'studio_year' && e.data.studio === g);
+    expect(paid).toBeGreaterThan(0);
+    expect(year?.data.received).toBeCloseTo(paid * ownerTake(w.seed, g), 0);
+  });
+
+  it('saves an owned studio from bankruptcy when its library is worth more than the gap, and not otherwise', () => {
+    for (const library of [5, 0.5]) {
+      const w = createWorld(3, SMALL);
+      const d = new WorldDraft(w);
+      const s = d.studios;
+      const [g] = groupsOf(w.studios, w.studios.count) as [number];
+      s.set('owner', 2, g + 1);
+      s.set('cash', g, 10000);
+      s.set('library', 2, library);
+      const worth = (library * (1 - worldBooks(w.seed).libraryDecay)) / worldBooks(w.seed).libraryDecay;
+      // Debt past the library's worth (counting this year's income) by about 10: worth paying off for the bigger library only.
+      s.set('cash', 2, -(worth + library + 10));
+      worldTurn(d, w.seed);
+      const log = d.seal().log.toArray();
+      const rescued = log.some((e) => e.kind === 'company_rescued' && e.data.studio === 2);
+      const bankrupt = log.some((e) => e.kind === 'studio_bankrupt' && e.data.studio === 2);
+      if (library === 5) {
+        expect(rescued).toBe(true);
+        expect(bankrupt).toBe(false);
+      } else {
+        expect(rescued).toBe(false);
+        expect(bankrupt).toBe(true);
+      }
+    }
+  });
+});
+
+describe('taste along the link', () => {
+  it('moves an owned studio toward its owner the longer it is held, and leaves an independent alone', () => {
+    const d = new WorldDraft(createWorld(3, SMALL));
+    const s = d.studios;
+    const [g] = groupsOf(s, s.size) as [number];
+    const own = studioTendencies(3, 0, s.get('kind', 0)).genreTaste;
+    const theirs = studioTendencies(3, g, GROUP).genreTaste;
+    s.set('owner', 0, 0);
+    expect(studioTaste(3, s, 0, START_YEAR + 50)).toEqual(own);
+    s.set('owner', 0, g + 1);
+    s.set('since', 0, START_YEAR);
+    const gap = (t: readonly number[]): number => t.reduce((a, x, k) => a + Math.abs(x - (theirs[k] ?? 1)), 0);
+    const soon = gap(studioTaste(3, s, 0, START_YEAR + 1));
+    const later = gap(studioTaste(3, s, 0, START_YEAR + 40));
+    expect(soon).toBeLessThan(gap(own));
+    expect(later).toBeLessThan(soon);
+  });
+});
+
+describe('series and groups', () => {
+  // A group makes no films, so a series sold to one could never be made again.
+  it('never lets a media group bid for a series', () => {
+    const w = runYears(createWorld(5, SMALL), 6);
+    const [g] = groupsOf(w.studios, w.studios.count) as [number];
+    for (let k = 0; k < w.franchises.count; k++) expect(bidFor(w, k, START_YEAR + 6, g, w.seed)).toBe(0);
+    expect(w.franchises.count).toBeGreaterThan(0);
+  }, 120000);
+});
+
+describe('a world of companies', () => {
+  it('runs years with media groups that never make a film', () => {
+    const w = runYears(createWorld(5, SMALL), 3);
+    for (let f = 0; f < w.films.count; f++) {
+      const st = w.films.get('studio', f);
+      if (st >= 0) expect(makesFilms(w.studios.get('kind', st))).toBe(true);
+    }
+    for (let k = 0; k < w.franchises.count; k++) expect(makesFilms(w.studios.get('kind', w.franchises.get('studio', k)))).toBe(true);
+  }, 120000);
+});

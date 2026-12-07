@@ -515,6 +515,16 @@ P(renewed) = clamp(0.20 + 0.01·(SeasonAudience − 50) + 0.15·Retention[N−1]
 
 A season that opens strong and bleeds retention through a sagging middle can still get cancelled on a weak finale even with a fine average across the whole run — which is the honest version of what actually kills shows, and it's exactly why the finale has to be a real, played scene rather than another discounted echo: **it's the number the renewal decision is reading, not the premiere everyone remembers.**
 
+**As built (2026-12-06).** The engine keeps one renewal rule for every series (creative-features-audit F19):
+the studio's yearly `sequelChance`. What is TV's own is how a show starts and ends. A TV season is its series'
+first season from the start, with no franchise lottery, and its next instalment is another TV season, not a
+film. A show the studio does not renew is cancelled at once, since its sets are struck and its cast's options
+lapse; a film series instead waits for a later year. Since the network decides once, a show's chance is the
+studio's yearly chance taken over every year a film series could still come back (`renewalChance`): the same
+odds, met at once. A show is judged only once its season is out. Before this, a show became a series only as a
+hit, about 1 in 20, and its second season was made as a film sequel. Now about half of shows return, near the
+real US rate for new scripted shows; most end by season four, and a few run eight or nine.
+
 **What it costs, and what it's worth.** A season pays like several films for one calendar commitment (2 blocks, §4.8) — real efficiency early, chasing credits or Standing. But it locks that block for the run's full length, the same trap §9.6's multi-picture deal already names for a franchise: you signed at your year-one Quote, and a hit is worth renegotiating for by season two — if the studio doesn't recast around you first. A cancelled season after one costs almost nothing beyond the two blocks it took. A hit that runs eight years is a career on its own terms, parallel to the film ladder rather than a rung on it.
 
 ## 5.19 The rating *(v9, new)*

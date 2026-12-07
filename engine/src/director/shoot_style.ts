@@ -170,6 +170,9 @@ export function chemistry(meanAff: number, noise: number): number {
  * §7.6 setbacks: the chance a shooting quarter loses days. A curve of the set's chaos, rare on a calm set and climbing
  * steeply as it comes apart, plus the genre's own risk (`genre/traits.ts`: a range, drawn per world).
  */
+/** How much a setback frays the director's and the leads' feelings for each other, per unit of its size (interactions-plan §3a). */
+export const SETBACK_STRAIN = 4;
+
 export function setbackChance(chaos: number, genreRisk: number): number {
   return clamp(chaos * chaos + genreRisk, 0, 0.5);
 }

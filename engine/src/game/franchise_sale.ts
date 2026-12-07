@@ -10,7 +10,7 @@
 import { clamp } from '../core/util.ts';
 import type { Rng } from '../core/rng.ts';
 import { buyoutCost, buyoutRefusalChance, studioProtectiveness } from '../genre/franchise.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
+import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { addCash } from './cash.ts';
 import { familyOf, rootOf, studioFit } from './series.ts';
 
@@ -30,6 +30,8 @@ export interface SaleWrites extends SaleReads {
   studios: SaleReads['studios'] & { set(col: string, s: number, v: number): void };
   people: SaleReads['people'] & { set(col: string, i: number, v: number): void };
   emit(kind: string, actors: number[], data: Record<string, unknown>, causes: number[]): number;
+  /** The player's circle (§12.2), when the writer knows it. */
+  near?(person: number): boolean;
 }
 
 /** Who the player is, and the event that caused this sale, if any. */
@@ -90,9 +92,11 @@ export function bidFor(r: SaleReads, k: number, year: number, buyer: number, see
   if (buyer === PLAYER) return familyValue(r, k, year);
   const holder = r.franchises.get('studio', k);
   if (buyer === holder) return familyValue(r, k, year);
+  // A media group makes no films, so it has no use for a series (companies-plan §2).
+  if (!makesFilms(r.studios.get('kind', buyer))) return 0;
   const genre = r.franchises.get('genre', k);
-  const theirs = studioFit(seed, buyer, r.studios.get('kind', buyer), genre);
-  const ours = studioFit(seed, holder, r.studios.get('kind', holder), genre);
+  const theirs = studioFit(seed, r.studios, buyer, genre, year);
+  const ours = studioFit(seed, r.studios, holder, genre, year);
   // A studio that does not make films of this size does less with it.
   const reach = budgetOverlap(r.studios.get('kind', buyer), r.studios.get('kind', holder)) ? 1 : 0.6;
   const gain = (theirs * reach) / ours;
@@ -126,7 +130,8 @@ export function transferFranchise(d: SaleWrites, series: number, buyer: number, 
 
   if (buyerCash < price) return 'cannot_afford';
   if (price < value) { // the owner will not sell below its own value (V already carries the protectiveness premium)
-    d.emit('buyout_declined', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: bidder, price }, cause);
+    // A bid turned down between two studios changes nothing: it is news only near you, like any off-screen turn (§12.2).
+    if (isPlayer || !d.near || d.near(d.franchises.get('lead', k))) d.emit('buyout_declined', isPlayer ? [ctx.playerId] : [], { franchise: k, buyer: bidder, price }, cause);
     return 'declined';
   }
   if (r.chance(buyoutRefusalChance(protectiveness))) {

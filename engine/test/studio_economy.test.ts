@@ -160,6 +160,8 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     const d = new WorldDraft(w);
     d.studios.set('library', 2, 5);
     d.studios.set('cash', 2, -500);
+    // An independent: an owner might pay it off (companies.test.ts).
+    d.studios.set('owner', 2, 0);
     worldTurn(d, w.seed);
     expect(d.studios.get('cash', 2)).toBe(0);
     expect(d.studios.get('library', 2)).toBe(0);

@@ -34,6 +34,16 @@ export function fitScore(charAge: number, age: number, genreAffinity: number, ty
 
 export const BREAKING_TYPE_THRESHOLD = 40;
 
+/**
+ * Against type (§4.2): the part is this far from what the town sees in you, measured from your own lane
+ * (your strongest genre and type), not from a perfect fit. Someone with no type yet breaks none
+ * (playtest 2026-12-04: nearly every offer read "against type", and each paid the break-type prize).
+ */
+export function againstType(genre: readonly number[], type: readonly number[], genreIndex: number, typeIndex: number): boolean {
+  const lane = typecastingPenalty(Math.max(...genre), Math.max(...type), 0.6);
+  return typecastingPenalty(genre[genreIndex] ?? 0, type[typeIndex] ?? 0, 0.6) - lane >= BREAKING_TYPE_THRESHOLD;
+}
+
 export interface UtilityInputs {
   readonly standing: Standing;
   readonly gatekeeper: Gatekeeper;

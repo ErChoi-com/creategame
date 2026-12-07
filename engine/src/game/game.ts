@@ -38,7 +38,7 @@ import { fromSave, toSave, type SaveFile } from './save.ts';
 import { FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { WorldAction } from './actions.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
-import { canFileBankruptcy, clampSpending, playerNet, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
+import { canFileBankruptcy, clampSpending, playerNet, spendingPaid, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
 import { teamCosts } from '../life/team.ts';
 
 type Col = keyof typeof PEOPLE;
@@ -64,11 +64,14 @@ export type { BackgroundKey, CustomStart };
 export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null; /** Set only when perform() needs a budget in $M. */ readonly budget?: true }
 export interface ProjectSlot { readonly part: string; readonly person: string | null; readonly personId: number | null }
 export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly writer: string | null;
+  /** Where the film is: development, casting, booked (cast, waiting to shoot), shooting or post. Only casting takes cast(). */
+  readonly stage: string;
   /** Jobs the studio fills itself; every other job is yours to name or leave to autofill. */
   readonly studioPicks: readonly string[]; readonly slots: readonly ProjectSlot[]; readonly parts: readonly number[] }
 export interface PersonMatch { readonly id: number; readonly name: string; readonly role: string; readonly age: number; readonly alive: boolean; /** Their average salary, $M (their quote, §14.11). */ readonly salary: number; /** Their craft, 0 to 100 (open-calendar §14.11). Whoever narrates puts it in words. */ readonly skill: number; /** Their record. */ readonly credits: number; readonly noms: number; readonly wins: number }
 export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number; readonly maxSalary?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
+const STAGE_WORDS: readonly string[] = ['casting', 'booked', 'shooting', 'post', 'released', 'dead', 'development'];
 export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
@@ -215,9 +218,13 @@ export class Game {
     const spend = p.get('floor', i);
     const cash = p.get('cash', i);
     const k = (millions: number) => Math.round(millions * 1000);
+    // Only what you can pay is spent (life/money.ts spendingPaid), so the forecast takes the same amount.
+    const paid = spendingPaid({ cash, peak: p.get('peak', i), floor: spend }, earned, w.player.team);
+    const last = w.player.lastYear ?? null;
     return {
       earnedThisYear: k(earned), teamCut: k(earned - afterTeam), tax: k(tax), spendPerYear: k(spend),
-      bankNow: k(cash), bankAtYearEnd: k(cash + playerNet(earned, w.player.team) - spend),
+      bankNow: k(cash), bankAtYearEnd: k(cash + playerNet(earned, w.player.team) - paid),
+      ...(last ? { lastYear: { earned: k(last.earned), kept: k(last.kept), spent: k(last.spent) } } : {}),
     };
   }
 
@@ -238,7 +245,7 @@ export class Game {
     const lastYear = h.years[h.years.length - 1];
     return {
       name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q),
-      standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: movementWord(p.get('heat', i), p.get('heatLast', i)),
+      standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: p.get('heat', i) === p.get('heatLast', i) && lastYear ? movementWord(Number(lastYear.d.heat), Number(lastYear.d.heatLast)) : movementWord(p.get('heat', i), p.get('heatLast', i)), // nothing yet this year: last year's way stands
       meters: { heat: Math.round(st.heat), prestige: Math.round(st.prestige), affection: Math.round(st.affection), notoriety: Math.round(st.notoriety) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)) + (canFileBankruptcy(p.get('cash', i), p.get('floor', i)) ? ' You can file for bankruptcy.' : ''), lifestyle: lifestyleWord(p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000, spendingThousands: Math.round(p.get('floor', i) * 1000),
       persona: credits === 0 && leg <= 35 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
@@ -402,7 +409,7 @@ export class Game {
         slots.push({ part: BILLING_WORDS[billing] ?? 'bit', person: person >= 0 ? nameOf(w, person) : null, personId: person >= 0 ? person : null });
       }
       const writer = f.get('writer', film);
-      out.push({ film, title: titleOf(w, film), kind, budget: money(f.get('budget', film)), writer: writer >= 0 ? nameOf(w, writer) : null, studioPicks: Object.entries(JOBS).filter(([, bit]) => f.get('studioPicks', film) & bit).map(([job]) => job), slots, parts: [nl, ns, nb] });
+      out.push({ film, title: titleOf(w, film), stage: STAGE_WORDS[st] ?? 'post', kind, budget: money(f.get('budget', film)), writer: writer >= 0 ? nameOf(w, writer) : null, studioPicks: Object.entries(JOBS).filter(([, bit]) => f.get('studioPicks', film) & bit).map(([job]) => job), slots, parts: [nl, ns, nb] });
     }
     return out;
   }
@@ -683,7 +690,8 @@ export class Game {
     const born = h.events.find((e) => e.kind === 'debut')?.data.cash;
     const peak = Math.max(v.peakCash, p.get('cash', i), typeof born === 'number' ? born : 0);
     const main = pl.ambition;
-    const score = (a: Ambition): number => MILESTONES[a].filter((m) => m.reached(v)).length / 4;
+    // One rule for a milestone: the hub's, reached once and kept (a second check here disagreed with it).
+    const score = (a: Ambition): number => milestones(h, a).length / MILESTONES[a].length;
     const hidden = [...h.credits].filter((c) => c.acting).sort((a, b) => (b.performance - b.notices) - (a.performance - a.notices))[0];
     return {
       name: pl.name, born: p.get('born', i), age: this.age(), ended: pl.endReason ?? 'still working',
@@ -691,7 +699,7 @@ export class Game {
       others: AMBITIONS.filter((a) => a !== main && score(a) >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(v, a)}`),
       credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, roles: f.roles, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
       bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
-      honours: { nominations: v.noms, wins: v.wins },
+      honours: { nominations: v.noms, wins: v.wins, ...(v.honours ? { other: v.honours } : {}) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(peak * 10) / 10,
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
       workingYears: new Set(h.credits.map((c) => c.year)).size, eras: eras(h),

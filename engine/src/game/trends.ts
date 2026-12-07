@@ -151,7 +151,7 @@ export class TrendRecorder {
         actors++;
         standings.push(st);
         heats.push(p.get('heat', i));
-        if (p.get('heatLast', i) >= 99.9) atCeiling++;
+        if (p.get('heat', i) >= 99.9) atCeiling++;
         // Only people who have worked can be said to wax or wane.
         if (p.get('credits', i) >= 3) {
           this.track('actors (standing)', i, st, 8);

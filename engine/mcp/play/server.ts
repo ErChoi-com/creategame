@@ -9,7 +9,7 @@
  * Run: node --experimental-transform-types --no-warnings engine/mcp/server.ts
  */
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createGameDir, DB_FILE, findGameFolder, gamesRoot, GameStore, listGameFolders, SnapshotFolder } from '../../node/gamedb.ts';
 import { Game, type SaveFile } from '../../src/game/index.ts';
 import { quarterOf, yearOf } from '../../src/game/world.ts';
@@ -38,8 +38,10 @@ function giveFolder(g: Game, seed: number): void {
   if (gamesDir !== null) folders.set(g, folderAt(createGameDir(gamesDir, g.status().name, seed)));
 }
 
+/** A game in a folder is known by the folder's name, so its id outlives a restart (playtest 2026-12-04). */
 function register(g: Game): string {
-  const id = `g${nextId++}`;
+  const dir = folders.get(g)?.dir;
+  const id = dir ? basename(dir) : `g${nextId++}`;
   games.set(id, g);
   return id;
 }
@@ -461,14 +463,14 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'my_projects',
-    description: 'Films you direct that are still casting, with the part slots and who holds each. Use the film id with cast(). Pages of 10; pass next_offset to see more.',
+    description: 'Films you direct not yet out: stage, part slots and who holds each. cast() takes a film while it is casting. Pages of 10; pass next_offset.',
     inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, limit: { type: 'integer', description: 'Projects per page (default 10).' }, offset: { type: 'integer', description: 'Projects to skip.' } }, required: ['game_id'] },
     run: (a) => { const p = pageItems(game(a.game_id).projects() as unknown[], a, 10); return { projects: p.items, total: p.total, offset: p.offset, next_offset: p.next_offset }; },
   },
   {
     name: 'cast',
     description: 'Name anyone alive (yourself too) for a part in a film you direct while it is casting. billing 0 lead, 1 supporting, 2 small. They decide when casting runs. No limit: past the usual count adds a part. It costs its full fee, a harder shoot, a script rewrite and smaller later script gains (leads cost most), and a known name sells some tickets. An added performance better than typical lifts the film\'s acting. To swap, first perform autofill:<film>:lead|supporting|bit.',
-    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find.' }, salary: { type: 'number', description: 'Optional salary offer, in $M. Default is their standard fee. Added to the film budget when they sign.' } }, required: ['game_id', 'film', 'billing', 'person'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, film: { type: 'integer', description: 'Film id from my_projects.' }, billing: { type: 'integer', minimum: 0, maximum: 2 }, person: { type: 'integer', description: 'Person id from find.' }, salary: { type: 'number', description: 'Optional salary, $M. Default: their usual fee. Anything above it comes from your own money.' } }, required: ['game_id', 'film', 'billing', 'person'] },
     run: (a) => { const g = game(a.game_id); const news = g.castNamed(Number(a.film), Number(a.billing), Number(a.person), a.salary === undefined ? undefined : Number(a.salary)); return { news, ...hub(g, a) }; },
   },
   {
@@ -514,13 +516,14 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'history',
-    description: 'Look something up (never asks anything): films, reviews of one film, timeline, road (roles passed on), people, eras, trades, milestones, ambitions (your score on each), sales, or events.',
+    description: 'Look up: films, reviews of a film, timeline, road (roles passed on), people, eras, trades, milestones, ambitions, sales, or events.',
     inputSchema: {
       type: 'object',
       properties: {
         game_id: { type: 'string' },
         view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'ambitions', 'sales', 'events'] }),
-        film: { type: 'integer', description: 'Reviews: a film id from view films.' },
+        film: { type: 'integer', description: 'Reviews, events: one film id.' },
+        kind: str('Events: kinds, comma-separated.'),
         franchise: { type: 'integer' },
         year: { type: 'integer', description: 'Trades or films: one calendar year.' },
         from: { type: 'integer', description: 'Films: first year.' },
@@ -558,7 +561,12 @@ const TOOLS: Tool[] = [
           const { reviews, ...head } = summary;
           return { ...head, ...pageItems(reviews as unknown[], a, 5) };
         }
-        case 'events': return pageItems(trim(g.events()) as unknown[], a, 50);
+        case 'events': {
+          const kinds = typeof a.kind === 'string' && a.kind.trim() ? new Set(a.kind.split(',').map((k: string) => k.trim())) : null;
+          const film = a.film === undefined ? null : Number(a.film);
+          const hits = g.events().filter((e) => (!kinds || kinds.has(e.kind)) && (film === null || e.data.film === film));
+          return pageItems(trim(hits) as unknown[], a, 50);
+        }
         default: throw new Error(`unknown view ${a.view}`);
       }
     },

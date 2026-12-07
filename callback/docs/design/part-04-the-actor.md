@@ -105,7 +105,9 @@ Legibility = normalized concentration of the two vectors
 | **Mid (36–70)** | Healthy offer volume across two or three lanes. The sweet spot. |
 | **High (71–100)** | Flood of offers *in your lane*, at a premium quote. But **strongly reduced offer probability outside it**, and critics apply a staleness penalty for repetition. |
 
-**Breaking type.** You can take a role that fights your Persona. It carries:
+**Breaking type.** You can take a role that fights your Persona. "Fights" is measured from your own
+lane, your strongest genre and archetype, not from a perfect fit: someone with no type yet has none to
+break (playtest 2026-12-04: nearly every offer read "against type" and paid the bonus). It carries:
 - an audition penalty (see 4.4)
 - a **Fit** penalty in the performance roll *(v9 — Fit is how well you read for the part on paper: age, genre, archetype, the hard gates. It's not how well you act it — that's Performance, §4.7. A role can fit you badly and still be the best work of your career.)*
 - but on success: a large **Prestige** bonus, a Legibility reset toward the middle, and an award-narrative flag (`transformation`)
@@ -197,6 +199,20 @@ That quote curve is deliberately exponential — the top of the market pays wild
 | Franchise reboot | 0.45 | 0.10 | 0.35 | −0.30 |
 
 Note that a prestige auteur *slightly rewards* notoriety and network TV punishes it severely. A scandal doesn't end your career — it **reroutes** it. That is a far better game than a single reputation bar.
+
+*Both engines, working at all (2026-12-04):* `heatBase` no longer rides on every release for life. It is news
+only while you are new, so it fades with the discovery bonus: `ΔHeat = bw · reach · (heatBase · news(credits) +
+discovery(credits) · (ROI and audience terms))`, where `news` is 2.4 on a first credit (as before) and falls to 0
+by the ninth. A known actor gains Heat from hits and their own notices, not from turning up. Before, an ordinary
+lead every year held Heat above 100 (`0.925 × 8.6 / 0.075`), so every working career ran hot: acceptance had Heat
+over 80 in 100% of careers against the ~18% target, and Heat moved with Prestige (correlation 0.64) instead of
+apart from it. So a known actor's flop now costs Heat (a plain one about 7 at 20 credits), and the audience's love softens
+it (a loved one about 1, and a well-loved one still adds). This replaces the earlier call that losses never cost
+Heat. Measured after: Heat–Prestige correlation 0.50–0.58; actors over 80 at any one time about 4% (was 5%);
+auto-played careers ever over 80, 79% (those careers are far above typical: 4% end with no nomination against
+the 55% target). Over 200 years (six small worlds), actors over Heat 80 at once fall from about 33 to about 20
+and stars (standing 60 or more) from about 20 to about 15 in the first 40 years, then hold: the starting cast's
+meters are fixed draws a little warmer at the top than what the rules now settle at.
 
 *TypeScript engine, flops:* a film that loses money can still raise Heat, and more so the better audiences liked it. Only a deep flop that nobody liked costs Heat. The film's formula is unchanged.
 

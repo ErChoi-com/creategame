@@ -5,7 +5,9 @@ import { studioFit } from '../src/game/series.ts';
 
 /** A world seed where studio 0 does at least (or less than) `over` times as well as studio 1 with genre 0. */
 function seedWhere(test: (gain: number) => boolean): number {
-  for (let seed = 1; seed < 500; seed++) if (test(studioFit(seed, 0, 3, 0) / studioFit(seed, 1, 3, 0))) return seed;
+  // Two independent studios of kind 3, as in the tiny world below.
+  const kinds = { get: (col: string) => (col === 'kind' ? 3 : 0) };
+  for (let seed = 1; seed < 500; seed++) if (test(studioFit(seed, kinds, 0, 0, 2030) / studioFit(seed, kinds, 1, 0, 2030))) return seed;
   throw new Error('no such seed');
 }
 

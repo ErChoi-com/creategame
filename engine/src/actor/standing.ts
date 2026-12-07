@@ -15,6 +15,10 @@ export interface Standing {
 export const PRESTIGE_DECAY = 0.992;
 export const AFFECTION_DECAY = PRESTIGE_DECAY;
 export const NOTORIETY_DECAY = 0.84;
+/** A bankruptcy is public trouble: the same press for a person or a studio (interactions-plan §3a). */
+export const BANKRUPTCY_NOTORIETY = 10;
+/** The press a falling-out that leaks brings each side, per unit of the setback that brought it out (interactions-plan §3a). */
+export const FEUD_NOTORIETY = 8;
 /** Heat keeps this share each year, by the best billing worked that year (§4.3 v9). */
 export const HEAT_KEEP = { idle: 0.8, bit: 0.865, supporting: 0.888, lead: 0.925 } as const;
 
@@ -64,8 +68,18 @@ export function reach(budget: number): number {
 export function deltaHeat(bw: number, credits: number, budget: number, roi: number, audience: number, norms: Norms = DOC_NORMS): number {
   const roiCentre = HEAT_ROI_CENTRE + (norms.roi ?? DOC_ROI_MEDIAN) - DOC_ROI_MEDIAN;
   const audCentre = HEAT_AUD_CENTRE + norms.audience - AFFECTION_AUD_CENTRE;
-  const r = HEAT_BASE + HEAT_ROI_COEF * clamp(roi - roiCentre, -0.6, 2.2) + HEAT_AUD_COEF * (audience - audCentre);
-  return bw * discovery(credits) * reach(budget) * r;
+  const result = HEAT_ROI_COEF * clamp(roi - roiCentre, -0.6, 2.2) + HEAT_AUD_COEF * (audience - audCentre);
+  return bw * reach(budget) * (HEAT_BASE * news(credits) + discovery(credits) * result);
+}
+
+/**
+ * How much a release is news just for having you in it (§4.3, "a new face is news; a known quantity is not"): the
+ * whole of the discovery bonus on a first credit, fading with it, and none once you are known. Working at all is
+ * worth Heat only while you are new. Before, it was worth the same to a veteran on every release, so anyone who
+ * worked steadily ran hot whatever their films did: one ordinary lead a year held Heat above 100.
+ */
+export function news(credits: number): number {
+  return discovery(0) * (discovery(credits) - 1) / (discovery(0) - 1);
 }
 
 /** The typical lead or supporting player's notices, measured over 6,196 released parts (mean 50.3). */

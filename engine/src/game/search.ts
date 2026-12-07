@@ -11,6 +11,7 @@ import { GENRES, TYPES, topIndex } from '../actor/persona.ts';
 import { quote, standingBand, standingScore } from '../actor/standing.ts';
 import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { ownerOf, topOwner } from '../studio/companies.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { living } from './market.ts';
 import { FILM_FLAGS, FLAG, ROLE, STAGE, titleOf, yearOf, type PEOPLE, type World } from './world.ts';
@@ -208,6 +209,14 @@ function films(w: World): Source {
 function studios(w: World): Source {
   const habit = once((i: number) => studioTendencies(w.seed, i, w.studios.get('kind', i)));
   const goodwill = (i: number): number => w.player.goodwill[i] ?? 0;
+  let owns: Int32Array | undefined;
+  const owned = (): Int32Array => {
+    if (!owns) {
+      owns = new Int32Array(w.studios.count);
+      for (let s = 0; s < w.studios.count; s++) { const o = ownerOf(w.studios, s); if (o >= 0) owns[o]!++; }
+    }
+    return owns;
+  };
   let tallies: Map<number, { out: number; series: number }> | undefined;
   const tally = (i: number) => {
     if (!tallies) {
@@ -241,6 +250,13 @@ function studios(w: World): Source {
       franchises: num((i) => tally(i).series, 'series still running'),
       cash: num((i) => round(w.studios.get('cash', i), 1), '$M in hand (studio-economy-plan §3)'),
       library: num((i) => round(w.studios.get('library', i), 1), '$M its older films pay this year'),
+      prestige: num((i) => round(w.studios.get('prestige', i), 1), 'what its films usually get from critics, against a typical film, in critic points'),
+      notoriety: num((i) => round(w.studios.get('notoriety', i), 1), 'trouble on its sets and in its books, fading yearly'),
+      // Who owns whom (companies-plan §2): a studio's owner, the group at the top of its chain, and what it owns.
+      owner: text((i) => { const o = ownerOf(w.studios, i); return o >= 0 ? studioName(w.seed, o) : undefined; }),
+      ownerId: num((i) => { const o = ownerOf(w.studios, i); return o >= 0 ? o : undefined; }, 'id of the company that owns it'),
+      parent: text((i) => { const t = topOwner(w.studios, i); return t !== i ? studioName(w.seed, t) : undefined; }),
+      owns: num((i) => owned()[i] || undefined, 'companies it owns'),
     },
   };
 }
@@ -311,6 +327,7 @@ function franchises(w: World): Source {
       leadId: ref(id('lead')),
       alive: { type: 'yes/no', get: (i) => s.get('alive', i) !== 0 },
       wear: num((i) => Math.round(seriesWear(w, i, w.q + 6) * 10) / 10 || 0, 'how tired its audience is of weak films, its universe included: 0 is not at all, below 0 lowers the next opening'),
+      affection: num((i) => round(s.get('affection', i), 1), 'what its films have left with the audience, against a typical film: below 0 means let down'),
       lastYear: num((i) => s.get('lastYear', i)),
       yours: yes((i) => s.get('playerOwned', i) !== 0, 'you own it'),
       parent: named((i) => { const head = s.get('parent', i) - 1; return head >= 0 ? s.get('first', head) : -1; }, (f) => titleOf(w, f)),

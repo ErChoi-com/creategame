@@ -143,6 +143,8 @@ export interface CreditFact {
   readonly studioName: string | null;
   /** Your back-end share (net points), $M, kept apart from the guaranteed fee. Null when unlogged. */
   readonly bonus: number | null;
+  /** The share of the takings you held, as a fraction; 0 with none. */
+  readonly points: number;
   readonly selfFinanced: boolean;
   /** Display split: share of gross at home (see SPLIT). Null for TV. Derived from seed and film, never logged. */
   readonly domesticShare: number | null;
@@ -193,7 +195,7 @@ function credit(seed: number, titled: Titler, person: number, e: WorldEvent): Cr
     notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: total(5), billings: parts.map((x) => x[1] as Num), flags: mine ? (mine[6] as Num) : 0,
     heatDelta: mine ? (mine[7] as Num) : 0, marketing: typeof d.marketing === 'number' ? d.marketing : null,
     profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : null,
-    bonus: mine && typeof mine[8] === 'number' ? total(8) : null, selfFinanced: d.selfFinanced === true,
+    bonus: mine && typeof mine[8] === 'number' ? total(8) : null, points: total(9), selfFinanced: d.selfFinanced === true,
     ...revenueSplit(seed, num(d.film), KINDS[num(d.kind)] ?? '', GENRES[num(d.genre)] ?? ''),
     cast, causes: e.causes,
   };
@@ -379,9 +381,15 @@ export function revealLines(h: History, c: CreditFact, own = true): (readonly [s
   const box = `${money(c.gross)} gross, ${roiWord(c.roi)} for ${c.selfFinanced ? 'you' : 'the studio'}${opened}${dateWords(c)}${c.merch >= 0.05 ? `. Toys and licences brought in ${money(c.merch)} more` : ''}`;
   const boxLabel = KINDS[c.kind] === 'tv' ? 'Revenue' : 'Box office';
   const whose = own ? 'Your' : 'Their';
-  if (c.directing) return [[`${whose} film`, criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], [boxLabel, box]];
+  // Where the money went for you (playtest 2026-12-04: points and your own film's returns showed nowhere).
+  const pay: (readonly [string, string])[] = !own ? [] : c.selfFinanced && c.profit !== null
+    ? [['Your money', `You put in ${money(c.budget)} and got back ${money(Math.max(0, c.budget + c.profit))}.`]]
+    : c.acting && c.bonus !== null && c.bonus > 0 ? [['Your pay', `${money(c.fee)} fee, and your share of the takings paid ${money(c.bonus)} more.`]]
+    : c.acting && c.points > 0 ? [['Your pay', `${money(c.fee)} fee. Your share of the takings paid nothing: on the books, the film never made a profit.`]]
+    : c.acting && c.fee > 0 ? [['Your pay', `${money(c.fee)} fee.`]] : [];
+  if (c.directing) return [[`${whose} film`, criticWord(c.critic)], ['The edit', edit], ['Audience', audienceWord(c.audience)], [boxLabel, box], ...pay];
   // How the day felt is a private read: only your own.
-  return [[`${whose} work`, `${performanceWord(c.notices)} notices.${own ? ` ${selfRead(h, c)}` : ''}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], [boxLabel, box]];
+  return [[`${whose} work`, `${performanceWord(c.notices)} notices.${own ? ` ${selfRead(h, c)}` : ''}`], ['The edit', edit], ['Reviews', criticWord(c.critic)], [boxLabel, box], ...pay];
 }
 
 // ---- the filmography (§11.9) ----------------------------------------------------------------------
@@ -655,6 +663,14 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
       const c = h.credits.find((x) => x.ev === e.id);
       return c ? { kind: 'reveal', text: `${c.title} is out.`, lines: revealLines(h, c) } : null;
     }
+    case 'deal': {
+      // A deal answer is news: what you asked for and what you got (playtest 2026-12-04: a counter came back as {"ok":true}).
+      const t = h.titleOf(num(d.film));
+      const got = String(d.outcome) === 'rejected' ? 'They said no and the old terms stand' : String(d.outcome) === 'walkaway' ? 'They walked away from the table' : String(d.outcome) === 'compromise' ? 'They met you partway' : '';
+      const share = typeof d.points === 'number' && num(d.points) > 0 ? `, plus ${num(d.points) >= 1 ? num(d.points) : Math.round(num(d.points) * 1000) / 10}% of ${String(d.pointsKind) === 'first_dollar_gross' ? 'the gross from the first ticket' : String(d.pointsKind) === 'merch_points' ? 'the toys and licences' : 'the profits'}` : '';
+      const what = String(d.choice) === 'script_approval' ? ' and approval of the script' : '';
+      return { kind: 'money', text: `${got ? `${got}. ` : ''}Your deal on ${t}: ${money(num(d.fee))}${share}${what}.` };
+    }
     case 'took_role': return { kind: 'work', text: `You’re in ${h.titleOf(num(d.film))}.` };
     case 'left_film': {
       const next = num(d.billing) === -1 ? 'The studio is looking for another director.' : num(d.billing) === 0 ? 'The lead will be recast.' : 'Their part will be recast.';
@@ -672,7 +688,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     }
     case 'collapsed': return { kind: 'work', text: `${h.titleOf(num(d.film))} fell apart before cameras rolled.${typeof d.refund === 'number' ? ` Your ${money(d.refund)} comes back.` : ''}` };
     case 'writer_hired': return { kind: 'work', text: num(d.writer) === h.person ? `You write a new draft of ${h.titleOf(num(d.film))} yourself.` : `${personName(s, num(d.writer))} hands in a new draft of ${h.titleOf(num(d.film))}.${num(d.fee) > 0 ? ` Their fee is ${money(num(d.fee))}.` : ''}` };
-    case 'own_money': return { kind: 'money', text: num(d.amount) > 0 ? `${h.titleOf(num(d.film))} costs more than planned. It is your film: you pay another ${money(num(d.amount))}.` : `${h.titleOf(num(d.film))} comes in cheaper than planned. ${money(-num(d.amount))} comes back to you.` };
+    case 'own_money': return { kind: 'money', text: d.person !== undefined ? `You pay ${personName(s, num(d.person))} ${money(num(d.amount))} of your own on ${h.titleOf(num(d.film))}: more than the backers would pay.` : num(d.amount) > 0 ? `${h.titleOf(num(d.film))} costs more than planned. It is your film: you pay another ${money(num(d.amount))}.` : `${h.titleOf(num(d.film))} comes in cheaper than planned. ${money(-num(d.amount))} comes back to you.` };
     case 'small_work': return { kind: 'work', text: `${String(d.kind) === 'theatre' ? 'A theatre run' : String(d.kind) === 'student' ? 'A student film' : String(d.kind) === 'commercial' ? 'A commercial' : 'Background work'}, done.${typeof d.pay !== 'number' ? '' : d.pay > 0 ? ` It paid ${money(d.pay)}.` : ' It paid nothing.'}${num(d.met) >= 0 ? ` You got to know ${personName(s, num(d.met))}.` : ''}` };
     case 'short': return { kind: 'work', text: d.festival ? 'Your short played a festival. People asked who you were.' : 'You made a short. It’s fine. Your friends liked it.' };
     case 'moment': {
@@ -692,7 +708,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
           : `You pitched it all quarter. Nobody bit.${d.odds ? ` Going in, it was ${String(d.odds)}. Standing, directing credits and people who like you raise the odds; a smaller budget does too.` : ''}`,
     };
     case 'series_resting': return { kind: 'work', text: `The studio is not making another ${h.titleOf(num(d.film))} for now: ${d.reason === 'audience' ? 'the audience for it has cooled' : 'the next one would not pay for itself'}.` };
-    case 'series_ended': return { kind: 'work', text: `${h.titleOf(num(d.film))} lost money and its audience. The studio has ended the series.` };
+    case 'series_ended': return { kind: 'work', text: d.cancelled ? `The studio did not renew ${h.titleOf(num(d.film))}. The show is cancelled.` : `${h.titleOf(num(d.film))} lost money and its audience. The studio has ended the series.` };
     case 'favour_called': return { kind: 'work', text: `${personName(s, num(d.from))} said yes. There’s a part for you in their next film.` };
     case 'favour_owed': return { kind: 'people', text: num(d.from) === h.person ? `You owe ${personName(s, num(d.to))} one now.` : `${personName(s, num(d.from))} owes you one now.` };
     case 'agent_search': return (d.found as readonly number[]).length ? null : { kind: 'agent', text: 'A quarter of meetings. Everyone was polite. Nobody signed you.' };
@@ -701,6 +717,13 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'hire': return { kind: 'team', text: hireText(s, d) };
     case 'directing_offer': return { kind: 'work', text: d.outcome === 'asked' ? `A studio wants you to direct ${h.titleOf(num(d.film))}.` : d.outcome === 'accepted' ? `You are directing ${h.titleOf(num(d.film))}.${CAST_NOW}` : `You turned down ${h.titleOf(num(d.film))}.` };
     case 'cast_filled': return { kind: 'work', text: `The casting director filled ${num(d.open)} part${num(d.open) === 1 ? '' : 's'} you left open in ${h.titleOf(num(d.film))}.` };
+    case 'named_passed': {
+      const t = h.titleOf(num(d.film));
+      const who = num(d.person) === h.person ? 'You' : personName(s, num(d.person));
+      const part = ['the lead', 'a supporting part', 'a small part'][num(d.billing)] ?? 'a part';
+      const why = ({ booked: `${who} can't play ${part} in ${t}: you booked something else for those quarters.`, gone: `${who} can't play ${part} in ${t}: they are no longer working.`, busy: `${who} is booked elsewhere and can't play ${part} in ${t}.`, declined: `${who} turned down ${part} in ${t}.` } as Record<string, string>)[String(d.reason)] ?? `${who} won't play ${part} in ${t}.`;
+      return { kind: 'work', text: `${why} The casting director will fill it.` };
+    }
     case 'cast_named': return { kind: 'work', text: num(d.person) === h.person ? `You cast yourself in ${h.titleOf(num(d.film))}.` : `You named ${personName(s, num(d.person))} for a part in ${h.titleOf(num(d.film))}.` };
     case 'nominated': return e.actors[0] === h.person ? { kind: 'awards', text: `Nominated for ${h.titleOf(num(d.film))}.` } : null;
     case 'won': return e.actors[0] === h.person ? { kind: 'awards', text: `You won, for ${h.titleOf(num(d.film))}.` } : { kind: 'awards', text: `${personName(s, e.actors[0] ?? 0)} won. You were in the room.` };

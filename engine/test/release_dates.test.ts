@@ -5,7 +5,7 @@ import { Game } from '../src/game/index.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { release, shoot } from '../src/game/production.ts';
 import { player } from '../src/game/inbox.ts';
-import { awardsMemory, crowdFactor, MARKET_RANGES, releaseMarket, SEASON_RANGES, seasonFactor, seasonShape } from '../src/world/seasons.ts';
+import { awardsMemory, crowdFactor, MARKET_RANGES, releaseMarket, SEASON_RANGES, seasonFactor, seasonShape, SPAN_YEARS } from '../src/world/seasons.ts';
 import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
 
 describe('the season is a fact about each world', () => {
@@ -14,6 +14,21 @@ describe('the season is a fact about each world', () => {
       const year = [0, 1, 2, 3].map((k) => seasonFactor(seed, 4 * y + k));
       expect(year.reduce((a, b) => a + b, 0) / 4).toBeCloseTo(1, 9);
     }
+  });
+
+  // Bug: every swing in moviegoing took exactly ten years, because each span was a decade (user 2026-12-04).
+  it('swings moviegoing over spans of different lengths, the same however the years are read', () => {
+    const line = Array.from({ length: 201 }, (_, y) => seasonShape(7, y).audience);
+    const slopes = line.slice(1).map((x, y) => x - (line[y] as number));
+    const kinks: number[] = [];
+    for (let y = 1; y < slopes.length; y++) if (Math.abs((slopes[y] as number) - (slopes[y - 1] as number)) > 1e-9) kinks.push(y);
+    const gaps = kinks.slice(1).map((k, i) => k - (kinks[i] as number)).filter((g) => g > 1);
+    expect(new Set(gaps).size).toBeGreaterThan(2);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(SPAN_YEARS[0] - 1);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(SPAN_YEARS[1] + 1);
+    // Another world read in between, and the years read backwards, change nothing.
+    seasonShape(8, 150);
+    expect(Array.from({ length: 201 }, (_, y) => seasonShape(7, 200 - y).audience).reverse()).toEqual(line);
   });
 
   it('every world draws its own shape inside the ranges, and it drifts from decade to decade', () => {

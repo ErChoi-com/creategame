@@ -24,3 +24,22 @@ export function setStat(d: StatDraft, person: number, stat: Stat, value: number)
 export function addStat(d: StatDraft, person: number, stat: Stat, delta: number): void {
   setStat(d, person, stat, d.people.get(stat, person) + delta);
 }
+
+/**
+ * A studio's or a series' standing meters (interactions-plan §3a), through the same door as a person's. They are
+ * measured against a typical film, so Prestige and Affection can be below 0; Notoriety, trouble, never is.
+ */
+export type HouseMeter = 'prestige' | 'notoriety' | 'affection';
+
+export interface HouseDraft {
+  readonly studios: { get(col: 'prestige' | 'notoriety', i: number): number; set(col: 'prestige' | 'notoriety', i: number, value: number): void };
+  readonly franchises: { get(col: 'affection', i: number): number; set(col: 'affection', i: number, value: number): void };
+}
+
+export function setStudioMeter(d: HouseDraft, studio: number, meter: 'prestige' | 'notoriety', value: number): void {
+  d.studios.set(meter, studio, meter === 'notoriety' ? Math.max(0, value) : value);
+}
+
+export function setSeriesMeter(d: HouseDraft, series: number, meter: 'affection', value: number): void {
+  d.franchises.set(meter, series, value);
+}

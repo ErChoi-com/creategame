@@ -1,10 +1,40 @@
 /**
  * design/part-09 §9.3 (genre boom and bust) and part-10 §10.6 (the Era, pillar 5): the industry
- * moves on its own. Genre demand mean-reverts with noise and follows hits; every 10–15 years the
- * Era turns, one lane collapses and another opens.
+ * moves on its own. Genre demand mean-reverts with noise and follows hits; every so often the Era turns, one lane
+ * collapses and another opens. How fast demand settles, how much it wanders and how hard it follows hits are drawn
+ * per world, and each Era lasts and pushes as much as its own draw says, so booms and busts differ in length and
+ * size from one world and one era to the next (user 2026-12-04).
  */
 import { clamp } from '../core/util.ts';
-import type { Rng } from '../core/rng.ts';
+import { Purpose, stream, type Rng } from '../core/rng.ts';
+
+type Range = readonly [number, number];
+
+/**
+ * Per world. `pull`: how much of the way back to an even market demand comes in a year (0.025 lets a boom last
+ * about 25 years, 0.07 about 10). `noise`: how much it wanders on its own. `follow`: how hard it follows the year's hits.
+ */
+export const DEMAND_RANGES = { pull: [0.025, 0.07], noise: [1, 2.2], follow: [3, 5] } as const satisfies Record<string, Range>;
+
+/** Per Era: how many years it lasts, and how far it lifts one genre and sinks another. */
+export const ERA_RANGES = { years: [6, 20], push: [8, 22] } as const satisfies Record<string, Range>;
+
+export type DemandRules = Record<keyof typeof DEMAND_RANGES, number>;
+
+/** This world's demand rules. */
+export function demandRules(seed: number): DemandRules {
+  const out = {} as DemandRules;
+  (Object.keys(DEMAND_RANGES) as (keyof typeof DEMAND_RANGES)[]).forEach((k, i) => {
+    const [lo, hi] = DEMAND_RANGES[k];
+    out[k] = lo + (hi - lo) * stream(seed, Purpose.cycles, i).float();
+  });
+  return out;
+}
+
+/** How many years the next Era lasts. */
+export function eraYears(r: Rng): number {
+  return r.int(ERA_RANGES.years[0], ERA_RANGES.years[1]);
+}
 
 export const ERA_NAMES = ['the streaming boom', 'the franchise age', 'the prestige revival', 'the short-form era', 'the synthetic era', 'the comeback of the mid-budget film'];
 
@@ -26,8 +56,8 @@ export function relativeHits(sums: readonly number[], counts: readonly number[])
 }
 
 /** One year of demand: slow, broad macro-cycles with gentle mean-reversion and low noise. */
-export function nextHeat(heat: readonly number[], hits: readonly number[], r: Rng): number[] {
-  return heat.map((h, g) => clamp(h + 0.04 * (50 - h) + r.gauss(0, 1.5) + 4.0 * (hits[g] ?? 0), 10, 90));
+export function nextHeat(heat: readonly number[], hits: readonly number[], r: Rng, rules: DemandRules): number[] {
+  return heat.map((h, g) => clamp(h + rules.pull * (50 - h) + r.gauss(0, rules.noise) + rules.follow * (hits[g] ?? 0), 10, 90));
 }
 
 export interface EraTurn {
@@ -42,7 +72,8 @@ export function turnEra(heat: readonly number[], r: Rng, era: number): EraTurn {
   let fell = r.int(0, heat.length - 1);
   if (fell === rose) fell = (fell + 3) % heat.length;
   // Gradual era push: creates broad structural tailwinds/headwinds without abrupt cliffs
-  const next = heat.map((h, g) => (g === rose ? clamp(h + 15, 10, 90) : g === fell ? clamp(h - 15, 10, 90) : h));
+  const push = r.uniform(ERA_RANGES.push[0], ERA_RANGES.push[1]);
+  const next = heat.map((h, g) => (g === rose ? clamp(h + push, 10, 90) : g === fell ? clamp(h - push, 10, 90) : h));
   return { heat: next, rose, fell, name: ERA_NAMES[(era + 1) % ERA_NAMES.length] as string };
 }
 

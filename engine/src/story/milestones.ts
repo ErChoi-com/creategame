@@ -30,7 +30,7 @@ export const MILESTONES: Record<Ambition, readonly MilestoneDef[]> = {
     { key: 'prize1', text: 'Your first honour.', reached: (v) => v.honours + v.noms >= 1 },
     { key: 'prize2', text: 'Your first nomination.', reached: (v) => v.noms >= 1 },
     { key: 'prize3', text: 'Your first win.', reached: (v) => v.wins >= 1 },
-    { key: 'prize4', text: 'A lifetime honour.', reached: (v) => v.lastYear - v.born >= 60 && (v.noms >= 3 || v.wins >= 1) },
+    { key: 'prize4', text: 'Past sixty, with a win or three nominations behind you.', reached: (v) => v.lastYear - v.born >= 60 && (v.noms >= 3 || v.wins >= 1) },
   ],
   fortune: [
     { key: 'fortune1', text: 'Two million in the bank.', reached: (v) => v.peakCash >= 2 },

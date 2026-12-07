@@ -142,8 +142,10 @@ def reach(budget_millions: float) -> float:
 
 
 def delta_heat(billing_weight: float, credits: int, budget_millions: float, roi: float, audience_score: float) -> float:
-    r = HEAT_BASE + HEAT_ROI_COEF * clamp(roi - HEAT_ROI_CENTRE, -0.6, 2.2) + HEAT_AUD_COEF * (audience_score - HEAT_AUD_CENTRE)
-    return billing_weight * discovery(credits) * reach(budget_millions) * r
+    # Working at all is news only while you are new (§4.3): the base fades with the discovery bonus (TS engine news()).
+    result = HEAT_ROI_COEF * clamp(roi - HEAT_ROI_CENTRE, -0.6, 2.2) + HEAT_AUD_COEF * (audience_score - HEAT_AUD_CENTRE)
+    news = discovery(0) * (discovery(credits) - 1) / (discovery(0) - 1)
+    return billing_weight * reach(budget_millions) * (HEAT_BASE * news + discovery(credits) * result)
 
 
 def delta_prestige(billing_weight: float, credits: int, film_critic_score: float, your_spotlight: float) -> float:

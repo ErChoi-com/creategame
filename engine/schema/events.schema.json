@@ -36,6 +36,7 @@
     "agent_signed",
     "answered",
     "asked",
+    "bankruptcy",
     "became_director",
     "buyout_declined",
     "buyout_refused",
@@ -43,6 +44,7 @@
     "cast_filled",
     "cast_named",
     "collapsed",
+    "company_rescued",
     "connected",
     "creative_input",
     "cut_floor",
@@ -56,6 +58,7 @@
     "favour_called",
     "favour_owed",
     "festival_premiere",
+    "feud",
     "franchise_installment",
     "franchise_sold",
     "franchise_started",
@@ -65,8 +68,10 @@
     "honour",
     "left_film",
     "moment",
+    "named_passed",
     "nominated",
     "offer",
+    "own_money",
     "passed_role",
     "pitched",
     "prep",
@@ -74,7 +79,9 @@
     "released",
     "retired",
     "script_note",
+    "script_rewrite",
     "series_ended",
+    "series_resting",
     "setback",
     "shoot_extended",
     "shoot_style",
@@ -88,6 +95,7 @@
     "took_role",
     "won",
     "world_year",
+    "writer_hired",
     "year"
    ]
   },
@@ -1667,6 +1675,9 @@
        },
        "payout": {
         "type": "number"
+       },
+       "received": {
+        "type": "number"
        }
       }
      }
@@ -2033,6 +2044,9 @@
        },
        "film": {
         "type": "integer"
+       },
+       "cancelled": {
+        "const": true
        }
       }
      }
@@ -2075,6 +2089,290 @@
     }
    },
    "description": "Yearly audit fact per studio (design §16.3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "company_rescued"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "owner",
+       "year",
+       "paid"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "owner": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "paid": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner pays off what a company it owns cannot borrow against (companies-plan §3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "script_rewrite"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "writer",
+       "fee",
+       "scriptDelta"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "writer": {
+        "type": "integer"
+       },
+       "fee": {
+        "type": "number"
+       },
+       "scriptDelta": {
+        "type": "number"
+       },
+       "replaced": {
+        "type": "boolean"
+       }
+      }
+     }
+    }
+   },
+   "description": "A film is rewritten for parts added to it, by its writer or one the player chose (market.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "feud"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "press"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "press": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A falling-out on a set leaks to the trades: the two clash, and they and the studio get the press (interactions-plan §3a)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "own_money"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "amount"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "person": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "bankruptcy"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "debt"
+      ],
+      "properties": {
+       "debt": {
+        "type": "number"
+       },
+       "franchisesLost": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "series_resting"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "franchise",
+       "film",
+       "reason"
+      ],
+      "properties": {
+       "franchise": {
+        "type": "integer"
+       },
+       "film": {
+        "type": "integer"
+       },
+       "reason": {
+        "enum": [
+         "audience",
+         "money"
+        ]
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "writer_hired"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "writer",
+       "fee",
+       "script"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "writer": {
+        "type": "integer"
+       },
+       "fee": {
+        "type": "number"
+       },
+       "script": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "named_passed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "billing",
+       "person",
+       "reason"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "billing": {
+        "type": "integer"
+       },
+       "person": {
+        "type": "integer"
+       },
+       "reason": {
+        "enum": [
+         "booked",
+         "gone",
+         "busy",
+         "declined"
+        ]
+       }
+      }
+     }
+    }
+   }
   }
  ]
 }

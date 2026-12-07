@@ -87,7 +87,7 @@ report) and `scripts/acceptance.ts`. Numbers come from the model; nothing is nud
    This moves every film's gross, so actor pay, Heat and star counts move too.
 1. **Real books.** Remove `0.9 × cash + 30`. Add library income, streamer income and overhead as
    visible lines. One profit formula for cash and the trade report. Debt and interest.
-2. **Trouble and endings.** Slate cuts, asset sales, buyouts, closures. A new studio column where 0
+2. **Trouble and endings.** Planned in detail, with media groups, in `companies-plan.md`. Slate cuts, asset sales, buyouts, closures. A new studio column where 0
    means open, so old saves load. Every loop over studios skips closed ones.
 3. **New studios.** The studio name list must first grow past the largest id a long career reaches
    (150 distinct names today).

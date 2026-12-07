@@ -4,7 +4,7 @@ import { Game } from '../src/game/index.ts';
 import { checkBudget, MIN_FILM_BUDGET, pitchOdds, townOf } from '../src/game/pitching.ts';
 import { featureKind } from '../src/game/playeractions.ts';
 import { Purpose, stream } from '../src/core/rng.ts';
-import { sizeInterest, sizeStretch, STUDIO_KINDS } from '../src/studio/studios.ts';
+import { makesFilms, sizeInterest, sizeStretch, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { evaluateDirectorFriction } from '../src/studio/tendencies.ts';
 
 const start = (): Game => Game.create({ seed: 5, background: 'drama_school', ambition: 'voice', size: 'small', warmupYears: 2 });
@@ -42,7 +42,7 @@ describe('free budgets', () => {
   });
 
   it('has no jump where a studio kind’s usual range starts or ends', () => {
-    for (const kind of STUDIO_KINDS) for (const edge of kind.budget) {
+    for (const kind of STUDIO_KINDS.filter((_, k) => makesFilms(k))) for (const edge of kind.budget) {
       for (const rule of [sizeStretch, sizeInterest]) expect(Math.abs(rule(kind, edge * 1.001) - rule(kind, edge * 0.999))).toBeLessThan(0.01);
     }
   });
@@ -57,6 +57,7 @@ describe('free budgets', () => {
   it('never makes your film a TV season', () => {
     const r = stream(1, Purpose.player, 1, 1, 1);
     for (const [kind, info] of STUDIO_KINDS.entries()) {
+      if (!makesFilms(kind)) continue; // a media group makes none (companies-plan §2)
       const features = Object.keys(info.mix).filter((k) => k !== 'tv').map((k) => (k === 'sequel' ? 'studio' : k));
       expect(features.length).toBeGreaterThan(0);
       for (let n = 0; n < 300; n++) expect(features).toContain(featureKind(r, kind));

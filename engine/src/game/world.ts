@@ -27,12 +27,12 @@ export const PEOPLE = {
   g0: 'f32', g1: 'f32', g2: 'f32', g3: 'f32', g4: 'f32', g5: 'f32', g6: 'f32', g7: 'f32', g8: 'f32', g9: 'f32',
   t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32',
   k0: 'f32', k1: 'f32', k2: 'f32', k3: 'f32', k4: 'f32', k5: 'f32', sameLane: 'u8',
-  cash: 'f32', floor: 'f32', peak: 'f32',
+  cash: 'f64', floor: 'f32', peak: 'f32',
   agent: 'i32', clients: 'u16', booked: 'u16',
   credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
   noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
   // Year scratch: reset every year; the inputs of drive and Heat decay, not stats.
-  yIncome: 'f32', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', peakCash: 'f32',
+  yIncome: 'f64', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', peakCash: 'f64',
 } as const satisfies Schema;
 
 export const EDGES = EDGE_SCHEMA;
@@ -62,21 +62,25 @@ export const CAST = {
 } as const satisfies Schema;
 
 export const STUDIOS = {
-  kind: 'u8', cash: 'f32',
+  kind: 'u8', cash: 'f64',
   /** The return, and the size of a profit or loss, that its films usually show (§9.5). 0 = no release yet. */
   usualRoi: 'f32', usualResult: 'f32',
   /** How far the sizes of its films have moved from where its kind started, as a log (§8.2). 0 = the start, as in old saves. */
   sizeShift: 'f32',
   /** What its older films will earn it this year (studio-economy-plan phase 1): one value, decaying yearly. 0 in old saves. */
   library: 'f32',
+  /** The company that owns it, + 1 (companies-plan §2); 0 = independent, as in old saves. `since`: the year it was bought. */
+  owner: 'i16', since: 'u16',
+  /** Its standing meters (interactions-plan §3a). `prestige`: what its films' reviews usually are against a typical film, about its last twenty. `notoriety`: public trouble on its sets and in its books, fading yearly. */
+  prestige: 'f32', notoriety: 'f32',
 } as const satisfies Schema;
 
 export const FRANCHISES = {
   studio: 'i16', genre: 'u8', installments: 'u8', lead: 'i32', indisp: 'f32', lastYear: 'i16', audience: 'f32',
   /** 0 only for a series a save closed before audience memory (§9.5): nothing ends a series now, a tired one just stops being made. */
   alive: 'u8', first: 'i32', ev: 'i32',
-  /** What the films before `last` left with the audience, in audience points against what was typical, newest counting most (0 in old saves). Only a shortfall changes an opening. */
-  goodwill: 'f32',
+  /** The series' Affection (interactions-plan §3a): what the films before `last` left with the audience, in audience points against what was typical, newest counting most. Only a shortfall changes an opening. */
+  affection: 'f32',
   /** 1 when the player owns the IP (self-financed at the start): only the owner may make its sequels. 0 = the studio owns it. A 0 default keeps old saves studio-owned. */
   playerOwned: 'u8',
   /** Recency-weighted gross per installment, the base of a buyout price (part-09 §9, v34). */
@@ -143,6 +147,12 @@ export const CAST_FLAGS = {
   merchPoints: 512,
 } as const;
 
+/** Living people's ids in ascending order: everyone, and by job (`roles[k]` holds ROLE bit 1 << k). Rebuilt on load, never saved. */
+export interface Living {
+  readonly all: readonly number[];
+  readonly roles: readonly (readonly number[])[];
+}
+
 export interface World {
   readonly seed: number;
   /** Absolute quarter index from START_YEAR Q1. */
@@ -155,6 +165,8 @@ export interface World {
   readonly franchises: Table<typeof FRANCHISES>;
   /** Films not yet released (casting, booked, shooting, post). */
   readonly live: readonly number[];
+  /** Who is alive, kept by game/identity.ts: the dead stay in the people table as the record, and scans walk this. */
+  readonly living: Living;
   readonly genreHeat: readonly number[];
   /** What an ordinary part's film and notices score in this world, from recent releases. Null until a year has closed. */
   readonly norms: Norms | null;
@@ -165,8 +177,8 @@ export interface World {
   readonly player: PlayerState;
   /** Which stage of the current quarter or year has run (resumable pipeline position). */
   readonly cursor: { readonly cadence: 'quarterly' | 'yearly'; readonly next: number } | null;
-  /** How many working actors and directors the world keeps (debuts replace the retired and dead). */
-  readonly targets: { readonly actors: number; readonly directors: number; readonly writers: number };
+  /** How many working people of each job the world keeps (debuts replace the retired and dead). */
+  readonly targets: { readonly actors: number; readonly directors: number; readonly writers: number; readonly agents: number; readonly producers: number; readonly critics: number };
 }
 
 export type People = Table<typeof PEOPLE>;

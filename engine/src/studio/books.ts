@@ -12,7 +12,7 @@ import { Purpose, stream } from '../core/rng.ts';
 type Range = readonly [number, number];
 
 /**
- * By kind of studio (the order of STUDIO_KINDS: indie, mid, prestige, blockbuster, streamer).
+ * By kind of studio (the order of STUDIO_KINDS: indie, mid, prestige, blockbuster, streamer, group).
  * `libraryShare`: of a film's first-run rentals, how much its studio keeps from it again in the next year, from TV,
  * home video and licences, after what selling them costs (distribution fees, residuals): over a film's life, about a
  * third of its first-run rentals (gross library ranges, 0.08–0.3, paid mid studios twice their making costs a year); a streamer's films live on its service, so its library is most of what they earn.
@@ -24,6 +24,8 @@ export const KIND_BOOK_RANGES: readonly { readonly libraryShare: Range; readonly
   { libraryShare: [0.04, 0.07], overhead: [0.05, 0.09] },
   { libraryShare: [0.04, 0.07], overhead: [0.08, 0.12] },
   { libraryShare: [0.08, 0.12], overhead: [0.08, 0.12] },
+  // A media group releases nothing of its own, so it has no library and no making costs to run (companies-plan §3).
+  { libraryShare: [0, 0], overhead: [0, 0] },
 ];
 
 /**

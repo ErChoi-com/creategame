@@ -75,7 +75,7 @@ export const AREAS: Area[] = [
     keywords: ['studio', 'tendencies', 'risk', 'taste', 'relationship', 'business', 'greenlight'],
     paths: ['callback/engine/studio/', 'callback/engine/simulation/_relationships.py', 'engine/src/studio/'],
     design: [D + 'part-08-the-studio.md'],
-    testWords: ['studios', 'studio_economy', 'trends', 'genre_studio', 'tendencies', 'relationships'],
+    testWords: ['studios', 'companies', 'studio_economy', 'trends', 'genre_studio', 'tendencies', 'relationships'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"studio", id:<id>}', for: 'one studio\'s tendencies, slate and director jail' },
     ],
@@ -86,7 +86,7 @@ export const AREAS: Area[] = [
     keywords: ['world', 'era', 'boom', 'bust', 'strike', 'guild', 'trades', 'industry', 'market', 'genre'],
     paths: ['callback/engine/world/', 'engine/src/world/'],
     design: [D + 'part-10-the-world.md', D + 'world-sim-plan.md', D + 'npc-autonomy-and-world-state-plan.md'],
-    testWords: ['world', 'trades', 'genre_demand', 'npc_careers'],
+    testWords: ['world', 'trades', 'genre_demand', 'npc_careers', 'living', 'studio_meters'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"world"}', for: 'the current era, genre cycle and market state' },
       { kind: 'play-mcp', use: 'history {view:"eras"} / {view:"trades"}', for: 'the eras lived through, and the trade headlines' },

@@ -26,7 +26,7 @@ import { GENRES } from '../src/actor/persona';
 import { REVIVE, SAVE_FORMAT, SAVE_VERSION } from '../src/game/save';
 import { STUDIO_KINDS } from '../src/studio/studios';
 import { studioTendencies } from '../src/studio/tendencies';
-import { ERA_NAMES } from '../src/world/genres';
+import { DEMAND_RANGES, demandRules, ERA_NAMES } from '../src/world/genres';
 import { RANK as DEP_GRAPH_RANK } from '../tools/dependency_graph';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -34,31 +34,24 @@ const LAYERING_TEST_PATH = resolve(ROOT, 'test/layering.test.ts');
 
 describe('store_contradictions', () => {
   describe('genre cycles and wave model invariants', () => {
-    it('genre wave constants in nextHeat stay strictly within stable macro wave bounds', () => {
-      const genresFile = readFileSync(resolve(ROOT, 'src/world/genres.ts'), 'utf-8');
-
-      // Extract formula coefficients from nextHeat: h + alpha * (50 - h) + r.gauss(0, sigma) + beta * (hits...)
-      const formulaMatch = genresFile.match(
-        /h\s*\+\s*([\d\.]+)\s*\*\s*\(\s*50\s*-\s*h\s*\)\s*\+\s*r\.gauss\(\s*0\s*,\s*([\d\.]+)\s*\)\s*\+\s*([\d\.]+)\s*\*\s*\(hits/
-      );
-
-      expect(formulaMatch, 'nextHeat formula coefficients found').toBeTruthy();
-
-      const alpha = parseFloat(formulaMatch![1]!);
-      const sigma = parseFloat(formulaMatch![2]!);
-      const beta = parseFloat(formulaMatch![3]!);
-
-      // Macroeconomic wave stability constraints (§genre cycles wave model)
-      expect(alpha, 'Mean reversion alpha must be gentle (<= 0.15/yr) to allow multi-year waves').toBeLessThanOrEqual(0.15);
-      expect(alpha, 'Mean reversion alpha must be positive').toBeGreaterThan(0.0);
-
-      expect(sigma, 'Gaussian noise sigma must be subdued (<= 3.0) to prevent sharp jagged jumps').toBeLessThanOrEqual(3.0);
-      expect(sigma, 'Gaussian noise sigma must be non-negative').toBeGreaterThanOrEqual(0.0);
-
-      expect(beta, 'Hit momentum beta must be bounded (<= 6.0) so a single hit does not monopolize the decade').toBeLessThanOrEqual(6.0);
-      expect(beta, 'Hit momentum beta must be positive').toBeGreaterThan(0.0);
+    it('genre wave ranges stay within stable macro wave bounds in every world', () => {
+      // The rules are drawn per world (genres.ts DEMAND_RANGES); every value a world can draw must keep the waves slow.
+      const [pullLo, pullHi] = DEMAND_RANGES.pull, [noiseLo, noiseHi] = DEMAND_RANGES.noise, [followLo, followHi] = DEMAND_RANGES.follow;
+      expect(pullHi, 'Mean reversion must be gentle (<= 0.15/yr) to allow multi-year waves').toBeLessThanOrEqual(0.15);
+      expect(pullLo, 'Mean reversion must be positive').toBeGreaterThan(0.0);
+      expect(noiseHi, 'Noise must be subdued (<= 3.0) to prevent sharp jagged jumps').toBeLessThanOrEqual(3.0);
+      expect(noiseLo).toBeGreaterThanOrEqual(0.0);
+      expect(followHi, 'Hit momentum must be bounded (<= 6.0) so a single hit does not monopolize the decade').toBeLessThanOrEqual(6.0);
+      expect(followLo).toBeGreaterThan(0.0);
+      for (const seed of [1, 2, 3]) {
+        const rules = demandRules(seed);
+        expect(rules.pull).toBeGreaterThanOrEqual(pullLo);
+        expect(rules.pull).toBeLessThanOrEqual(pullHi);
+      }
+      expect(demandRules(1).pull).not.toBe(demandRules(2).pull);
 
       // Check clamping bounds
+      const genresFile = readFileSync(resolve(ROOT, 'src/world/genres.ts'), 'utf-8');
       const clampMatch = genresFile.match(/clamp\([^,]+,\s*(\d+)\s*,\s*(\d+)\)/);
       expect(clampMatch, 'clamping bounds found').toBeTruthy();
       const floor = parseInt(clampMatch![1]!, 10);
@@ -146,6 +139,9 @@ describe('store_contradictions', () => {
         expect(kind.key).toBeTruthy();
         expect(kind.name).toBeTruthy();
         expect(kind.startCash, `${kind.name} must have positive start cash`).toBeGreaterThan(0);
+        expect(kind.count[1], `${kind.name} count range must not be inverted`).toBeGreaterThanOrEqual(kind.count[0]);
+        // A media group makes no films of its own and owns studios that do (companies-plan §2).
+        if (kind.filmsPerYear === 0 && Object.keys(kind.mix).length === 0) continue;
         expect(kind.filmsPerYear, `${kind.name} must release at least 1 film/year`).toBeGreaterThanOrEqual(1);
         expect(kind.budget[0], `${kind.name} min budget must be positive`).toBeGreaterThan(0);
         expect(kind.budget[1], `${kind.name} max budget must exceed min budget`).toBeGreaterThan(kind.budget[0]);

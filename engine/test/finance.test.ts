@@ -43,7 +43,8 @@ describe('release finances', () => {
     expect(films.length).toBeGreaterThan(0);
     // A feature film shows its gross; a TV series shows its revenue (story/history.ts). Pick a feature, so the test checks the feature finance lines.
     const feature = films.find((f) => labelsOf(f.finance).includes('Gross')) ?? films[0]!;
-    expect(feature.reveal.length).toBe(4);
+    // The reveal ends with what the film paid you (playtest 2026-12-04: points showed nowhere).
+    expect(feature.reveal.map(([label]) => label)).toEqual(['Your work', 'The edit', 'Reviews', 'Box office', 'Your pay']);
     const labels = labelsOf(feature.finance);
     for (const want of ['Studio', 'Budget', 'Gross', 'Domestic', 'International', 'Marketing', 'ROI', 'Studio profit', 'Your pay']) expect(labels).toContain(want);
     for (const [, value] of feature.finance) expect(value).not.toContain('NaN');

@@ -33,6 +33,7 @@ declare module 'node:path' {
   export function relative(from: string, to: string): string;
   export function resolve(...parts: string[]): string;
   export function dirname(path: string): string;
+  export function basename(path: string): string;
   export function isAbsolute(path: string): boolean;
   export const posix: { join(...parts: string[]): string; relative(from: string, to: string): string; dirname(path: string): string; normalize(path: string): string };
   export const sep: string;

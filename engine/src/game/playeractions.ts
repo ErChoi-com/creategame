@@ -8,7 +8,7 @@ import { clamp } from '../core/util.ts';
 import type { ActionView, Cost } from '../core/interfaces.ts';
 import type { Rng } from '../core/rng.ts';
 import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition } from '../actor/ambition.ts';
-import { quote, standingScore, type Standing } from '../actor/standing.ts';
+import { quote, standingScore, type Standing, BANKRUPTCY_NOTORIETY } from '../actor/standing.ts';
 import { topIndex } from '../actor/persona.ts';
 import { chanceWords } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
@@ -500,14 +500,7 @@ export class SelfFinanceFilm extends BudgetAction {
     const i = player(d).id;
     book(d, 1);
     // Nobody has to be talked into paying: someone only has to put it out, and the ones who handle films this size do.
-    const outlets: [string, number][] = [];
-    for (let s = 0; s < d.studios.size; s++) {
-      const info = STUDIO_KINDS[d.studios.get('kind', s)];
-      if (!info) continue;
-      const sizes = studioSizes(info, d.studios.get('sizeShift', s));
-      outlets.push([String(s), sizeStretch(sizes, budget) * sizeInterest(sizes, budget)]);
-    }
-    const studio = Number(pickWeighted(r, outlets));
+    const studio = outletFor(d, r, budget);
     addCash(d, 'person', i, -budget);
     const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, false);
     d.films.set('director', film, i);
@@ -728,7 +721,7 @@ export class HireWriter extends WorldAction {
 /** The best writers who would say yes to you, for the action list; you can name anyone else. */
 export function writersFor(w: World, film: number, count = 3): number[] {
   const p = w.people;
-  return willingWriters(w, p.count, w.player.id, film).sort((a, b) => p.get('craft', b) - p.get('craft', a)).slice(0, count);
+  return willingWriters(w, w.player.id, film).sort((a, b) => p.get('craft', b) - p.get('craft', a)).slice(0, count);
 }
 
 export class AttachStar extends WorldAction {
@@ -769,6 +762,18 @@ export class AttachStar extends WorldAction {
   }
 }
 
+/** A studio that puts out a film of this size, picked among those that make films that size (a media group makes none). */
+function outletFor(d: WorldDraft, r: Rng, budget: number): number {
+  const outlets: [string, number][] = [];
+  for (let s = 0; s < d.studios.size; s++) {
+    const info = STUDIO_KINDS[d.studios.get('kind', s)];
+    if (!info) continue;
+    const sizes = studioSizes(info, d.studios.get('sizeShift', s));
+    outlets.push([String(s), sizeStretch(sizes, budget) * sizeInterest(sizes, budget)]);
+  }
+  return Number(pickWeighted(r, outlets));
+}
+
 // ---- favours (part-06 §6.2) ---------------------------------------------------------------------
 
 export class CallInFavour extends WorldAction {
@@ -783,7 +788,8 @@ export class CallInFavour extends WorldAction {
     const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
     changeOwed(d.edges, row, -1);
     const p = d.people;
-    const film = newFilm(d, r, r.int(0, Math.max(0, d.studios.size - 1)), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), Math.exp(r.uniform(Math.log(1), Math.log(15))));
+    const budget = Math.exp(r.uniform(Math.log(1), Math.log(15)));
+    const film = newFilm(d, r, outletFor(d, r, budget), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), budget);
     d.films.set('director', film, this.from);
     bookQuarters(d, this.from, bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     d.films.set('reserved', film, i);
@@ -841,7 +847,6 @@ export class FileBankruptcy extends WorldAction {
   }
 }
 
-const BANKRUPTCY_NOTORIETY = 10;
 
 export class CutFloor extends WorldAction {
   readonly key = 'cut_floor';

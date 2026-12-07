@@ -22,9 +22,9 @@ describe('player spending is a fixed amount (§11.6 analog)', () => {
 
   it('keeps the same spend year after year, whatever the income', () => {
     let m = { cash: 1, peak: 0.1, floor: 0.2 };
-    m = spendYear(m, 0.5, 0.99);
+    m = spendYear(m, 0.5);
     expect(m.floor).toBe(0.2);
-    m = spendYear(m, 3, 0.99); // a windfall year
+    m = spendYear(m, 3); // a windfall year
     expect(m.floor).toBe(0.2);
     expect(m.cash).toBeCloseTo(1 + playerNet(0.5) - 0.2 + playerNet(3) - 0.2, 10);
   });

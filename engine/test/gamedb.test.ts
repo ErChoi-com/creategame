@@ -129,12 +129,12 @@ describe('game database', () => {
     const file = join(dir, 'game.db');
     new GameStore(file).save(fresh().state);
     const db = new sql.DatabaseSync(file);
-    db.exec("DELETE FROM columns WHERE tbl = 'franchises' AND name = 'goodwill'");
-    db.exec('ALTER TABLE franchises DROP COLUMN goodwill');
+    db.exec("DELETE FROM columns WHERE tbl = 'franchises' AND name = 'affection'");
+    db.exec('ALTER TABLE franchises DROP COLUMN affection');
     db.close();
     const store = new GameStore(file);
     const g = store.load();
-    expect(g.state.franchises.get('goodwill', 0)).toBe(0);
+    expect(g.state.franchises.get('affection', 0)).toBe(0);
     play(g, 4);
     store.save(g.state);
     same(canon(new GameStore(file).load()), canon(g));

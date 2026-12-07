@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { playerNet, spendYear } from '../src/life/money.ts';
 import { acceptChance, LIFT_SHARE, NO_TEAM, offerValue, publicistShield, releaseLift, teamCosts, type TeamState } from '../src/life/team.ts';
 import { Game } from '../src/game/game.ts';
+import { WorldDraft } from '../src/game/draft.ts';
+import { setCash } from '../src/game/cash.ts';
 
 const TAX = 0.45;
 
@@ -27,7 +29,7 @@ describe('what the team costs you (§13.1)', () => {
 
   it('spending draws on the team’s net, not the old formula', () => {
     const team: TeamState = { agent: null, publicist: { person: 2, terms: { kind: 'fixed', perYear: 0.06 }, quality: 60 } };
-    const m = spendYear({ cash: 1, peak: 0, floor: 0.06 }, 0, 0.99, team);
+    const m = spendYear({ cash: 1, peak: 0, floor: 0.06 }, 0, team);
     expect(m.cash).toBeCloseTo(1 - 0.06 - 0.06, 10);
   });
 });
@@ -95,14 +97,10 @@ describe('hiring through the game (§13.1)', () => {
 
   it('nobody in debt can take on a set fee, but a percentage is still open', () => {
     const g = funded(41);
-    // A spend the start cannot cover puts the player into debt within the year (no income in this test).
-    g.setSpending(1000);
-    // A year of spending on a starting bank account leaves the player owing money (no income).
-    for (let step = 0; step < 40; step++) {
-      const r = g.advance();
-      for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
-      if (r.recap || r.over) break;
-    }
+    // Spending only takes what you can pay (life/money.ts), so the debt is set here directly.
+    const d = new WorldDraft((g as any).w);
+    setCash(d, 'person', g.state.player.id, -0.5);
+    (g as any).w = d.seal();
     expect(g.status().cash).toBeLessThan(0);
     const actions = g.availableActions();
     expect(actions.find((a) => a.id === 'publicist:fixed:0.06')?.blocked).toBeTruthy();

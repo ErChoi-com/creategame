@@ -9,7 +9,7 @@ import { Purpose } from '../src/core/rng.ts';
 import { evaluateDirectorFriction, JOBS, studioHolds } from '../src/studio/tendencies.ts';
 import { writerFee } from '../src/game/market.ts';
 import { CAST_FLAGS, FILM_FLAGS, ROLE, STAGE, yearOf } from '../src/game/world.ts';
-import { deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige } from '../src/actor/standing.ts';
+import { deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, HEAT_KEEP, reach } from '../src/actor/standing.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
@@ -37,10 +37,27 @@ describe('design calls', () => {
     expect(filmWord('tentpole', 2)).toBe('a tentpole');
   });
 
-  // The user's design call: a flop the audience loved still makes you hot. Do not make losses cost Heat.
-  it('a flop the audience loved still adds Heat, more than one they shrugged at', () => {
+  // The user's design call (2026-12-04, replacing "losses never cost Heat"): a flop can cool a known actor, but the
+  // audience's love softens it. A loved flop costs a veteran far less than a shrugged-at one and can still warm them.
+  it('a flop the audience loved costs far less Heat than one they shrugged at', () => {
     expect(deltaHeat(1, 20, 30, 0.5, 80)).toBeGreaterThan(0);
-    expect(deltaHeat(1, 20, 30, 0.5, 80)).toBeGreaterThan(deltaHeat(1, 20, 30, 0.5, 40));
+    expect(deltaHeat(1, 20, 30, 0.4, 45)).toBeLessThan(0);
+    expect(deltaHeat(1, 20, 30, 0.4, 70)).toBeGreaterThan(deltaHeat(1, 20, 30, 0.4, 45) + 5);
+  });
+
+  // Bug: working at all added the same Heat to a veteran on every release, so one ordinary lead a year held Heat
+  // above 100 and every working career ran hot (acceptance: Heat over 80 in 100% of careers, target ~18%).
+  it('makes a new face news and a known one hot only by a hit', () => {
+    const ordinary = (credits: number): number => deltaHeat(1, credits, 30, 0.9, 52);
+    expect(ordinary(0)).toBeCloseTo(8.6 * 2.4 * reach(30), 6);
+    expect(ordinary(4)).toBeGreaterThan(0);
+    expect(ordinary(9)).toBeCloseTo(0, 6);
+    let heat = 0;
+    for (let year = 0; year < 40; year++) heat = (heat + ordinary(20 + year)) * HEAT_KEEP.lead;
+    expect(heat).toBeLessThan(1);
+    let hot = 0;
+    for (let year = 0; year < 40; year++) hot = (hot + deltaHeat(1, 20, 30, 2.5, 75)) * HEAT_KEEP.lead;
+    expect(hot).toBeGreaterThan(80);
   });
 
   // The user's design call: you can be great in a bad film. The film dampens it, but your work still counts.

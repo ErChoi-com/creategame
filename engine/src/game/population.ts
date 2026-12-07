@@ -8,14 +8,15 @@ import { clamp } from '../core/util.ts';
 import { EventLog } from '../core/events.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { addSlots } from '../contacts/edges.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
-import { initialHeat } from '../world/genres.ts';
+import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
+import { COMPANY_RANGES } from '../studio/companies.ts';
+import { eraYears, initialHeat } from '../world/genres.ts';
 import { WorldDraft } from './draft.ts';
 import { emptyTables, FLAG, ROLE, START_YEAR, type PEOPLE, type World } from './world.ts';
 import { newPlayerState } from './player.ts';
 import { setCash } from './cash.ts';
 import { setStat } from './stats.ts';
-import { setRole, setAgent } from './identity.ts';
+import { bringToLife, livingOf, setRole, setAgent } from './identity.ts';
 
 export interface PersonSpec {
   readonly role: number;
@@ -47,7 +48,8 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   setRole(d, i, s.role);
   p.set('born', i, s.born);
   p.set('cohort', i, year);
-  p.set('flags', i, s.flags ?? FLAG.alive);
+  const flags = s.flags ?? FLAG.alive;
+  p.set('flags', i, flags & ~FLAG.alive);
   s.weights.forEach((w, k) => p.set(`w${k}` as Col, i, w));
   setStat(d, i, 'drive', s.drive);
   setStat(d, i, 'craft', s.craft);
@@ -65,6 +67,7 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   setAgent(d, i, -1);
   p.set('credits', i, s.credits);
   p.set('lastCredit', i, s.credits > 0 ? year - 1 : 0);
+  if (flags & FLAG.alive) bringToLife(d, i);
   return i;
 }
 
@@ -109,8 +112,7 @@ export function directorSpec(r: Rng, year: number, age: number, established: boo
   };
 }
 
-function otherSpec(r: Rng, year: number, role: number): PersonSpec {
-  const age = r.int(28, 70);
+export function otherSpec(r: Rng, year: number, role: number, age = r.int(28, 70)): PersonSpec {
   return {
     role, born: year - age, weights: r.dirichlet(6, 0.6), craft: r.gauss(50, 12), gift: r.gauss(50, 12),
     heat: tailMeter(r, 15, 0.8), prestige: tailMeter(r, 20, 0.7), affection: r.uniform(5, 30), notoriety: tailMeter(r, 3, 0.7),
@@ -151,18 +153,35 @@ function actorAge(r: Rng): number {
 
 export function createWorld(seed: number, size: WorldSize): World {
   const r = stream(seed, Purpose.world);
+  const tables = emptyTables();
   const base: World = {
-    seed, q: 0, ...emptyTables(), live: [], genreHeat: initialHeat(r, 10), norms: null, era: 0, nextEraYear: START_YEAR + r.int(10, 15),
-    log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors, writers: size.writers },
+    seed, q: 0, ...tables, living: livingOf(tables.people), live: [], genreHeat: initialHeat(r, 10), norms: null, era: 0, nextEraYear: START_YEAR + eraYears(r),
+    log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors, writers: size.writers, agents: size.agents, producers: size.producers + size.execs, critics: size.critics },
   };
   const d = new WorldDraft(base);
+  // How many companies of each kind: each world draws its own (companies-plan §2), on a stream of its own so the
+  // people drawn below stay the same. Media groups come last, then take their share of the studios.
+  const rc = stream(seed, Purpose.companies, 0, 0);
+  const groups: number[] = [];
   for (const kind of STUDIO_KINDS) {
-    const n = Math.max(1, Math.round(kind.count * size.studios));
-    for (let k = 0; k < n; k++) {
+    const n = Math.max(1, Math.round(rc.uniform(kind.count[0], kind.count[1]) * size.studios));
+    const k = STUDIO_KINDS.indexOf(kind);
+    for (let j = 0; j < n; j++) {
       const s = d.studios.add();
-      d.studios.set('kind', s, STUDIO_KINDS.indexOf(kind));
-      setCash(d, 'studio', s, kind.startCash * r.uniform(0.6, 1.4));
+      d.studios.set('kind', s, k);
+      setCash(d, 'studio', s, kind.startCash * (makesFilms(k) ? r : rc).uniform(0.6, 1.4));
+      if (!makesFilms(k)) groups.push(s);
     }
+  }
+  // Some studios already belong to a group, bought some years before the game begins; the richer groups own more.
+  const owned = rc.uniform(...COMPANY_RANGES.ownedShare);
+  const groupCash = groups.reduce((a, g) => a + d.studios.get('cash', g), 0);
+  for (let s = 0; s < d.studios.size && groupCash > 0; s++) {
+    if (!makesFilms(d.studios.get('kind', s)) || !rc.chance(owned)) continue;
+    let at = rc.float() * groupCash, g = 0;
+    while (g < groups.length - 1 && (at -= d.studios.get('cash', groups[g]!)) > 0) g++;
+    d.studios.set('owner', s, groups[g]! + 1);
+    d.studios.set('since', s, START_YEAR - Math.round(rc.uniform(...COMPANY_RANGES.heldYears)));
   }
   const year = START_YEAR;
   for (let k = 0; k < size.actors; k++) addPerson(d, actorSpec(r, year, actorAge(r), true), year);

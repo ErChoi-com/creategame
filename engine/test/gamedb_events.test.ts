@@ -66,6 +66,8 @@ describe('event tables', () => {
     const pid = g.state.player.id;
     d.studios.set('cash', rival, 1e9);
     d.people.set('cash', pid, 1e9);
+    // A studio's turned-down bid is logged only near you (§12.2): you lead the series here.
+    d.franchises.set('lead', 0, pid);
     const refuses = { chance: () => true } as unknown as Rng;
     const accepts = { chance: () => false } as unknown as Rng;
     const first = transferFranchise(d, 0, rival, year, refuses, { playerId: pid, cause: -1, seed: g.state.seed });

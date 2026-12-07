@@ -126,6 +126,20 @@ export function sequelChance(edge: number, roi: number, yearsSince: number, prot
   return 0.55 * risk * fade(edge, 1, 0.08) * fade(roi, 1 - protectiveness / 1000, 0.15);
 }
 
+/**
+ * The chance a show is renewed (part-05 §5.18). A network decides once, when the season ends: renew now or
+ * cancel. A film series gets the same studio's yearly chance again each year it waits, so the one decision is
+ * that rule taken over every year a film series could still come back: the same odds, met at once.
+ */
+export function renewalChance(edge: number, roi: number, protectiveness: number): number {
+  let never = 1;
+  for (let y = 1; ; y++) {
+    const yes = sequelChance(edge, roi, y, protectiveness);
+    never *= 1 - yes;
+    if (yes < 1e-4) return 1 - never;
+  }
+}
+
 /** The lead's hold grows with every installment the audience liked. */
 export function indispensabilityGain(audience: number): number {
   return clamp(8 + 0.5 * (audience - 55), 0, 22);

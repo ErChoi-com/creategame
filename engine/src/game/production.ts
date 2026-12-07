@@ -8,22 +8,23 @@
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
-import { fitScore, typecastingPenalty, BREAKING_TYPE_THRESHOLD } from '../actor/casting.ts';
+import { againstType, fitScore } from '../actor/casting.ts';
 import { notices, resolvePerformance } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { calculateMarketingShare, calculateRightsShare, expectedOpening, openingMiss, openingSpread, resolveReception, type ReceptionInputs } from '../actor/reception.ts';
-import { BILLING_WEIGHT, DOC_NORMS, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, drawWithMoreNames, starPower, type Billing } from '../actor/standing.ts';
+import { BILLING_WEIGHT, DOC_NORMS, FEUD_NOTORIETY, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, drawWithMoreNames, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain } from '../director/director.ts';
-import { calculateOverage, chemistry, setbackChance, setbackSeverity, setChaos, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
+import { calculateOverage, chemistry, SETBACK_STRAIN, setbackChance, setbackSeverity, setChaos, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { franchiseChance, indispensabilityGain, strength, studioProtectiveness } from '../genre/franchise.ts';
 import { genreTrait } from '../genre/traits.ts';
 import { condition } from '../life/mortality.ts';
-import { affinity, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
+import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
 import { kindBooks, merchShare, worldBooks } from '../studio/books.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
+import { studioTaste } from '../studio/companies.ts';
 import type { WorldDraft } from './draft.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { WorldAction } from './actions.ts';
@@ -34,7 +35,7 @@ import { commandOf, leaveFilm, roleAppeal, skillOf } from './market.ts';
 import { calculateBackendBonus } from '../leverage/deals.ts';
 import { BILLING, bookingMask, CAST_FLAGS, FILM_FLAGS, paidYourself, quarterOf, STAGE, titleOf, yearOf, type PEOPLE, type World } from './world.ts';
 import { addCash, earn } from './cash.ts';
-import { addStat, setStat } from './stats.ts';
+import { addStat, setStat, setStudioMeter } from './stats.ts';
 import { bookQuarters, freeQuarters } from './calendar.ts';
 import { setLastYear } from './franchise_sale.ts';
 import { seriesPull, seriesReads, setSeriesLead, joinFamily, rootOf, teamOf, remember } from './series.ts';
@@ -495,6 +496,37 @@ function setback(d: WorldDraft, seed: number, film: number, q: number): void {
   if (yours || d.near(dir)) d.emit('setback', yours ? [player(d).id] : dir >= 0 ? [dir] : [], { film, kind, ...(lost ? { lost } : {}) });
   if (lost) extendShoot(d, film, 1, 'setback');
   else f.set('chaos', film, clamp(chaos + 0.1 * severity, 0.05, 0.95));
+  // A hard day frays the people running the set; bad blood that builds this way is what a later setback can bring out.
+  for (const [a, b] of setPairs(dir, billedLeads(d, film))) {
+    nudge(d.edges, a, b, -SETBACK_STRAIN * severity, yearOf(q));
+    nudge(d.edges, b, a, -SETBACK_STRAIN * severity, yearOf(q));
+  }
+  feudLeaks(d, seed, film, q, severity);
+}
+
+/**
+ * A falling-out that leaks (interactions-plan §3a). A setback brings out the coldest feud on the set, among the
+ * director and the billed leads, as often as the pair runs cold; the trades hear of it as often as the better known
+ * of the two is known. Then the two clash, each gets the press, and so does the studio whose set it was.
+ */
+function feudLeaks(d: WorldDraft, seed: number, film: number, q: number, severity: number): void {
+  let pair: [number, number] | null = null;
+  let cold = 0;
+  for (const [a, b] of setPairs(d.films.get('director', film), billedLeads(d, film))) {
+    const c = -(affinity(d.edges, a, b) + affinity(d.edges, b, a)) / 200;
+    if (c > cold) { cold = c; pair = [a, b]; }
+  }
+  if (!pair) return;
+  const p = d.people;
+  const known = Math.max(p.get('recognition', pair[0]), p.get('recognition', pair[1])) / 100;
+  const r = stream(seed, Purpose.setback, film, q, 1);
+  if (!r.chance(cold) || !r.chance(known)) return;
+  const press = FEUD_NOTORIETY * severity;
+  clashed(d.edges, pair[0], pair[1], yearOf(q));
+  for (const i of pair) addStat(d, i, 'notoriety', press);
+  const studio = d.films.get('studio', film);
+  if (studio >= 0) setStudioMeter(d, studio, 'notoriety', d.studios.get('notoriety', studio) + press);
+  d.emit('feud', pair, { film, studio, press: Math.round(press * 10) / 10 });
 }
 
 /** The billed leads (billing 0 and 1) on a film: with the director, the people whose feelings shape the set (§7.6). */
@@ -616,7 +648,7 @@ export function release(d: WorldDraft, seed: number): void {
       ? (player(d).goodwill[studio] ?? 0)
       : (dir >= 0 ? Math.round((p.get('prestige', dir) - 40) * 0.5) : 0);
     const genreIdx = f.get('genre', film);
-    const genreTaste = tend?.genreTaste[genreIdx] ?? 1.0;
+    const genreTaste = studio >= 0 ? studioTaste(seed, d.studios, studio, yearOf(q))[genreIdx] ?? 1.0 : 1.0;
     const sPower = draw;
     const favorability = calculateStudioFavorability({
       genreTaste,
@@ -689,7 +721,7 @@ export function release(d: WorldDraft, seed: number): void {
         // counts supporting and lead parts (noticesN), not every bit part.
         const credits = p.get('noticesN', i);
         const gIdx = f.get('genre', film);
-        const before = typecastingPenalty(p.get(`g${gIdx}` as Col, i), p.get(`t${tIdx}` as Col, i), 0.6);
+        const broke = againstType(vec(d, i, 'g', 10), vec(d, i, 't', 6), gIdx, tIdx);
         // A publicist lifts the release around you (life/team.ts); it is the player's team only.
         const heatGain = deltaHeat(bw, credits, budget, rec.roi, rec.audience, norms) + deltaHeatNotices(bw, credits, budget, nt, norms);
         const lift = i === player(d).id ? releaseLift(player(d).team, heatGain) : 0;
@@ -700,7 +732,7 @@ export function release(d: WorldDraft, seed: number): void {
         const up = updatePersona(vec(d, i, 'g', 10), vec(d, i, 't', 6), p.get('sameLane', i), gIdx, tIdx, billing, rec.audience);
         let gv = up.genre;
         let tv = up.type;
-        if (before >= BREAKING_TYPE_THRESHOLD && nt >= 60 && b <= 1) {
+        if (broke && nt >= 60 && b <= 1) {
           // Breaking type and landing it: Prestige, and the profile loosens (§4.2).
           addStat(d, i, 'prestige', 4);
           gv = resetTowardMiddle(gv);
@@ -755,8 +787,9 @@ export function release(d: WorldDraft, seed: number): void {
           addStat(d, i, 'gift', immersionGift);
         }
       }
-      // Index 5 is the guaranteed fee; index 8 is the back-end share (net points), logged apart from pay.
-      castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend)]);
+      // Index 5 is the guaranteed fee; index 8 is the back-end share (net points), logged apart from pay;
+      // index 9, only when held, is the points themselves, so a share that paid nothing can say so.
+      castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend), ...(points > 0 ? [r3(points)] : [])]);
     }
     if (dir >= 0) {
       const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
@@ -835,6 +868,9 @@ export function release(d: WorldDraft, seed: number): void {
       d.studios.set('library', studio, d.studios.get('library', studio) + kindBooks(seed, d.studios.get('kind', studio)).libraryShare * theatrical);
       blendUsual(d, studio, 'usualRoi', rec.roi);
       blendUsual(d, studio, 'usualResult', Math.abs(profit));
+      // Its Prestige: what its films' reviews usually are against a typical film, by the same blend (interactions-plan §3a).
+      const was = d.studios.get('prestige', studio);
+      setStudioMeter(d, studio, 'prestige', was + USUAL_BLEND * (rec.critic - norms.critic - was));
     }
     // The writer's name is on it too (§7.4). A writer who also directed is already counted above.
     const writer = f.get('writer', film);
@@ -917,7 +953,8 @@ function startSeries(d: WorldDraft, film: number, lead: number, audience: number
   if (head >= 0) joinFamily(d, id, head);
   f.set('franchise', film, id);
   f.set('installment', film, 1);
-  d.emit('franchise_started', [lead], { franchise: id, film, ...(head >= 0 ? { parent: head } : {}) }, [ev]);
+  // A show is a series from its first season, which its release already records; a film turning into one is news.
+  if (KINDS[f.get('kind', film)] !== 'tv' || head >= 0) d.emit('franchise_started', [lead], { franchise: id, film, ...(head >= 0 ? { parent: head } : {}) }, [ev]);
 }
 
 function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: number, roi: number, year: number, u: number, ev: number): void {
@@ -946,7 +983,9 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       if (before >= 0 && before !== film) remember(d, k, f.get('audience', before));
       fr.set('prev', k, fr.get('last', k));
       fr.set('last', k, film + 1);
-      if (lead >= 0 && fr.get('lead', k) === lead) setSeriesLead(d, k, lead, fr.get('indisp', k) + indispensabilityGain(audience));
+      // A film finished after its series ended does not change who led it: the series closed with that face.
+      if (!fr.get('alive', k)) { /* the record stands */ }
+      else if (lead >= 0 && fr.get('lead', k) === lead) setSeriesLead(d, k, lead, fr.get('indisp', k) + indispensabilityGain(audience));
       else if (lead >= 0) setSeriesLead(d, k, lead, 12);
     } else {
       // A spin-off that stays inside the series never becomes its latest film, so it goes into the memory at once.
@@ -961,7 +1000,9 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       if (d.near(face) || face === player(d).id) d.emit('series_ended', face >= 0 ? [face] : [], { franchise: k, film }, [inst]);
     }
   } else {
-    if (lead < 0 || u >= franchiseChance(audience, roi)) return;
+    // A TV season is ordered as a show: it is its series' first season from the start, and the studio's yearly
+    // renewal decides whether it returns (part-05 §5.18). A film becomes a series only when it lands as a hit.
+    if (lead < 0 || (KINDS[f.get('kind', film)] !== 'tv' && u >= franchiseChance(audience, roi))) return;
     // The IP belongs to whoever financed the first installment: the player if self-financed, else the studio.
     startSeries(d, film, lead, audience, year, ev, f.get('studio', film), (f.get('honours', film) & FILM_FLAGS.selfFinanced) !== 0 ? 1 : 0, -1);
   }

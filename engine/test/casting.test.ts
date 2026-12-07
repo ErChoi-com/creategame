@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { toSave } from '../src/game/save.ts';
+import { setCash } from '../src/game/cash.ts';
 
 const funded = (seed: number) => Game.create({ seed, background: 'custom', custom: { age: 22, training: 0, talent: 0, fame: 0, money: 2, connections: 0 }, ambition: 'work', size: 'small', warmupYears: 1 });
 
@@ -51,20 +52,44 @@ describe('casting by name (§14.3)', () => {
 });
 
 describe('salary offers and the casting director (§14.11)', () => {
-  it('a salary you offer is shown as the average and is added to the budget when they sign', () => {
+  // Playtest 2026-12-04: a director cast themselves at $500M and the studio paid it.
+  it('a raise you give yourself on a studio film is no raise: the budget and your fee stay usual', () => {
     const { g, film } = withProject();
     const me = g.status().name;
     const hit = g.findPeople(me).find((h) => h.id === (g as any).w.player.id) ?? g.findPeople(me).find((h) => h.name === me)!;
     expect(hit.salary).toBeGreaterThan(0);
     const before = g.projects().find((p) => p.film === film)!.budget;
-    g.castNamed(film, 0, hit.id, hit.salary + 0.5);
-    // Casting runs at the next quarterly step, so the budget moves after one advance.
+    g.castNamed(film, 0, hit.id, 500);
     const r = g.advance();
     for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
     expect(r.over).toBe(false);
-    const after = g.projects().find((p) => p.film === film);
-    expect(after).toBeDefined();
-    expect(after!.budget).not.toBe(before);
+    expect(g.projects().find((p) => p.film === film)!.budget).toBe(before);
+    const w = (g as any).w;
+    const c0 = w.films.get('cast0', film);
+    for (let row = c0; row < c0 + w.films.get('castN', film); row++) {
+      if (w.cast.get('person', row) === w.player.id) expect(w.cast.get('fee', row)).toBeLessThan(100);
+    }
+  });
+
+  it('a raise for someone else comes from your money, and is not scale; with too little money it is refused', () => {
+    const { g, film } = withProject();
+    const w0 = (g as any).w;
+    const other = g.findPeople('', 25, { role: 'actor' }).find((h) => h.id !== w0.player.id)!;
+    expect(() => g.castNamed(film, 0, other.id, other.salary + 1e6)).toThrow(/your own money/);
+    const d = new WorldDraft(w0);
+    setCash(d, 'person', w0.player.id, 5);
+    (g as any).w = d.seal();
+    const raise = 0.5;
+    g.castNamed(film, 0, other.id, other.salary + raise);
+    const budget = (g as any).w.films.get('budget', film);
+    g.advance();
+    const ev = g.events().filter((e) => (e.kind === 'own_money' && e.data.person === other.id) || (e.kind === 'named_passed' && e.data.person === other.id));
+    expect(ev.length).toBe(1);
+    if (ev[0]!.kind === 'own_money') {
+      // The studio's budget took only the usual fee; what you added is yours and never scale.
+      expect((g as any).w.films.get('budget', film)).toBeLessThanOrEqual(budget + 1e-3);
+      expect(ev[0]!.data.amount).toBeGreaterThan(0);
+    }
   });
 
   it('a negative salary is refused', () => {

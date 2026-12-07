@@ -61,6 +61,8 @@ export const Purpose = {
   genreTrait: 33,
   season: 34,
   books: 35,
+  companies: 36,
+  cycles: 37,
 } as const;
 
 function fmix32(h: number): number {

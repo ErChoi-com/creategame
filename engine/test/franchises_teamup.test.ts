@@ -32,13 +32,16 @@ function teamUp(k: number, salt: number): typeof cast {
 }
 
 beforeAll(() => {
-  world = Game.create({ seed: 7, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 20 }).state;
+  // Team-ups are rare (a universe whose other series still have their leads), so look through worlds until one has one.
+  for (let seed = 7; seed < 40 && !cast; seed++) {
+  world = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 20 }).state;
   for (let salt = 1; salt < 20 && !cast; salt++) {
     for (let k = 0; k < world.franchises.count && !cast; k++) {
       if (!crossoverMembers(world, k).length || world.franchises.get('last', k) === 0) continue;
       const tried = teamUp(k, salt);
       if (tried.visitors.length && tried.d.films.get('stage', tried.film) !== STAGE.dead) { cast = tried; head = k; }
     }
+  }
   }
 }, 300_000);
 
