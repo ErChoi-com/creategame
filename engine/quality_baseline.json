@@ -1,0 +1,99 @@
+{
+ "about": "Ceilings per (file, rule) for scripts/code_quality.ts. Lower them with --update; never raise them by hand.",
+ "zeroTolerance": [
+  "encoding.mojibake",
+  "layering.up",
+  "layering.node",
+  "names.path"
+ ],
+ "counts": {
+  "mcp/core/server.ts": {
+   "design.function-length": 1
+  },
+  "scripts/balance_audit.ts": {
+   "design.function-length": 2
+  },
+  "scripts/fuzz.ts": {
+   "design.function-length": 2,
+   "design.file-length": 1
+  },
+  "scripts/mcp-exec.ts": {
+   "design.function-length": 1
+  },
+  "scripts/mcp-player.ts": {
+   "design.function-length": 1
+  },
+  "scripts/player.ts": {
+   "design.function-length": 1
+  },
+  "src/actor/animation.ts": {
+   "dead.orphan": 1
+  },
+  "src/actor/standing.ts": {
+   "design.exports": 5
+  },
+  "src/core/names.ts": {
+   "dead.orphan": 2
+  },
+  "src/game/beats.ts": {
+   "design.file-length": 1
+  },
+  "src/game/company_sale.ts": {
+   "dead.orphan": 5
+  },
+  "src/game/debt.ts": {
+   "design.exports": 14
+  },
+  "src/game/debugger.ts": {
+   "design.function-length": 4,
+   "design.file-length": 1
+  },
+  "src/game/game.ts": {
+   "design.file-length": 1
+  },
+  "src/game/market.ts": {
+   "design.exports": 37,
+   "design.file-length": 4,
+   "design.function-length": 2
+  },
+  "src/game/playeractions.ts": {
+   "design.file-length": 3,
+   "design.exports": 25,
+   "design.function-length": 1
+  },
+  "src/game/production.ts": {
+   "design.function-length": 1,
+   "design.file-length": 1
+  },
+  "src/game/tendencies.ts": {
+   "dead.orphan": 1
+  },
+  "src/game/trends.ts": {
+   "dead.orphan": 3,
+   "design.function-length": 1
+  },
+  "src/game/world.ts": {
+   "design.exports": 3
+  },
+  "src/game/yearly.ts": {
+   "design.function-length": 1
+  },
+  "src/leverage/deals.ts": {
+   "design.function-length": 1
+  },
+  "src/story/history.ts": {
+   "design.exports": 24,
+   "design.function-length": 1
+  },
+  "src/story/trades.ts": {
+   "design.function-length": 2,
+   "design.file-length": 1
+  },
+  "src/studio/tendencies.ts": {
+   "design.function-length": 1
+  },
+  "tools/dependency_graph.ts": {
+   "design.function-length": 1
+  }
+ }
+}

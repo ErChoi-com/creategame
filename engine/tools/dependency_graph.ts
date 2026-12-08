@@ -388,7 +388,7 @@ export function analyzeImpact(targetModule: string, nodes: ModuleNode[], edges: 
 function main(): void {
   const impactArg = process.argv.find((a) => a.startsWith('--impact='));
   const dirArg = process.argv.find((a) => a.startsWith('--dir='));
-  const outDir = dirArg ? resolve(dirArg.split('=')[1]!) : resolve('c:/Users/warfr/callbackgame');
+  const outDir = dirArg ? resolve(dirArg.split('=')[1]!) : resolve(fileURLToPath(new URL('../..', import.meta.url)));
   const nodesPath = join(outDir, 'nodes.csv');
   const edgesPath = join(outDir, 'edges.csv');
   const mermaidPath = join(outDir, 'architecture.mermaid');

@@ -14,6 +14,7 @@
     "query": "vite-node scripts/query.ts",
     "dep-graph": "vite-node tools/dependency_graph.ts",
     "audit:orphans": "vite-node tools/audit_orphans.ts",
+    "quality": "vite-node scripts/code_quality.ts",
     "vectors": "python tools/dump_vectors.py",
     "mcp": "vite-node scripts/mcp-call.ts",
     "build": "node scripts/build.mjs",

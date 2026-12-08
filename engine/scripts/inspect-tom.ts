@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { Game } from '../src/game/index.ts';
 
-const raw = fs.readFileSync('c:/Users/warfr/callbackgame/save_tom_holland.json', 'utf-8');
+const raw = fs.readFileSync(process.argv[2] ?? new URL('../../save_tom_holland.json', import.meta.url), 'utf-8');
 const save = JSON.parse(raw);
 const g = Game.load(save);
 const info = g.debugger.inspect('player') as any;
