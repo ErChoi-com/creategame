@@ -7,6 +7,7 @@ import { release, shoot } from '../src/game/production.ts';
 import { player } from '../src/game/inbox.ts';
 import { awardsMemory, crowdFactor, MARKET_RANGES, releaseMarket, SEASON_RANGES, seasonFactor, seasonShape, SPAN_YEARS } from '../src/world/seasons.ts';
 import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
+import { Rng } from '../src/core/rng.ts';
 
 describe('the season is a fact about each world', () => {
   it('averages exactly 1 over a year, so it moves money between quarters and never adds any', () => {
@@ -94,7 +95,7 @@ describe('every film gets a date', () => {
         expect(item).toBeDefined();
         expect(item!.options.length).toBe(4);
         const later = item!.options[item!.options.length - 1]!;
-        later.apply(d);
+        later.apply(d, new Rng(1));
         expect(d.films.get('release', film)).toBe(Number(later.id.split(':')[2]));
         // It does not come out before that date.
         release(d, w.seed);

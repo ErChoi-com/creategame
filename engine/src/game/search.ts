@@ -15,6 +15,7 @@ import { ownerOf, topOwner } from '../studio/companies.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { living } from './market.ts';
 import { FILM_FLAGS, FLAG, ROLE, STAGE, titleOf, yearOf, type PEOPLE, type World } from './world.ts';
+import { ratingBand, ratingScore } from '../actor/animation.ts';
 
 export const SEARCH_KINDS = ['person', 'film', 'studio', 'franchise'] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
@@ -194,6 +195,9 @@ function films(w: World): Source {
       sequel: yes((i) => f.get('installment', i) > 1),
       spinoff: yes(flag(FILM_FLAGS.spinoff)),
       teamup: yes(flag(FILM_FLAGS.teamup)),
+      animated: yes((i) => f.get('animation', i) === 1, 'made in animation, whatever its genre'),
+      // The content rating is a read off the released film (animation.ts): friendlier when animated.
+      rating: text((i) => (f.get('stage', i) === STAGE.released ? ratingBand(ratingScore(GENRES[f.get('genre', i)] ?? 'drama', f.get('critic', i), f.get('animation', i) === 1)) : undefined), ['G', 'PG', 'PG-13', 'R', 'NC-17']),
       selfFinanced: yes(flag(FILM_FLAGS.selfFinanced)),
       parts: num((i) => f.get('castN', i), 'cast size'),
       critic: result('critic'),
@@ -253,7 +257,15 @@ function studios(w: World): Source {
       prestige: num((i) => round(w.studios.get('prestige', i), 1), 'what its films usually get from critics, against a typical film, in critic points'),
       notoriety: num((i) => round(w.studios.get('notoriety', i), 1), 'trouble on its sets and in its books, fading yearly'),
       // Who owns whom (companies-plan §2): a studio's owner, the group at the top of its chain, and what it owns.
-      owner: text((i) => { const o = ownerOf(w.studios, i); return o >= 0 ? studioName(w.seed, o) : undefined; }),
+      // A top-level player-owned studio's owner is the player, not a studio id; a subsidiary's
+      // owner is its parent studio, and the player is its ultimate owner.
+      yours: yes((i) => w.studios.get('playerOwned', i) !== 0, 'you own it'),
+      owner: text((i) => {
+        const o = ownerOf(w.studios, i);
+        if (o >= 0) return studioName(w.seed, o);
+        if (w.studios.get('playerOwned', i) !== 0) return w.player.name;
+        return undefined;
+      }),
       ownerId: num((i) => { const o = ownerOf(w.studios, i); return o >= 0 ? o : undefined; }, 'id of the company that owns it'),
       parent: text((i) => { const t = topOwner(w.studios, i); return t !== i ? studioName(w.seed, t) : undefined; }),
       owns: num((i) => owned()[i] || undefined, 'companies it owns'),

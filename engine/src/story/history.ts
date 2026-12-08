@@ -120,6 +120,8 @@ export interface CreditFact {
   readonly rivals: number | null;
   /** What the film earned in toys, games and licences (mogul-features step 4); 0 when nothing, as in old logs. */
   readonly merch: number;
+  /** The film was animated (actor/animation.ts); false on releases logged before. */
+  readonly animated: boolean;
   readonly opening: number | null;
   readonly edit: number;
   /** You directed it (even if you also acted in it). */
@@ -191,7 +193,7 @@ function credit(seed: number, titled: Titler, person: number, e: WorldEvent): Cr
     ev: e.id, t: e.t, year: yearOfQ(e.t), film: num(d.film), title: titled(num(d.film)), kind: num(d.kind), genre: num(d.genre),
     budget: num(d.budget), director: num(d.director), franchise: num(d.franchise), installment: num(d.installment), critic: num(d.critic), audience: num(d.audience),
     // A film you direct is a directed film, even when you also act in it (§14.9: acting and directing together).
-    gross: num(d.gross), roi: num(d.roi), forecast: typeof d.forecast === 'number' ? d.forecast : null, window: typeof d.window === 'number' ? d.window : null, rivals: typeof d.rivals === 'number' ? d.rivals : null, merch: typeof d.merch === 'number' ? d.merch : 0, opening: typeof d.opening === 'number' ? d.opening : null, edit: num(d.edit), directing, acting: !!mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
+    gross: num(d.gross), roi: num(d.roi), forecast: typeof d.forecast === 'number' ? d.forecast : null, window: typeof d.window === 'number' ? d.window : null, rivals: typeof d.rivals === 'number' ? d.rivals : null, merch: typeof d.merch === 'number' ? d.merch : 0, animated: d.animated === true, opening: typeof d.opening === 'number' ? d.opening : null, edit: num(d.edit), directing, acting: !!mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
     notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: total(5), billings: parts.map((x) => x[1] as Num), flags: mine ? (mine[6] as Num) : 0,
     heatDelta: mine ? (mine[7] as Num) : 0, marketing: typeof d.marketing === 'number' ? d.marketing : null,
     profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : null,
@@ -403,6 +405,8 @@ export interface FilmRow {
   /** The same credit by department, for grouping: your parts, and whether you directed or wrote it. */
   readonly roles: { readonly acting: readonly string[]; readonly directing: boolean; readonly writing: boolean };
   readonly kind: string;
+  /** The film was animated. */
+  readonly animated: boolean;
   readonly genre: string;
   readonly director: string;
   /** Who wrote it: 'you', a name, or null when the record names nobody. */
@@ -442,7 +446,7 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
     const isDisowned = h.events.some((e) => e.kind === 'edit_cut' && num(e.data.film) === c.film && e.data.disowned === true);
     return {
       film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: creditLine(c, isDisowned), roles: { acting: actingParts(c.billings), directing: c.directing, writing: c.writing },
-      kind: KINDS[c.kind] ? filmWord(KINDS[c.kind]!, c.budget) : 'a film', genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: isDisowned && c.directing ? 'Alan Smithee (disowned)' : c.director >= 0 ? nameOf(c.director) : 'nobody',
+      kind: KINDS[c.kind] ? filmWord(KINDS[c.kind]!, c.budget) : 'a film', animated: c.animated, genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: isDisowned && c.directing ? 'Alan Smithee (disowned)' : c.director >= 0 ? nameOf(c.director) : 'nobody',
       writer: c.writer >= 0 ? nameOf(c.writer) : null,
       costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: isDisowned ? 'Disowned under Alan Smithee pseudonym following creative clashes.' : did,
       reveal: revealLines(h, c, own), finance: financeLines(c, own),
@@ -731,7 +735,11 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'campaign': return d.caught ? { kind: 'awards', text: 'The trades called out your category play. It’s a story now.' } : null;
     case 'holdout': return d.held ? { kind: 'work', text: d.result === 'paid' ? `They paid. Your fee on ${title()} went up.` : d.result === 'recast' ? `They called your bluff and recast you. ${num(d.tookIt) >= 0 ? `${personName(s, num(d.tookIt))} is in ${title()} now.` : `You are out of ${title()}.`}` : `They didn’t budge. You’re still in ${title()}.` } : null;
     case 'era': return { kind: 'world', text: `The industry has turned. ${GENRE_WORDS[GENRES[num(d.rose)] ?? 'drama']} is suddenly everywhere; ${GENRE_WORDS[GENRES[num(d.fell)] ?? 'drama']} can’t get made.` };
-    case 'bankruptcy': return { kind: 'money', text: `You filed for bankruptcy. ${money(num(d.debt))} of debt is gone.${num(d.franchisesLost) > 0 ? ' So is what you owned.' : ''} The town read about it.` };
+    case 'bankruptcy': return { kind: 'money', text: `You filed for bankruptcy. ${money(num(d.debt))} of debt is gone.${num(d.franchisesLost) > 0 || num(d.companiesLost) > 0 ? ' So is what you owned.' : ''} The town read about it.` };
+    case 'company_founded': return { kind: 'money', text: `You founded ${studioName(s, num(d.studio))} for ${money(num(d.cost))}. It is yours to run.` };
+    case 'company_sold': return { kind: 'money', text: num(d.player) === 1 ? `You bought ${studioName(s, num(d.studio))} for ${money(num(d.price))}.` : num(d.acquired) === 1 ? `Your ${studioName(s, num(d.buyer))} bought ${studioName(s, num(d.studio))} for ${money(num(d.price))}.` : `You sold ${studioName(s, num(d.studio))} for ${money(num(d.price))}.` };
+    case 'company_moved': return { kind: 'money', text: `${studioName(s, num(d.studio))} now sits under your ${studioName(s, num(d.buyer))}.` };
+    case 'company_sale_declined': return { kind: 'money', text: num(d.player) === 1 ? `${studioName(s, num(d.studio))} would not sell for ${money(num(d.price))}.` : `${studioName(s, num(d.buyer))} would not buy ${studioName(s, num(d.studio))} for ${money(num(d.price))}.` };
     case 'cut_floor': return { kind: 'money', text: 'You sold the second house. The staff are gone. You sleep better.' };
     case 'spending': return { kind: 'money', text: `${typeof d.asked === 'number' && Math.abs(d.asked - num(d.floor)) > 1e-3 ? `${money(d.asked)} a year is less than a life costs. ` : ''}You settle on living on ${money(num(d.floor))} a year: ${lifestyleWord(num(d.floor))}.` };
     case 'disappeared': return { kind: 'work', text: 'You go quiet. People notice, eventually.' };

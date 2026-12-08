@@ -9,6 +9,7 @@ import { bookQuarters } from '../src/game/calendar.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { fromBase64, toBase64 } from '../src/core/store.ts';
 import { bookingMask, CAST_FLAGS, FLAG, STAGE, type World } from '../src/game/world.ts';
+import { Rng } from '../src/core/rng.ts';
 
 /** A booked film with a filled supporting part, and the person in it. */
 function bookedPart(w: World): { film: number; row: number; person: number } | null {
@@ -141,7 +142,7 @@ describe('a shoot that runs long runs into later jobs', () => {
       // Put you in both parts, in place of the person the setup chose.
       const pid = player(d).id;
       for (const r of [row, laterRow]) d.cast.set('person', r, pid);
-      const job = (f: number, r: number) => ({ film: f, castRow: r, start: d.films.get('start', f), quarters: d.films.get('quarters', f), directing: false, momentsAsked: 0 });
+      const job = (f: number, r: number) => ({ film: f, castRow: r, start: d.films.get('start', f), quarters: d.films.get('quarters', f), directing: false, momentsAsked: 0, prepAsked: false, events: [] });
       setPlayer(d, () => ({ bookings: [job(film, row), job(later, laterRow)] }));
       bookQuarters(d, pid, bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)) | bookingMask(d.field('q'), d.films.get('start', later), d.films.get('quarters', later)));
       expect(person).not.toBe(pid);
@@ -150,7 +151,7 @@ describe('a shoot that runs long runs into later jobs', () => {
       const item = player(d).inbox.find((x) => x.kind === 'overrun');
       expect(item).toBeDefined();
       expect(d.cast.get('mod', row)).toBe(mod); // nothing happens until you answer
-      item!.options.find((o) => o.key === `overrun_${choice}`)!.apply(d);
+      item!.options.find((o) => o.key === `overrun_${choice}`)!.apply(d, new Rng(1));
       if (choice === 'stay') {
         expect(d.cast.get('person', laterRow)).toBe(-1);
         expect(player(d).bookings.some((b) => b.film === later)).toBe(false);

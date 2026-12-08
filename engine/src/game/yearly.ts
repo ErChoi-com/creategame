@@ -5,7 +5,8 @@
  * (genre cycle and the Era, pillar 5), agents signing by their own utility (§11.3, §12.3), and the
  * year's summary fact for the player. Every outcome is a fact in the log; no prose.
  */
-import { kindBooks, libraryYear, payout, worldBooks } from '../studio/books.ts';
+import { payout, worldBooks } from '../studio/books.ts';
+import { ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_STEP, borrow, creditLimit, negotiateLoan, payToDebt, personProfile, serviceDebt, studioProfile, writeOffDebt } from './debt.ts';
 import { awardsMemory, crowdOf, releaseMarket } from '../world/seasons.ts';
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
@@ -19,8 +20,10 @@ import { forcedCut, forcedSpendCut, npcMoneyYear, playerNet, spendingBonus, spen
 import { clashed } from '../contacts/edges.ts';
 import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
-import { depthOf, ownerOf, ownerTake } from '../studio/companies.ts';
+import { ownerTake } from '../studio/companies.ts';
+import { Company } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
+import { withTendencies } from './tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
@@ -209,13 +212,37 @@ export function life(d: WorldDraft, seed: number): void {
     if (isPlayer) changeLiving(d, m.floor); // a creditor's cut is felt like any other
     else setFloor(d, i, m.floor);
     p.set('peakCash', i, Math.max(p.get('peakCash', i), m.cash));
+    // One year of debt service, for everyone who owes (game/debt.ts): capped interest, then
+    // the scheduled payment from surplus cash — a year's living costs stay in hand for the
+    // player, the floor for everyone else — then a missed payment renegotiates the term
+    // once, and a second miss or the pay-by year repossesses. The player is not exempt.
+    const profAll = personProfile(d, i, year, seed, pl.id, pl.tendencies.latePayments);
+    const spent = isPlayer ? spendingPaid(before, gross, pl.team) : 0;
+    const svc = serviceDebt(d, 'person', i, profAll, worldBooks(seed).interest, year, seed, isPlayer ? Math.max(0.1, spent) : Math.max(0.1, m.floor), pl.id);
+    // A missed scheduled payment is a fact about the borrower, not just this loan: it counts
+    // toward the player's tendency (game/tendencies.ts), so a miss that is later repaid still
+    // costs on the next loan, where the dollar totals alone would forget it. One per year.
+    if (isPlayer && svc.missed > 0) {
+      setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { latePayments: x.tendencies.latePayments + 1 }) }));
+    }
     if (isPlayer) {
-      const spent = spendingPaid(before, gross, pl.team);
       setPlayer(d, () => ({ lastYear: { earned: gross, kept: playerNet(gross, pl.team), spent } }));
       // Spending buys a little standing each year; the meters' own decay (ambitions) takes it back over time.
       const b = spendingBonus(spent);
       if (b > 0) {
         for (const meter of ['heat', 'prestige', 'notoriety'] as const) addStat(d, i, meter, b);
+      }
+    } else if (p.get('cash', i) < -p.get('floor', i)) {
+      // An NPC in real trouble borrows to cover the shortfall, up to their own
+      // history-based limit (game/debt.ts) — the same system as the player's Borrow action,
+      // with the same negotiated term: the loan comes with a pay-by year.
+      const profNow = personProfile(d, i, year, seed, pl.id);
+      const lim = creditLimit(profNow);
+      const need = Math.min(-p.get('cash', i), lim);
+      if (need > 0.01) {
+        const loan = negotiateLoan(profNow, need, worldBooks(seed).interest, year);
+        borrow(d, 'person', i, need, { year, years: loan.years, rate: loan.rate });
+        if (d.near(i)) d.emit('borrowed', [i], { amount: Math.round(need * 1000) / 1000, debt: Math.round(d.people.get('debt', i) * 1000) / 1000 });
       }
     }
   }
@@ -437,33 +464,80 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const wb = worldBooks(seed);
   const r1 = (x: number): number => Math.round(x * 10) / 10;
   // Owned companies close their books before their owners (companies-plan §3), so what they pay up, and what an
-  // owner spends to save one, is in the owner's books the same year.
+  // owner spends to save one, is in the owner's books the same year. The depth comes from the
+  // Company class, so a media group and its subsidiaries close in the same deepest-first order.
   const order = Array.from({ length: s.size }, (_, st) => st);
-  const depth = order.map((st) => depthOf(s, st));
+  const depth = order.map((st) => Company.forRow(d, st).depth);
   order.sort((a, b) => (depth[b] as number) - (depth[a] as number) || a - b);
   const received = new Float64Array(s.size);
   for (const st of order) {
     // A studio's trouble fades as a person's does (interactions-plan §3a).
     setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) * NOTORIETY_DECAY);
-    const kb = kindBooks(seed, s.get('kind', st));
-    const lib = libraryYear(s.get('library', st), wb.libraryDecay);
+    // The Company class carries this row's books: its starting cash, its library year, and its
+    // overhead. A media group has no library of its own and pays the overhead floor only, so
+    // the same lines serve a Studio and a MediaGroup.
+    const company = Company.forRow(d, st);
+    // The operating floor, not the kind's starting cash: a media group has none
+    // (Company.operatingFloor is 0 for a group), so it keeps no reserve before paying
+    // out or servicing debt and pays out of what it actually holds; a studio's floor
+    // is its kind's starting cash, unchanged.
+    const startCash = company.operatingFloor;
+    const lib = company.libraryYear(seed);
     s.set('library', st, lib.next);
-    const overhead = kb.overhead * (studioSpend[st] as number);
+    // Overhead is a jittered rate on what the studio spent making films LAST year
+    // (studio/books.ts studioOverhead, via Company.overhead), with a floor of 0.5% of its starting cash — so an
+    // idle studio still pays, and a studio that spent a lot still burns this year even if
+    // it makes nothing now. This year's spend becomes next year's base.
+    const overhead = company.overhead(seed, year, s.get('spendLast', st));
     const interest = wb.interest * Math.max(0, -s.get('cash', st));
     addCash(d, 'studio', st, lib.income - overhead - interest);
-    const paid = payout(s.get('cash', st), studioSpend[st] as number, STUDIO_KINDS[s.get('kind', st)]?.startCash ?? 0, wb.reserveYears, wb.payout);
+    s.set('spendLast', st, studioSpend[st] as number);
+    // Debt service on borrowed principal (game/debt.ts): the same shared system as a
+    // person's, at the studio's own history-based rate — not the flat world rate above,
+    // which is only the overdraft on negative cash. Capped interest, then the scheduled
+    // payment from cash above the operating reserve the payout keeps, then a missed
+    // payment renegotiates once and a second miss or the pay-by year repossesses. The
+    // year-end books do NOT borrow to cover a shortfall: a studio's negative cash is its
+    // borrowing already (studio books charge interest on it), and a solvent one stays
+    // negative, as the books test expects. Explicit borrowing happens in the slate, where
+    // a studio needs cash to make its films (market.ts slate).
+    const sProf = studioProfile(d, st, year, seed);
+    const svc = serviceDebt(d, 'studio', st, sProf, wb.interest, year, seed, wb.reserveYears * Math.max(studioSpend[st] as number, startCash), player(d).id);
+    const debtInterest = svc.interest;
+    const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, wb.payout);
     addCash(d, 'studio', st, -paid);
     // An owned company pays its owner its share of the payout; the rest, and all an independent pays, goes to outside shareholders.
-    const owner = ownerOf(s, st);
+    // A player-owned company has no studio owner: the player is its sole owner, so the whole payout is theirs.
+    // A subsidiary pays its whole payout up to its parent studio instead: there are no outside
+    // shareholders inside the player's empire, and the parent's own payout then carries it to
+    // the player. Subsidiaries close their books before their owners (depth order above), so
+    // what they pay up is in the parent's cash the same year.
+    const owner = company.owner;
+    const playerOwned = company.playerOwned;
     const up = owner >= 0 ? paid * ownerTake(seed, owner) : 0;
-    if (up > 0) {
-      addCash(d, 'studio', owner, up);
-      received[owner] = (received[owner] as number) + up;
+    // A payout to an owner who owes goes to the debt first (game/debt.ts payToDebt): a loan
+    // taken to found a studio is paid down from that studio's payouts, before the owner
+    // sees any of it as cash. What is left over still reaches the owner.
+    if (playerOwned && owner >= 0) {
+      const toDebt = payToDebt(d, 'studio', owner, paid);
+      addCash(d, 'studio', owner, paid - toDebt);
+      received[owner] = (received[owner] as number) + (paid - toDebt);
+    } else {
+      if (playerOwned && paid > 0 && player(d).id >= 0) {
+        const toDebt = payToDebt(d, 'person', player(d).id, paid);
+        if (toDebt > 0) d.emit('repaid', [player(d).id], { amount: Math.round(toDebt * 1000) / 1000, debt: Math.round(p.get('debt', player(d).id) * 1000) / 1000 });
+        addCash(d, 'person', player(d).id, paid - toDebt);
+      }
+      if (up > 0) {
+        const toDebt = payToDebt(d, 'studio', owner, up);
+        addCash(d, 'studio', owner, up - toDebt);
+        received[owner] = (received[owner] as number) + (up - toDebt);
+      }
     }
     // Borrowing is limited by what the library will still earn (studio-economy-plan §3, phase 2). A studio owing more
     // than that is bankrupt: its creditors take the library and write off the rest, and it starts again with nothing,
     // making fewer films until it earns its way back. Debt never compounds without end.
-    const worth = s.get('library', st) / wb.libraryDecay;
+    const worth = company.libraryValue(seed);
     const debt = -s.get('cash', st);
     // Before that, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has the
     // cash and the library is worth more than what that costs it. Otherwise it lets it fall.
@@ -472,15 +546,45 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       addCash(d, 'studio', owner, -short);
       addCash(d, 'studio', st, short);
       d.emit('company_rescued', [], { studio: st, owner, year, paid: r1(short) });
+    } else if (short > 0 && playerOwned && player(d).id >= 0 && p.get('cash', player(d).id) >= short && worth > short) {
+      // A player-owned studio asks its owner the same question, and the owner is the player: they pay
+      // off what the library cannot cover, when they have the cash and the library is worth more than
+      // that costs them. The event's owner is the player's person id, not a studio id.
+      addCash(d, 'person', player(d).id, -short);
+      addCash(d, 'studio', st, short);
+      d.emit('company_rescued', [], { studio: st, owner: player(d).id, year, paid: r1(short), playerOwned: 1 });
     } else if (debt > worth) {
       s.set('library', st, 0);
       setCash(d, 'studio', st, 0);
+      writeOffDebt(d, 'studio', st);
       setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
       d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(debt), library: r1(worth) });
     }
+    // Borrowed principal can bust a studio even when its cash is not negative: a
+    // principal larger than the library is worth is written off the same way.
+    if (s.get('debt', st) > worth) {
+      const principal = s.get('debt', st);
+      s.set('library', st, 0);
+      setCash(d, 'studio', st, 0);
+      writeOffDebt(d, 'studio', st);
+      setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
+      d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(principal), library: r1(worth) });
+    }
     studioCashTotal += s.get('cash', st);
+    // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company
+    // this year (STUDIOS acqYear) learns from what the bought studio did in its first year
+    // under new ownership (since == year, owner is the buyer). It made money: the buyer's
+    // learned weight rises 0.05; it lost money: it falls 0.05, clamped to ±0.3. Successful
+    // buys raise the score for similar deals, losing buys lower it — learning from
+    // outcomes, with no model and no stored history beyond the one number.
+    if (owner >= 0 && s.get('acqYear', owner) === year && s.get('since', st) === year) {
+      const profit = studioProfits[st] as number;
+      if (profit !== 0) {
+        s.set('acqLearn', owner, clamp(s.get('acqLearn', owner) + (profit > 0 ? ACQUISITION_LEARN_STEP : -ACQUISITION_LEARN_STEP), -ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_MAX));
+      }
+    }
     // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − interest − payout.
-    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), payout: r1(paid), received: r1(received[st] as number) };
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
@@ -598,7 +702,7 @@ export function summary(d: WorldDraft): void {
     d.emit('year', [i], {
       heat: r1(p.get('heat', i)), heatLast: r1(p.get('heatLast', i)), prestige: r1(p.get('prestige', i)), affection: r1(p.get('affection', i)),
       notoriety: r1(p.get('notoriety', i)), recognition: r1(p.get('recognition', i)), standing: r1(standingScore(standing(p, i))),
-      cash: Math.round(p.get('cash', i) * 1000) / 1000, floor: Math.round(p.get('floor', i) * 1000) / 1000, drive: Math.round(p.get('drive', i)),
+      cash: Math.round(p.get('cash', i) * 1000) / 1000, floor: Math.round(p.get('floor', i) * 1000) / 1000, debt: Math.round(p.get('debt', i) * 1000) / 1000, interestPaid: Math.round(p.get('interestPaid', i) * 1000) / 1000, debtDue: p.get('debtDue', i), drive: Math.round(p.get('drive', i)),
       weights: Array.from({ length: 6 }, (_, k) => Math.round(p.get(`w${k}` as Col, i) * 100) / 100),
       genre: topIndex(g), type: topIndex(t), kind: topIndex(kv), legibility: Math.round(legibility(g, t)), credits: p.get('credits', i),
       agent: p.get('agent', i), stance: pl.stance,

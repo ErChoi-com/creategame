@@ -138,7 +138,12 @@ describe('a series with no face', () => {
     d.set('q', q + ((4 - (q % 4)) % 4)); // the yearly sequel decisions are made in Q1
     const year = 2026 + Math.floor(d.field('q') / 4);
     const studioSeries = Array.from({ length: d.franchises.size }, (_, k) => k)
-      .filter((k) => d.franchises.get('alive', k) && !d.franchises.get('playerOwned', k) && d.franchises.get('lead', k) >= 0);
+      // Film series only: a show's renewal is a real roll (renewalChance has no recency
+      // term), so "the studio passes" is not guaranteed for one — a film series this soon
+      // after its last film is never greenlit (sequelChance is 0 under a year), which is
+      // what this test needs. Which series the warmup puts first moves with the economy.
+      .filter((k) => d.franchises.get('alive', k) && !d.franchises.get('playerOwned', k) && d.franchises.get('lead', k) >= 0
+        && KINDS[d.films.get('kind', d.franchises.get('first', k))] !== 'tv');
     const [gone, kept] = studioSeries;
     // A sequel this soon after the last one is never made, so the studio passes on both.
     for (const k of [gone!, kept!]) d.franchises.set('lastYear', k, year);

@@ -15,15 +15,23 @@ type Range = readonly [number, number];
  * By kind of studio (the order of STUDIO_KINDS: indie, mid, prestige, blockbuster, streamer, group).
  * `libraryShare`: of a film's first-run rentals, how much its studio keeps from it again in the next year, from TV,
  * home video and licences, after what selling them costs (distribution fees, residuals): over a film's life, about a
- * third of its first-run rentals (gross library ranges, 0.08–0.3, paid mid studios twice their making costs a year); a streamer's films live on its service, so its library is most of what they earn.
- * `overhead`: running costs each year, as a share of what the studio spent making the films it released.
+ * sixth of its first-run rentals (gross library ranges, 0.04–0.15, paid mid studios about their making costs a year);
+ * halved 2026-12-07 (was about a third, 0.08–0.3) because library income dwarfed film profit — one 80-year run had
+ * $68,305M library against minus $10,026M film profit, and no studio ever went bankrupt or slowed down. A streamer's
+ * films live on its service, so its library is most of what they earn.
+ * `overhead`: running costs each year, as a share of what the studio spent making the films it released
+ * LAST year (overheadRate / studioOverhead below): a studio that spent a lot still burns this
+ * year even if it makes nothing now, because the staff, leases and deals were signed last year.
+ * The rate itself is drawn per world and kind, then jittered a little each year (never outside
+ * this range). A media group releases nothing of its own, so its rate is 0 and it pays the
+ * overhead floor only (companies-plan §3).
  */
 export const KIND_BOOK_RANGES: readonly { readonly libraryShare: Range; readonly overhead: Range }[] = [
-  { libraryShare: [0.03, 0.06], overhead: [0.04, 0.08] },
-  { libraryShare: [0.04, 0.07], overhead: [0.06, 0.1] },
-  { libraryShare: [0.04, 0.07], overhead: [0.05, 0.09] },
-  { libraryShare: [0.04, 0.07], overhead: [0.08, 0.12] },
-  { libraryShare: [0.08, 0.12], overhead: [0.08, 0.12] },
+  { libraryShare: [0.015, 0.03], overhead: [0.04, 0.08] },
+  { libraryShare: [0.02, 0.035], overhead: [0.06, 0.1] },
+  { libraryShare: [0.02, 0.035], overhead: [0.05, 0.09] },
+  { libraryShare: [0.02, 0.035], overhead: [0.08, 0.12] },
+  { libraryShare: [0.04, 0.06], overhead: [0.08, 0.12] },
   // A media group releases nothing of its own, so it has no library and no making costs to run (companies-plan §3).
   { libraryShare: [0, 0], overhead: [0, 0] },
 ];
@@ -56,6 +64,39 @@ export function kindBooks(seed: number, kind: number): { libraryShare: number; o
   return { libraryShare: draw(seed, 10 * kind + 1, r.libraryShare), overhead: draw(seed, 10 * kind + 2, r.overhead) };
 }
 
+/** How far the yearly overhead rate jitters from its kind's drawn base, in points (±0.04 = ±4 points, the 3–4 point band). */
+export const OVERHEAD_JITTER = 0.04;
+/** The small base a studio still pays with no spend last year: 0.5% of its kind's starting cash a year. */
+export const OVERHEAD_FLOOR_SHARE = 0.005;
+
+/**
+ * One studio's overhead rate this year: its kind's base rate (kindBooks, drawn per world),
+ * with a small randomized +/- jitter for this studio and year — up to 4 points either way,
+ * the 3–4 point band — clamped inside the kind's range, so the rate moves a little year to
+ * year but stays realistic: an 8% base lands between 4% and 12% that year, never outside
+ * the kind's range, and never swings wild. Deterministic from (seed, kind, studio, year), on its
+ * own stream, so no other draw moves it.
+ */
+export function overheadRate(seed: number, kind: number, studio: number, year: number): number {
+  const r = KIND_BOOK_RANGES[clamp(kind, 0, KIND_BOOK_RANGES.length - 1)]!;
+  const base = kindBooks(seed, kind).overhead;
+  const jitter = (stream(seed, Purpose.books, studio, year).float() * 2 - 1) * OVERHEAD_JITTER;
+  return clamp(base + jitter, r.overhead[0], r.overhead[1]);
+}
+
+/**
+ * One studio's overhead this year, $M: the jittered rate times what it spent making films
+ * last year — a studio that spent a lot still burns this year even if it makes nothing now,
+ * because the staff, leases and deals were signed last year — with a floor of 0.5% of its
+ * kind's starting cash, so a studio that spent nothing last year still pays a small base.
+ * A media group spends nothing, so it pays the floor only. One formula, no new tables:
+ * last year's spend is the studio's own `spendLast` column, the rate is the kind's drawn
+ * overhead range, and the floor is a share of the starting cash yearly.ts already tracks.
+ */
+export function studioOverhead(seed: number, kind: number, studio: number, year: number, spendLast: number, startCash: number): number {
+  return Math.max(overheadRate(seed, kind, studio, year) * Math.max(0, spendLast), OVERHEAD_FLOOR_SHARE * Math.max(0, startCash));
+}
+
 /** This world's books for every studio. */
 export function worldBooks(seed: number): Record<keyof typeof WORLD_BOOK_RANGES, number> {
   const out = {} as Record<keyof typeof WORLD_BOOK_RANGES, number>;
@@ -77,4 +118,34 @@ export function merchShare(scale: number, appeal: number, pull: number): number 
 /** One year of a studio's library: what it pays this year, and what is left of it for next year. */
 export function libraryYear(library: number, decay: number): { income: number; next: number } {
   return { income: library, next: library * (1 - decay) };
+}
+
+/**
+ * A film's staying power in the library (2026-12-07, library nerf tie-back): how much of a film's
+ * first-run rentals its studio keeps as library, and how slowly that library then decays, both
+ * depend on whether the film was excellent and whether it had a franchise behind it. Fast and
+ * Furious keeps earning for years; Days of Thunder fades fast. Score is the mean of quality,
+ * audience and critic (0–100 each); a typical film (score ~55) stays at about 1.0, an excellent
+ * one (score ~85) at about 1.4, a mediocre one (score ~35) at about 0.8, and a franchise film
+ * gets x1.25 on top. So an excellent franchise film stays at ~1.8, a mediocre standalone at ~0.8.
+ * The same factor scales the library the film adds (production.ts) and slows its decay
+ * (libraryDecayFor below), so its lifetime library value is about 4x a mediocre standalone's.
+ */
+export function libraryStaying(quality: number, audience: number, critic: number, franchise: number): number {
+  const score = clamp((quality + audience + critic) / 300, 0, 1);
+  const base = 0.4 + 1.2 * score;
+  return base * (franchise >= 0 ? 1.25 : 1);
+}
+
+/**
+ * A studio's effective yearly library decay from its library's weighted staying power (`stay`,
+ * the library-weighted mean of libraryStaying over the films that built it, stored per studio
+ * in world.ts `libraryStay`; 0 or missing means unset, i.e. an old save, and reads as 1.0).
+ * Stay 1.0 decays at the world's base rate; stay 1.8 (excellent franchise) decays at 0.6x the
+ * base, stay 0.8 (mediocre standalone) at 1.1x. Clamped to 5–35% a year so no library is
+ * immortal or worthless in a single year.
+ */
+export function libraryDecayFor(baseDecay: number, stay: number): number {
+  if (!(stay > 0)) return baseDecay;
+  return clamp(baseDecay * (1.5 - 0.5 * stay), 0.05, 0.35);
 }
