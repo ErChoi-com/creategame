@@ -1,29 +1,53 @@
 {
  "about": "Ceilings per (file, rule) for scripts/code_quality.ts. Lower them with --update; never raise them by hand.",
  "zeroTolerance": [
-  "encoding.mojibake",
+  "hygiene.bom",
+  "hygiene.eol",
+  "hygiene.invisible",
+  "hygiene.mojibake",
+  "names.path",
   "layering.up",
   "layering.node",
-  "names.path"
+  "invariants.random",
+  "invariants.clock",
+  "invariants.console"
  ],
  "counts": {
   "mcp/core/server.ts": {
-   "design.function-length": 1
+   "design.function-length": 1,
+   "design.complexity": 1
+  },
+  "mcp/dev/devtools.ts": {
+   "design.complexity": 4
+  },
+  "mcp/dev/repo_map.ts": {
+   "design.complexity": 1
+  },
+  "mcp/play/server.ts": {
+   "design.complexity": 2
   },
   "scripts/balance_audit.ts": {
+   "design.complexity": 1,
    "design.function-length": 2
   },
   "scripts/fuzz.ts": {
+   "design.complexity": 4,
    "design.function-length": 2,
    "design.file-length": 1
   },
+  "scripts/mcp-call.ts": {
+   "design.complexity": 1
+  },
   "scripts/mcp-exec.ts": {
+   "design.complexity": 1,
    "design.function-length": 1
   },
   "scripts/mcp-player.ts": {
+   "design.complexity": 1,
    "design.function-length": 1
   },
   "scripts/player.ts": {
+   "design.complexity": 3,
    "design.function-length": 1
   },
   "src/actor/animation.ts": {
@@ -33,66 +57,110 @@
    "design.exports": 5
   },
   "src/core/names.ts": {
+   "design.module-state": 2,
    "dead.orphan": 2
   },
   "src/game/beats.ts": {
+   "design.complexity": 3,
    "design.file-length": 1
   },
   "src/game/company_sale.ts": {
-   "dead.orphan": 5
+   "dead.orphan": 5,
+   "design.complexity": 1
   },
   "src/game/debt.ts": {
-   "design.exports": 14
+   "design.exports": 14,
+   "design.complexity": 2,
+   "design.params": 1
   },
   "src/game/debugger.ts": {
    "design.function-length": 4,
+   "design.complexity": 3,
    "design.file-length": 1
+  },
+  "src/game/franchise_sale.ts": {
+   "design.complexity": 1
   },
   "src/game/game.ts": {
+   "design.complexity": 3,
    "design.file-length": 1
   },
+  "src/game/identity.ts": {
+   "design.module-state": 1
+  },
   "src/game/market.ts": {
+   "design.params": 3,
    "design.exports": 37,
+   "design.complexity": 8,
    "design.file-length": 4,
    "design.function-length": 2
   },
   "src/game/playeractions.ts": {
    "design.file-length": 3,
    "design.exports": 25,
+   "design.complexity": 1,
    "design.function-length": 1
   },
+  "src/game/population.ts": {
+   "design.complexity": 1
+  },
   "src/game/production.ts": {
+   "design.complexity": 4,
    "design.function-length": 1,
-   "design.file-length": 1
+   "design.file-length": 1,
+   "design.params": 1
+  },
+  "src/game/search.ts": {
+   "design.complexity": 1
+  },
+  "src/game/start.ts": {
+   "design.complexity": 1
   },
   "src/game/tendencies.ts": {
    "dead.orphan": 1
   },
   "src/game/trends.ts": {
    "dead.orphan": 3,
+   "design.complexity": 1,
    "design.function-length": 1
   },
   "src/game/world.ts": {
    "design.exports": 3
   },
   "src/game/yearly.ts": {
+   "design.complexity": 5,
    "design.function-length": 1
   },
   "src/leverage/deals.ts": {
+   "design.complexity": 1,
    "design.function-length": 1
   },
   "src/story/history.ts": {
+   "design.complexity": 6,
+   "design.module-state": 1,
    "design.exports": 24,
    "design.function-length": 1
   },
+  "src/story/inbox.ts": {
+   "design.complexity": 1
+  },
   "src/story/trades.ts": {
+   "design.complexity": 2,
    "design.function-length": 2,
    "design.file-length": 1
   },
   "src/studio/tendencies.ts": {
+   "design.module-state": 2,
    "design.function-length": 1
   },
+  "src/world/seasons.ts": {
+   "design.module-state": 2
+  },
+  "tools/audit_orphans.ts": {
+   "design.complexity": 1
+  },
   "tools/dependency_graph.ts": {
+   "design.complexity": 1,
    "design.function-length": 1
   }
  }

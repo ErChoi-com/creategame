@@ -1,0 +1,15 @@
+# https://editorconfig.org; matches engine/docs/CODING_STANDARDS.md (hygiene rules).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{ts,tsx,mts,mjs,js,json,yml,yaml,md,css,html}]
+indent_style = space
+indent_size = 2
+
+[*.py]
+indent_style = space
+indent_size = 4

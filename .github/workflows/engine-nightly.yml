@@ -1,0 +1,90 @@
+name: Engine nightly properties and mutants
+
+# The two engine checks too slow or too open-ended for every push (ported from
+# ErChoi-com/DiscordBot .github/workflows/nightly-properties.yml):
+#
+#  - every property test (engine/test/*properties.test.ts, the files built on
+#    test/properties.ts) on seeds no local run has tried: PROPERTY_SEED_OFFSET
+#    moves each night, so the search keeps widening while a local run stays the
+#    same every time. A failure names its seed; replay it locally with
+#      PROPERTY_SEED_OFFSET=<offset> npx vitest run test/<file>.test.ts
+#    A test pinned as a known bug (it.fails) must skip itself when the offset is
+#    set: on new seeds the bug may simply not come up, which is not news.
+#
+#  - a mutation sweep of one module a night, every line, round the list.
+#    Advisory, like `npm run mutate`: it reports survivors and never fails the
+#    run. Read each survivor before acting on it.
+#
+# Schedules run on the default branch, so this does nothing until it is on main.
+on:
+  schedule:
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+    inputs:
+      seed_offset:
+        description: "PROPERTY_SEED_OFFSET (blank: from today's date)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-nightly
+  cancel-in-progress: true
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Property tests on new seeds
+        shell: bash
+        env:
+          SEED_INPUT: ${{ github.event.inputs.seed_offset }}
+        run: |
+          set -euo pipefail
+          offset="${SEED_INPUT:-$(( $(date -u +%s) / 86400 * 1000 ))}"
+          export PROPERTY_SEED_OFFSET="$offset"
+          {
+            echo "## Property tests"
+            echo "PROPERTY_SEED_OFFSET=$offset over $(ls test/*properties.test.ts | wc -l) files"
+          } >> "$GITHUB_STEP_SUMMARY"
+          npm run properties
+
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Mutate tonight's module
+        shell: bash
+        run: |
+          set -euo pipefail
+          # module:its own fast tests (each run well under 10s). Add a pair when a pure module gains tests worth sweeping.
+          pairs=(
+            "src/game/debt.ts:test/debt.test.ts,test/formula_properties.test.ts"
+            "src/game/company.ts:test/company.test.ts,test/formula_properties.test.ts"
+            "src/core/meters.ts:test/core.test.ts"
+            "src/core/store.ts:test/core.test.ts"
+            "src/core/rng.ts:test/core.test.ts,test/properties.test.ts"
+          )
+          pick="${pairs[$(( $(date -u +%s) / 86400 % ${#pairs[@]} ))]}"
+          target="${pick%%:*}"; tests="${pick#*:}"
+          npm run --silent mutate -- "$target" --tests "$tests" --all-lines --max-mutants 150 | tee mutants.txt
+          { echo "## Mutants: $target"; echo '```'; cat mutants.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

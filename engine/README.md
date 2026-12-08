@@ -19,10 +19,11 @@ family is skipped, never reported clean, and `--update` leaves its entries alone
 
 | Family | Rules | Measures |
 |---|---|---|
-| encoding | `encoding.mojibake` * | UTF-8 read as cp1252, U+FFFD, or invalid UTF-8 (which decodes to U+FFFD) |
+| hygiene | `hygiene.mojibake`, `hygiene.bom`, `hygiene.eol`, `hygiene.invisible` * | mojibake, a byte-order mark, mixed line endings in the committed copy, invisible or bidi control characters |
+| invariants | `invariants.random`, `invariants.clock`, `invariants.console` * | `Math.random`, clock reads or `console` in `src/`: randomness goes through the passed `Rng` |
 | layering | `layering.up`, `layering.node` * | an import up or across a rank (`tools/dependency_graph.ts`), Node APIs in `src/` |
 | names | `names.path` * | a home-folder path (`C:\Users\...`, `/home/...`) or a `../sim-*.ts` scratch import |
 | dead | `dead.orphan` | public capabilities nothing calls (`tools/audit_orphans.ts`) |
-| design | `design.file-length`, `design.function-length`, `design.exports` | files over 800 lines (+1 per 400 more), functions over 80 lines, exports past 25 |
+| design | `design.file-length`, `design.function-length`, `design.exports`, `design.complexity`, `design.params`, `design.module-state` | files over 800 lines (+1 per 400 more), functions over 80 lines, exports past 25, complexity over 15, more than 8 parameters, module-level mutable state in `src/` |
 
-\* zero tolerance: the count can fall but never rises, even with `--allow-increase`.
+\* zero tolerance: the count can fall but never rises, even with `--allow-increase`. Every rule, waivers and moved code: `docs/CODING_STANDARDS.md`. Tests: `npm run properties`, `npm run mutate`, and `npm run handoff` before handing a change back.
