@@ -14,23 +14,28 @@ import { chanceWords } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
 import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
-import { ensure, slotsOf, workedTogether, changeOwed } from '../contacts/edges.ts';
-import { sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { ensure, nudge, slotsOf, workedTogether, changeOwed } from '../contacts/edges.ts';
+import { makesFilms, sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { isAbove } from '../studio/companies.ts';
 import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
 import { buyoutRefusalChance } from '../genre/franchise.ts';
 import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
+import { bestBuyerForStudio, buyableStudio, companyBidFor, companyBidUncapped, companyStartCost, descendants, foundCompany, isPlayerOwned, ownerReluctance, reparentStudio, saleChance, studioValue, transferStudio } from './company_sale.ts';
 import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
-import { personName } from '../core/names.ts';
+import { personName, studioName } from '../core/names.ts';
 import { money } from '../story/money.ts';
 import { quarterName } from '../story/words.ts';
 import type { FilmKind } from '../actor/ambition.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeLiving, changeScript, player, pushItem, setPlayer, setScript, setMomentum } from './inbox.ts';
-import { Autofill, commissionDraft, living, newFilm, newSequel, originalKind, pickWeighted, studioSays, willingWriters, writerFee, WRITER_REACH, type SequelKind } from './market.ts';
+import { changeLiving, changeScript, player, pushItem, setBudget, setPlayer, setScript, setMomentum } from './inbox.ts';
+import { Autofill, commissionDraft, filmNeedsRecast, fireChance, fireDirector, fireFactorsFor, killProject, living, newFilm, newSequel, orderRewrite, originalKind, pickWeighted, presentOffers, replaceDirector, studioRecast, studioSays, willingWriters, writerFee, WRITER_REACH, type SequelKind } from './market.ts';
 import { firstFreeStart, fitToCalendar, onBooked } from './beats.ts';
-import { bookingMask, FILM_FLAGS, FLAG, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
+import { bookingMask, FILM_FLAGS, FLAG, paidYourself, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import { addCash, setCash, earn } from './cash.ts';
+import { borrow, creditLimit, negotiateLoan, personProfile, planAcquisitionBorrow, repay, scheduledPayment, studioProfile, writeOffDebt } from './debt.ts';
+import { companyFlips, failedFiringExtraMomentum, fireRate, flipReluctance, withTendencies, type PlayerTendencies } from './tendencies.ts';
+import { worldBooks } from '../studio/books.ts';
 import { addStat } from './stats.ts';
 import { bookQuarters } from './calendar.ts';
 import { addRole, setAgent } from './identity.ts';
@@ -44,6 +49,20 @@ function standing(p: Reader, i: number): Standing {
 
 function freeNow(w: World, quarters = 1): boolean {
   return (w.people.get('booked', w.player.id) & ((1 << quarters) - 1)) === 0;
+}
+
+/** Record one owner intervention (game/tendencies.ts): every owner action counts, and the patch counts what it was. */
+function recordInterference(d: WorldDraft, patch: Partial<PlayerTendencies> = {}): void {
+  setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { interferes: x.tendencies.interferes + 1, ...patch }) }));
+}
+
+/** Record a budget the player picked (game/tendencies.ts): their own studio's slate learns their size. */
+function recordBudgetChoice(d: WorldDraft, budget: number): void {
+  if (!(budget > 0)) return;
+  setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+    budgetLogSum: x.tendencies.budgetLogSum + Math.log10(budget),
+    budgetN: x.tendencies.budgetN + 1,
+  }) }));
 }
 
 /** The most quarters quartersFor gives a film. */
@@ -436,16 +455,17 @@ function directorTerms(d: WorldDraft, r: Rng, film: number, budget: number, fric
  */
 export class PitchFilm extends BudgetAction {
   readonly key = 'pitch';
-  readonly id = 'pitch';
-  constructor(readonly budget: number | null) { super(); }
+  readonly id: string;
+  /** `animated`: the medium, not a budget gate — any budget is allowed, cheap or expensive. */
+  constructor(readonly budget: number | null, readonly animated = false) { super(); this.id = animated ? 'pitch:animated' : 'pitch'; }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return noRoomForFilm(w); }
   describe(w: World): ActionView {
     return {
       id: this.id, group: 'directing', label: 'Pitch a film to direct, at any budget',
       detail: this.budget === null
-        ? 'A quarter of meetings. Name any budget: the more you ask for, the harder it is to finance.'
-        : `A quarter of meetings for ${money(this.budget)}. Financing is ${chanceWords(pitchOdds(townOf(w), w.player.id, this.budget))}.`,
+        ? `A quarter of meetings${this.animated ? ' for an animated film' : ''}. Name any budget: the more you ask for, the harder it is to finance.`
+        : `A quarter of meetings for ${this.animated ? 'an animated ' : ''}${money(this.budget)} film. Financing is ${chanceWords(pitchOdds(townOf(w), w.player.id, this.budget))}.`,
       cost: costWords(this.cost()),
     };
   }
@@ -466,7 +486,8 @@ export class PitchFilm extends BudgetAction {
     }
     const backer = chooseBacker(r, backers);
     const studio = backer.studio;
-    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget);
+    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget, -1, 0, true, this.animated);
+    recordBudgetChoice(d, budget);
     d.films.set('director', film, i);
     directorTerms(d, r, film, budget, backer.friction, [4, 8]);
     if (backer.friction.finalCutAllowed && d.people.get('prestige', i) > 70) {
@@ -481,8 +502,8 @@ export class PitchFilm extends BudgetAction {
 
 export class SelfFinanceFilm extends BudgetAction {
   readonly key = 'self_finance';
-  readonly id = 'pitch:self_finance';
-  constructor(readonly budget: number | null) { super(); }
+  readonly id: string;
+  constructor(readonly budget: number | null, readonly animated = false) { super(); this.id = animated ? 'pitch:self_finance:animated' : 'pitch:self_finance'; }
   override cost(): Cost { return { quarters: 1, money: this.budget ?? 0 }; }
   override blocked(w: World): string | null {
     return noRoomForFilm(w) ?? shortOfCash(w, this.budget);
@@ -502,7 +523,8 @@ export class SelfFinanceFilm extends BudgetAction {
     // Nobody has to be talked into paying: someone only has to put it out, and the ones who handle films this size do.
     const studio = outletFor(d, r, budget);
     addCash(d, 'person', i, -budget);
-    const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, false);
+    const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, false, this.animated);
+    recordBudgetChoice(d, budget);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
     addRole(d, i, ROLE.director);
@@ -546,6 +568,7 @@ export class SelfFinanceSequel extends BudgetAction {
     book(d, 1);
     addCash(d, 'person', i, -budget);
     const film = newSequel(d, r, k, budget, this.kind, false);
+    recordBudgetChoice(d, budget);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
     addRole(d, i, ROLE.director);
@@ -590,10 +613,604 @@ export class BuyFranchise extends WorldAction {
   }
 }
 
+// ---- companies (§8.2: start one, buy one, run it, sell it) -------------------------------------
+
+/** Found a new company of any kind, including a media group: an empty company with no films and no library, which lives on what its subsidiaries pay up. The founding cost is both the price and its capital. */
+export class StartCompany extends WorldAction {
+  readonly key = 'start_company';
+  readonly id: string;
+  constructor(readonly kind: number) { super(); this.id = `company:start:${kind}`; }
+  private foundingCost(): number { return companyStartCost(this.kind); }
+  override cost(): Cost { return { quarters: 0, money: this.foundingCost() }; }
+  override blocked(w: World): string | null {
+    if (this.kind < 0 || this.kind >= STUDIO_KINDS.length) return 'No such kind of company.';
+    if (w.people.get('cash', w.player.id) < this.foundingCost()) return `Requires ${money(this.foundingCost())} in personal cash.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const kind = STUDIO_KINDS[this.kind]!;
+    const groupNote = this.kind === 5
+      ? ' It makes no films and holds no library: assign studios under it and it lives on what they pay up.'
+      : ' Its slate, its library and its payout are yours.';
+    return {
+      id: this.id, group: 'company', label: `Found a ${kind.name}`,
+      detail: `Start your own ${kind.name}. You put up ${money(this.foundingCost())} as its capital and it starts with that cash.${groupNote} Cash: ${money(w.people.get('cash', w.player.id))}.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft): void {
+    foundCompany(d, this.kind, yearOf(d.field('q')), { playerId: player(d).id, cause: -1 });
+  }
+}
+
+/** Buy any company outright, at the price-scaled chance in company_sale.ts. No directing requirement, no binary gate, and no film-making gate: a media group buys the same way, with its whole subtree. */
+export class BuyStudio extends WorldAction {
+  readonly key = 'buy_company';
+  readonly id: string;
+  constructor(readonly studio: number) { super(); this.id = `company:buy:${studio}`; }
+  private price(w: World): number {
+    return companyBidFor(w, this.studio, yearOf(w.q), PLAYER, w.seed);
+  }
+  private chance(w: World): number {
+    return saleChance(this.price(w), studioValue(w, this.studio, yearOf(w.q), w.seed), ownerReluctance(w, this.studio) + flipReluctance(companyFlips(w.player.tendencies)));
+  }
+  override cost(w: World): Cost { return { quarters: 0, money: this.price(w) }; }
+  override blocked(w: World): string | null {
+    if (isPlayerOwned(w.studios, this.studio)) return 'Already yours.';
+    for (let s = 0; s < w.studios.count; s++) {
+      if (!isPlayerOwned(w.studios, s)) continue;
+      if (isAbove(w.studios, s, this.studio) || isAbove(w.studios, this.studio, s)) return 'Buying it would put your own studio under itself.';
+    }
+    if (w.people.get('cash', w.player.id) < this.price(w)) return `Requires ${money(this.price(w))} in personal cash.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    const kind = STUDIO_KINDS[w.studios.get('kind', this.studio)]!;
+    const subs = descendants(w, this.studio).length;
+    return {
+      id: this.id, group: 'company', label: `Buy ${name}`,
+      detail: `Buy the ${kind.name} outright${subs ? `, with the ${subs} ${subs === 1 ? 'company' : 'companies'} under it` : ''}, cash, library and universes included, for ${money(this.price(w))}. The sale goes through about ${Math.round(this.chance(w) * 100)}% of the time at this price; a higher offer would do better. A refusal costs only the attempt.`,
+      cost: costWords(this.cost(w)),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    // The one ownership path: every company sale, the player's included, goes through transferStudio.
+    const res = transferStudio(d, this.studio, PLAYER, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1, seed: d.field('seed'), flips: companyFlips(player(d).tendencies) });
+    if (res === 'sold') {
+      setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { companiesBought: x.tendencies.companiesBought + 1 }) }));
+    }
+  }
+}
+
+/** Sell a studio you own to the best NPC buyer, at the same price-scaled chance. The proceeds are yours. */
+export class SellCompany extends WorldAction {
+  readonly key = 'sell_company';
+  readonly id: string;
+  constructor(readonly studio: number) { super(); this.id = `company:sell:${studio}`; }
+  private best(w: World): { buyer: number; bid: number } | null {
+    return bestBuyerForStudio(w, this.studio, yearOf(w.q), w.seed);
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio)) return 'Not yours to sell.';
+    if (!this.best(w)) return 'No studio will pay for it right now.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const best = this.best(w);
+    const name = studioName(w.seed, this.studio);
+    // describe runs for blocked actions too, so a studio nobody will pay for still needs a line.
+    if (!best) return { id: this.id, group: 'company', label: `Sell ${name}`, detail: `No studio will pay for ${name} right now.`, cost: 'free' };
+    const chance = saleChance(best.bid, studioValue(w, this.studio, yearOf(w.q), w.seed), ownerReluctance(w, this.studio));
+    return {
+      id: this.id, group: 'company', label: `Sell ${name}`,
+      detail: `Sell ${name} to ${studioName(w.seed, best.buyer)} for ${money(best.bid)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a refusal costs only the attempt, and it stays yours.`,
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const best = bestBuyerForStudio(d, this.studio, yearOf(d.field('q')), d.field('seed'));
+    if (!best) return;
+    const res = transferStudio(d, this.studio, best.buyer, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1, seed: d.field('seed') });
+    if (res === 'sold') {
+      setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { companiesSold: x.tendencies.companiesSold + 1 }) }));
+    }
+  }
+}
+
+/** Have one of your studios buy another studio outright, with the buyer's own cash, at the price-scaled chance in company_sale.ts. A studio short on cash may borrow the shortfall to its uncapped bid under the shared debt rules (game/debt.ts planAcquisitionBorrow): gain at least 1.1, utilisation under 50%, debt service covered by library plus film profit, at most one acquisition borrow a studio per year, and a score against the studio's goal that learns from past buys. A failed sale repays the borrowed cash at once, the same quarter, with no interest for the idle period. */
+export class AcquireCompany extends WorldAction {
+  readonly key = 'acquire_company';
+  readonly id: string;
+  constructor(readonly buyer: number, readonly studio: number) { super(); this.id = `company:acquire:${buyer}:${studio}`; }
+  private price(w: World): number {
+    // The uncapped bid, not the cash-capped one: this is the price the buyer offers,
+    // borrowing the shortfall when it must. The cash-capped bid always equals the cash
+    // in hand, so comparing cash to it could never find a shortfall to borrow for.
+    // At sale time the capped bid is recomputed after the borrow, when cash covers
+    // this price, so the sale itself still pays this price.
+    return companyBidUncapped(w, this.studio, yearOf(w.q), this.buyer, w.seed);
+  }
+  private chance(w: World): number {
+    return saleChance(this.price(w), studioValue(w, this.studio, yearOf(w.q), w.seed), ownerReluctance(w, this.studio) + flipReluctance(companyFlips(w.player.tendencies)));
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.buyer)) return 'Not your studio.';
+    if (isPlayerOwned(w.studios, this.studio)) return 'Already yours.';
+    if (this.buyer === this.studio || isAbove(w.studios, this.buyer, this.studio) || isAbove(w.studios, this.studio, this.buyer)) return 'Buying it would put your own studio under itself.';
+    if (this.price(w) <= 0) return `${studioName(w.seed, this.buyer)} would not do better with ${studioName(w.seed, this.studio)}.`;
+    // Cash never blocks: a studio short on cash bids only the cash it has (the capped
+    // bid in company_sale.ts), and borrowing the shortfall is decided in apply(), not
+    // here. Blocking on cash would have killed every lowball cash bid, which is how
+    // studios bought before borrowing existed.
+    return null;
+  }
+  describe(w: World): ActionView {
+    const buyerName = studioName(w.seed, this.buyer);
+    const name = studioName(w.seed, this.studio);
+    const kind = STUDIO_KINDS[w.studios.get('kind', this.studio)]!;
+    const subs = descendants(w, this.studio).length;
+    const short = this.price(w) - w.studios.get('cash', this.buyer);
+    return {
+      id: this.id, group: 'company', label: `Have ${buyerName} buy ${name}`,
+      detail: `${buyerName} buys the ${kind.name} outright${subs ? `, with the ${subs} ${subs === 1 ? 'company' : 'companies'} under it` : ''}, cash, library and universes included, for ${money(this.price(w))}. It pays from its own cash, borrowing the shortfall on the shared debt terms when the acquisition plan allows it (gain at least 1.1, utilisation under 50%, debt service covered, scored against its goal); otherwise it bids only the cash it has. The sale goes through about ${Math.round(this.chance(w) * 100)}% of the time at the full price, less on a cash-only bid; a refusal costs only the attempt, and ${name} would sit under ${buyerName}. Buyer cash: ${money(w.studios.get('cash', this.buyer))}.${short > 0 ? ` Short ${money(short)}.` : ''}`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const year = yearOf(d.field('q'));
+    const seed = d.field('seed');
+    const price = companyBidUncapped(d, this.studio, year, this.buyer, seed);
+    // Borrow only the shortfall to the uncapped bid, only when the plan allows it, and
+    // only for this sale: if the sale does not go through, the borrowed cash is repaid
+    // at once, in the same quarter, so no interest is ever charged on money that sat idle.
+    let borrowed = 0;
+    if (d.studios.get('cash', this.buyer) < price) {
+      const plan = planAcquisitionBorrow(d, this.buyer, this.studio, year, seed, worldBooks(seed).interest);
+      if (plan.allowed && plan.amount > 0) {
+        const prof = studioProfile(d, this.buyer, year, seed);
+        const loan = negotiateLoan(prof, plan.amount, worldBooks(seed).interest, year);
+        borrow(d, 'studio', this.buyer, plan.amount, { year, years: loan.years, rate: loan.rate });
+        borrowed = plan.amount;
+        d.studios.set('acqYear', this.buyer, year);
+        d.emit('borrowed', [], { amount: Math.round(borrowed * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000, rate: Math.round(loan.rate * 1000) / 1000, due: loan.due, termYears: loan.years });
+      }
+    }
+    const res = transferStudio(d, this.studio, this.buyer, year, r, { playerId: player(d).id, cause: -1, seed, flips: companyFlips(player(d).tendencies) });
+    if (res === 'sold') {
+      setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { companiesBought: x.tendencies.companiesBought + 1 }) }));
+    } else if (borrowed > 0) {
+      const paid = repay(d, 'studio', this.buyer, borrowed);
+      d.emit('repaid', [], { amount: Math.round(paid * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000 });
+    }
+  }
+}
+
+/**
+ * Assign a studio's parent: put one of your studios under another of your studios. This is the
+ * first-class consolidation move, free and with no roll. Validation is by entity id only: the
+ * child id against the parent id, and the owner chain walked by id with isAbove/ownerOf. No name,
+ * kind, or other field is ever checked. A studio cannot go under itself, or under its descendant
+ * (which would loop the chain); going under an ancestor just moves it up the chain, so that is
+ * allowed.
+ */
+export class AssignParent extends WorldAction {
+  readonly key = 'assign_parent';
+  readonly id: string;
+  constructor(readonly studio: number, readonly parent: number) { super(); this.id = `company:assign-parent:${studio}:${parent}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio) || !isPlayerOwned(w.studios, this.parent)) return 'Both must be companies you own.';
+    if (this.studio === this.parent) return 'A studio cannot be its own parent.';
+    if (isAbove(w.studios, this.studio, this.parent)) return 'Assigning it there would put your own studio under itself.';
+    if (w.studios.get('owner', this.studio) === this.parent + 1) return `Already under ${studioName(w.seed, this.parent)}.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const parentName = studioName(w.seed, this.parent);
+    const name = studioName(w.seed, this.studio);
+    return {
+      id: this.id, group: 'company', label: `Assign ${name}’s parent to ${parentName}`,
+      detail: `${name} becomes a subsidiary of ${parentName}: no cash moves, no sale to win. Its payout flows up to ${parentName}, its taste drifts toward ${parentName}, and selling ${parentName} sells it too. Use it to consolidate, to re-parent a studio under a different parent, or to build whatever chain you want, as long as it does not loop.`,
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    reparentStudio(d, this.parent, this.studio, yearOf(d.field('q')), { playerId: player(d).id, cause: -1 });
+  }
+}
+
+/** Greenlight a film under your own studio: the studio pays the budget, you direct it. */
+export class StudioFilm extends BudgetAction {
+  readonly key = 'company_film';
+  readonly id: string;
+  constructor(readonly studio: number, readonly budget: number | null = null, readonly animated = false) { super(); this.id = animated ? `company:film:${studio}:animated` : `company:film:${studio}`; }
+  override cost(): Cost { return { quarters: 1, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio)) return 'Not your studio.';
+    if (!makesFilms(w.studios.get('kind', this.studio))) return 'A media group makes no films; greenlight at one of its studios.';
+    const room = noRoomForFilm(w);
+    if (room) return room;
+    if (this.budget !== null && w.studios.get('cash', this.studio) < this.budget) return `Your studio only has ${money(w.studios.get('cash', this.studio))}.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    return {
+      id: this.id, group: 'company', label: this.budget === null ? `Greenlight a film at ${name}` : `Greenlight a ${money(this.budget)} film at ${name}`,
+      detail: this.budget === null
+        ? `A film under your own studio, at any budget you name: the studio pays it, you direct it, and its profit is the studio's. Studio cash: ${money(w.studios.get('cash', this.studio))}.`
+        : `A film under your own studio: the studio pays ${money(this.budget)}, you direct it, and its profit is the studio's. Studio cash: ${money(w.studios.get('cash', this.studio))}.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const budget = this.budget!;
+    const i = player(d).id;
+    const studio = this.studio;
+    book(d, 1);
+    addCash(d, 'studio', studio, -budget);
+    const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, true, this.animated);
+    recordBudgetChoice(d, budget);
+    d.films.set('director', film, i);
+    d.films.set('dirFee', film, Math.round(budget * 0.05 * 1000) / 1000);
+    d.films.set('dirPoints', film, 5);
+    if (d.people.get('prestige', i) > 70) d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.finalCut);
+    addRole(d, i, ROLE.director);
+    fitToCalendar(d, film);
+    const ev = d.emit('pitched', [i], { scale: 'company_film', budget, success: true, film, studio, start: d.films.get('start', film), quarters: d.films.get('quarters', film) });
+    onBooked(d, -1, film, true, ev);
+  }
+}
+
+// ---- owner interference (company-level defaults, with the player as boss) ----------------------
+
+/**
+ * Owner interference: what the boss of a studio you own can do to a film they are not
+ * directing themselves. Every one of these goes through the exact code path an NPC studio
+ * uses — orderRewrite for a script note (the same function the quarterly loop calls when a
+ * studio gives a note, and HireWriter calls for your own films), fireDirector /
+ * replaceDirector for sacking a director (the same replacement the quarterly loop makes,
+ * on the same fireChance / fireFactorsFor grounds), killProject for shelving one (the same
+ * death the loop gives a project whose momentum dies), studioRecast for refilling a cast
+ * (the same refill the quarterly casting pass runs), setBudget for its money — so the
+ * consequences, chance rolls, trust changes and history events match whichever side acts.
+ * The one stored trust channel is the player's own goodwill: an NPC director's trust is
+ * derived from their prestige, not stored, so interference with them lands on the film
+ * (script, momentum, budget, stage, director) and on the log, not on a trust number.
+ * A film you direct yourself takes director actions (HireWriter, PolishScript), not these.
+ */
+function ownedFilm(w: World, film: number): string | null {
+  if (!isPlayerOwned(w.studios, w.films.get('studio', film))) return 'Not your studio.';
+  return null;
+}
+
+/** The momentum cost of a firing that fails: the row sours the production. A boss who has
+ * sacked many directors already sours it harder (game/tendencies.ts): up to an extra −0.05
+ * on top of the usual −0.05. */
+function failedFiring(d: WorldDraft, film: number, chance: number, candidate = -1): void {
+  const f = d.films;
+  const extra = failedFiringExtraMomentum(player(d).tendencies.fires);
+  setMomentum(d, film, clamp(f.get('momentum', film) - 0.05 - extra, 0.1, 0.98));
+  d.emit('director_fire_failed', [player(d).id, f.get('director', film)], { film, studio: f.get('studio', film), chance: Math.round(chance * 100) / 100, ...(candidate >= 0 ? { candidate } : {}) });
+}
+
+/** Give a film at your own studio a script note: order a rewrite, as its boss. */
+export class OwnerScriptNote extends WorldAction {
+  readonly key = 'owner_note';
+  readonly id: string;
+  constructor(readonly film: number, readonly writer: number) { super(); this.id = `owner:note:${film}:${writer}`; }
+  /** Writing the new draft yourself in development takes your quarter, as HireWriter does. */
+  private takesQuarter(w: World): boolean {
+    return this.writer === w.player.id && w.films.get('stage', this.film) === STAGE.development;
+  }
+  override cost(w?: World): Cost { return { quarters: w && this.takesQuarter(w) ? 1 : 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    const f = w.films;
+    const stage = f.get('stage', this.film);
+    if (stage !== STAGE.development && stage !== STAGE.casting) return 'The film is past the point of script notes.';
+    if (f.get('director', this.film) === w.player.id) return 'You direct this one — rewrite it yourself, not as its boss.';
+    const self = this.writer === w.player.id;
+    if (!(this.writer >= 0 && this.writer < w.people.count)) return 'No such person.';
+    if (!self && !(w.people.get('role', this.writer) & ROLE.writer)) return 'They do not write.';
+    if (!living(w.people, this.writer)) return 'They are not working.';
+    if (f.get('writer', this.film) === this.writer) return 'They already wrote this draft.';
+    if (!self && w.people.get('prestige', this.writer) > w.people.get('prestige', w.player.id) + WRITER_REACH) return 'They would not take your call yet.';
+    const last = f.get('draftQ', this.film);
+    if (last > 0 && w.q + 1 - last < 4) return 'This script already had a new draft this year.';
+    if (!self && (w.people.get('booked', this.writer) & 1)) return 'They are writing something else this quarter.';
+    return this.takesQuarter(w) && !freeNow(w) ? bookedWhy(w) : null;
+  }
+  describe(w: World): ActionView {
+    const self = this.writer === w.player.id;
+    const title = titleOf(w, this.film);
+    const fee = self ? 0 : writerFee(w.people.get('craft', this.writer), w.films.get('budget', this.film));
+    return {
+      id: this.id, group: 'company', label: self ? `Give ${title} a script note: write the new draft yourself` : `Give ${title} a script note: ${personName(w.seed, this.writer)} rewrites it`,
+      detail: `As boss you order the rewrite, grounded in you — your craft, prestige and standing — and in who writes it: a better writer usually does better, but a draft can still come back worse, and momentum moves on its own reading. ${self ? 'Your draft takes your quarter.' : `Their fee (${money(fee)}) goes on the budget.`}`,
+      cost: self ? costWords(this.cost(w)) : 'their fee, on the budget',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    if (this.writer === player(d).id && d.films.get('stage', this.film) === STAGE.development) book(d, 1);
+    recordInterference(d);
+    orderRewrite(d, r, this.film, this.writer, player(d).id);
+  }
+}
+
+/** Fire the director off a project in development at your own studio, as its boss. */
+export class OwnerFireDirector extends WorldAction {
+  readonly key = 'owner_fire';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `owner:fire:${film}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    if (w.films.get('stage', this.film) !== STAGE.development) return 'Only a project still in development can lose its director.';
+    const dir = w.films.get('director', this.film);
+    if (dir < 0) return 'It has no director to fire.';
+    if (dir === w.player.id) return 'You direct this one — you cannot fire yourself as boss.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    const dir = w.films.get('director', this.film);
+    return {
+      id: this.id, group: 'company', label: `Fire ${personName(w.seed, dir)} from ${title}`,
+      detail: 'As boss you sack the director — the same percentage chance the studio would take on its own, from trust, momentum, script, package strength, budget and standing. If it fails, the row sours the production.',
+      cost: 'a bruised production if it fails',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const t = player(d).tendencies;
+    const chance = fireChance(fireFactorsFor(d, this.film, fireRate(t)));
+    const ok = r.chance(chance);
+    setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+      interferes: x.tendencies.interferes + 1,
+      fireAttempts: x.tendencies.fireAttempts + 1,
+      fires: x.tendencies.fires + (ok ? 1 : 0),
+    }) }));
+    if (ok) {
+      // Sacking a director costs you with them: their affinity toward you falls, more the
+      // more directors you have already sacked (game/tendencies.ts). The town remembers.
+      const dir = d.films.get('director', this.film);
+      if (dir >= 0) nudge(d.edges, dir, player(d).id, -(5 + 5 * fireRate(t)), yearOf(d.field('q')));
+      fireDirector(d, this.film, r);
+    } else failedFiring(d, this.film, chance);
+  }
+}
+
+/** Replace the director of a project in development at your own studio with someone you name. */
+export class OwnerReplaceDirector extends WorldAction {
+  readonly key = 'owner_replace';
+  readonly id: string;
+  constructor(readonly film: number, readonly person: number) { super(); this.id = `owner:replace:${film}:${person}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    if (w.films.get('stage', this.film) !== STAGE.development) return 'Only a project still in development can change director.';
+    const dir = w.films.get('director', this.film);
+    if (dir < 0) return 'It has no director to replace.';
+    if (dir === w.player.id) return 'You direct this one — you cannot replace yourself as boss.';
+    if (!(this.person >= 0 && this.person < w.people.count)) return 'No such person.';
+    if (this.person === w.player.id) return 'Direct it yourself through a studio film instead.';
+    if (this.person === dir) return 'They already direct it.';
+    if (!(w.people.get('role', this.person) & ROLE.director)) return 'They do not direct.';
+    if (!living(w.people, this.person)) return 'They are not working.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    const dir = w.films.get('director', this.film);
+    return {
+      id: this.id, group: 'company', label: `Replace ${personName(w.seed, dir)} on ${title} with ${personName(w.seed, this.person)}`,
+      detail: 'As boss you sack the director and name the replacement — the same percentage chance the studio would take on its own. If it fails, the row sours the production and the director stays.',
+      cost: 'a bruised production if it fails',
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const t = player(d).tendencies;
+    const chance = fireChance(fireFactorsFor(d, this.film, fireRate(t)));
+    const ok = r.chance(chance);
+    setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+      interferes: x.tendencies.interferes + 1,
+      fireAttempts: x.tendencies.fireAttempts + 1,
+      fires: x.tendencies.fires + (ok ? 1 : 0),
+    }) }));
+    if (ok) {
+      const dir = d.films.get('director', this.film);
+      if (dir >= 0) nudge(d.edges, dir, player(d).id, -(5 + 5 * fireRate(t)), yearOf(d.field('q')));
+      replaceDirector(d, this.film, this.person);
+    } else failedFiring(d, this.film, chance, this.person);
+  }
+}
+
+/** Kill a project in development or casting at your own studio: shelve it for good. */
+export class OwnerKillProject extends WorldAction {
+  readonly key = 'owner_kill';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `owner:kill:${film}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    const stage = w.films.get('stage', this.film);
+    if (stage !== STAGE.development && stage !== STAGE.casting) return 'Only a project still in development or casting can be killed.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    return {
+      id: this.id, group: 'company', label: `Kill ${title}`,
+      detail: 'As boss you shelve the project: it dies, its cast and director are freed when it settles, and the death is in its history. Money already spent stays spent.',
+      cost: 'the project',
+    };
+  }
+  apply(d: WorldDraft): void {
+    setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { interferes: x.tendencies.interferes + 1, kills: x.tendencies.kills + 1 }) }));
+    killProject(d, this.film, 'owner', player(d).id);
+  }
+}
+
+/** Change the budget of a project in development or casting at your own studio. */
+export class OwnerSetBudget extends BudgetAction {
+  readonly key = 'owner_budget';
+  readonly id: string;
+  constructor(readonly film: number, readonly budget: number | null = null) { super(); this.id = `owner:budget:${film}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    const stage = w.films.get('stage', this.film);
+    if (stage !== STAGE.development && stage !== STAGE.casting) return 'The budget is set once the film is cast.';
+    if (this.budget === null || this.budget <= 0) return 'Name a budget.';
+    if (this.budget === w.films.get('budget', this.film)) return 'That is already its budget.';
+    const rise = this.budget - w.films.get('budget', this.film);
+    if (rise > 0) {
+      const purse = paidYourself(w.films.get('honours', this.film)) ? w.people.get('cash', w.player.id) : w.studios.get('cash', w.films.get('studio', this.film));
+      const whose = paidYourself(w.films.get('honours', this.film)) ? 'You only have' : `Your studio only has`;
+      if (purse < rise) return `${whose} ${money(purse)} to cover the rise.`;
+    }
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    const old = w.films.get('budget', this.film);
+    const purse = paidYourself(w.films.get('honours', this.film)) ? 'you pay the rise' : 'the studio pays the rise';
+    const back = paidYourself(w.films.get('honours', this.film)) ? 'the saving comes back to you' : 'the saving goes back to the studio';
+    return {
+      id: this.id, group: 'company', label: `Set ${title}'s budget to ${this.budget === null ? '…' : money(this.budget)}`,
+      detail: `As boss you move the budget from ${money(old)}${this.budget === null ? '' : this.budget > old ? ` to ${money(this.budget)} — ${purse}` : ` to ${money(this.budget)} — ${back}`}. A re-budget shakes the package a little.`,
+      cost: 'a little momentum',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const f = d.films;
+    const studio = f.get('studio', this.film);
+    const old = f.get('budget', this.film);
+    // Who pays the rise is who paid for the film: a film you financed yourself comes out
+    // of your pocket, a studio film out of the studio's. A cut returns the money the same way.
+    if (paidYourself(f.get('honours', this.film))) addCash(d, 'person', player(d).id, old - this.budget!);
+    else addCash(d, 'studio', studio, old - this.budget!);
+    setBudget(d, this.film, this.budget!);
+    setMomentum(d, this.film, clamp(f.get('momentum', this.film) - 0.03, 0.1, 0.98));
+    recordBudgetChoice(d, this.budget!);
+    recordInterference(d);
+    d.emit('budget_changed', [player(d).id], { film: this.film, studio, oldBudget: Math.round(old * 1000) / 1000, budget: this.budget });
+  }
+}
+
+/** Move the release date of a film shooting or in post at your own studio, a quarter at a time. */
+export class OwnerShiftRelease extends WorldAction {
+  readonly key = 'owner_release';
+  readonly id: string;
+  constructor(readonly film: number, readonly delta: number) { super(); this.id = `owner:release:${film}:${delta}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    const stage = w.films.get('stage', this.film);
+    if (stage !== STAGE.shooting && stage !== STAGE.post) return 'Only a film shooting or in post has a release date to move.';
+    if (w.films.get('release', this.film) + this.delta <= w.q) return 'That would put its release in the past.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    return {
+      id: this.id, group: 'company', label: this.delta > 0 ? `Delay ${title} by a quarter` : `Bring ${title} forward by a quarter`,
+      detail: `As boss you move its release ${this.delta > 0 ? 'later' : 'earlier'} by one quarter. It still releases only once it is in post.`,
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const f = d.films;
+    f.set('release', this.film, f.get('release', this.film) + this.delta);
+    recordInterference(d);
+    d.emit('release_shifted', [player(d).id], { film: this.film, studio: f.get('studio', this.film), release: f.get('release', this.film), delta: this.delta });
+  }
+}
+
+/** Recast a cast film at your own studio now, instead of waiting for the quarterly casting pass. */
+export class OwnerRecast extends WorldAction {
+  readonly key = 'owner_recast';
+  readonly id: string;
+  constructor(readonly film: number) { super(); this.id = `owner:recast:${film}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    const owned = ownedFilm(w, this.film);
+    if (owned) return owned;
+    const stage = w.films.get('stage', this.film);
+    if (stage !== STAGE.booked && stage !== STAGE.shooting) return 'Only a cast film still shooting can be recast.';
+    if (!filmNeedsRecast(w, this.film)) return 'Nothing on it needs recasting.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    return {
+      id: this.id, group: 'company', label: `Recast ${title}`,
+      detail: 'As boss you run the studio’s usual recast pass on this film now — the same refill the quarterly casting pass runs for vacant parts and a missing director — instead of waiting for it.',
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    const offered = studioRecast(d, d.field('seed'), this.film);
+    recordInterference(d);
+    presentOffers(d, offered);
+  }
+}
+
+/** The strategy settings an owner can set on a studio: its risk-appetite shift, cautious to bold. */
+export const OWNER_STRATEGY_SHIFTS = [-0.4, -0.2, 0, 0.2, 0.4] as const;
+
+/** Set a studio you own's slate strategy: how bold its greenlights run. */
+export class OwnerSetStrategy extends WorldAction {
+  readonly key = 'owner_strategy';
+  readonly id: string;
+  constructor(readonly studio: number, readonly shift: number) { super(); this.id = `owner:strategy:${studio}:${shift}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio)) return 'Not your studio.';
+    if (!makesFilms(w.studios.get('kind', this.studio))) return 'A media group has no slate to steer.';
+    if (w.studios.get('riskShift', this.studio) === this.shift) return 'That is already its strategy.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    const word = this.shift > 0 ? 'bolder' : this.shift < 0 ? 'more cautious' : 'back to its usual appetite';
+    return {
+      id: this.id, group: 'company', label: `Set ${name} ${word}`,
+      detail: `Moves its risk appetite by ${this.shift > 0 ? '+' : ''}${this.shift}: a bolder studio greenlights harder packages and gives a troubled project more rope, a cautious one waits for safer packages and pulls the plug sooner. Genre taste, marketing and distribution stay its own.`,
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    d.studios.set('riskShift', this.studio, this.shift);
+    d.emit('strategy_set', [player(d).id], { studio: this.studio, riskShift: this.shift });
+  }
+}
+
+/** The best working directors by craft, for naming a replacement. */
+function directorsForHire(w: World, count: number): number[] {
+  const p = w.people;
+  const out: number[] = [];
+  for (let k = 0; k < p.count; k++) {
+    if (!(p.get('role', k) & ROLE.director)) continue;
+    if ((p.get('flags', k) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    out.push(k);
+  }
+  return out.sort((a, b) => p.get('craft', b) - p.get('craft', a) || a - b).slice(0, count);
+}
+
 export class DevelopProject extends BudgetAction {
   readonly key = 'develop_project';
-  readonly id = 'develop:project';
-  constructor(readonly budget: number | null) { super(); }
+  readonly id: string;
+  constructor(readonly budget: number | null, readonly animated = false) { super(); this.id = animated ? 'develop:project:animated' : 'develop:project'; }
   override cost(): Cost { return { quarters: 1, money: 0 }; }
   override blocked(w: World): string | null { return freeNow(w) ? null : bookedWhy(w); }
   describe(): ActionView {
@@ -616,7 +1233,8 @@ export class DevelopProject extends BudgetAction {
     const backer = chooseBacker(r, backers);
     const studio = backer.studio;
     const frict = backer.friction;
-    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget, -1, 0, false);
+    const film = newFilm(d, r, studio, featureKind(r, backer.kind), favouriteGenre(d.people, i), budget, -1, 0, false, this.animated);
+    recordBudgetChoice(d, budget);
     d.films.set('stage', film, STAGE.development);
     d.films.set('director', film, i);
     d.films.set('writer', film, i);
@@ -826,24 +1444,111 @@ export class HangItUp extends WorldAction {
   }
 }
 
+/**
+ * Borrow against your credit limit (game/debt.ts): cash now, principal owed, interest
+ * yearly at a history-based rate, and a negotiated pay-by year. The limit, the rate and
+ * the term all come from your own tracked history — past repayments, defaults,
+ * bankruptcy, standing, owned library value, cash flow, star years — and from how much
+ * you borrow at once. No flat limit, no flat rate, no flat term, and no binary gate
+ * beyond the limit itself. Miss a scheduled payment once and the term is renegotiated;
+ * miss again, or reach the pay-by year still owing, and your smallest assets are
+ * repossessed to cover it.
+ */
+export class BorrowMoney extends BudgetAction {
+  readonly key = 'borrow';
+  readonly id = 'borrow';
+  constructor(readonly budget: number | null) { super(); }
+  private profile(w: World) { return personProfile(w, w.player.id, yearOf(w.q), w.seed, w.player.id, w.player.tendencies.latePayments); }
+  private limit(w: World): number { return creditLimit(this.profile(w)); }
+  /** The rate and the term, agreed together at this moment (game/debt.ts negotiateLoan). */
+  private loan(w: World): { rate: number; years: number; due: number } {
+    return negotiateLoan(this.profile(w), this.budget ?? 0, worldBooks(w.seed).interest, yearOf(w.q));
+  }
+  private rate(w: World): number { return this.loan(w).rate; }
+  private term(w: World): { years: number; due: number } {
+    const l = this.loan(w);
+    return { years: l.years, due: l.due };
+  }
+  override cost(): Cost { return { quarters: 0, money: -(this.budget ?? 0) }; }
+  override blocked(w: World): string | null {
+    if (this.budget === null || !(this.budget > 0)) return 'Name an amount to borrow.';
+    const lim = this.limit(w);
+    return this.budget > lim ? `You can borrow up to ${money(lim)} right now. Your limit comes from your standing, your library, your cash flow and your repayment history.` : null;
+  }
+  describe(w: World): ActionView {
+    const lim = this.limit(w);
+    const rate = this.budget !== null ? this.rate(w) : 0;
+    const term = this.budget !== null ? this.term(w) : null;
+    const sched = term !== null && this.budget !== null
+      ? scheduledPayment(this.budget, term.due, yearOf(w.q), this.budget * rate)
+      : null;
+    return {
+      id: this.id, group: 'money', label: this.budget === null ? 'Borrow money' : `Borrow ${money(this.budget)}`,
+      detail: `Cash now, debt later: you owe it back with interest (about ${Math.round(rate * 1000) / 10}% a year at this size, from your history)${term !== null ? `, pay it back by ${term.due} — about ${money(sched!.total)} a year` : ''}. Total interest can never pass what you borrowed. You can borrow up to ${money(lim)}; borrowing a lot at once costs more and leaves less room for the next loan. You owe ${money(w.people.get('debt', w.player.id))} now.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const amount = this.budget!;
+    const year = yearOf(d.field('q'));
+    const prof = personProfile(d, i, year, d.field('seed'), i, player(d).tendencies.latePayments);
+    const loan = negotiateLoan(prof, amount, worldBooks(d.field('seed')).interest, year);
+    borrow(d, 'person', i, amount, { year, years: loan.years, rate: loan.rate });
+    d.emit('borrowed', [i], { amount: Math.round(amount * 1000) / 1000, debt: Math.round(d.people.get('debt', i) * 1000) / 1000, rate: Math.round(loan.rate * 1000) / 1000, due: loan.due, termYears: loan.years });
+  }
+}
+
+/** Pay borrowed principal down, any amount up to cash on hand and up to what you owe. */
+export class RepayDebt extends BudgetAction {
+  readonly key = 'repay';
+  readonly id = 'repay';
+  constructor(readonly budget: number | null) { super(); }
+  override cost(): Cost { return { quarters: 0, money: this.budget ?? 0 }; }
+  override blocked(w: World): string | null {
+    const debt = w.people.get('debt', w.player.id);
+    if (debt <= 0) return 'You owe nothing.';
+    if (this.budget === null || !(this.budget > 0)) return 'Name an amount to repay.';
+    if (this.budget > w.people.get('cash', w.player.id)) return 'You do not have that much cash.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const debt = w.people.get('debt', w.player.id);
+    return {
+      id: this.id, group: 'money', label: this.budget === null ? 'Repay what you owe' : `Repay ${money(Math.min(this.budget, debt))} of what you owe`,
+      detail: `Pay down your debt (${money(debt)} owed). Repaying builds the clean record that borrows more and cheaper next time.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft): void {
+    const i = player(d).id;
+    const paid = repay(d, 'person', i, this.budget!);
+    d.emit('repaid', [i], { amount: Math.round(paid * 1000) / 1000, debt: Math.round(d.people.get('debt', i) * 1000) / 1000 });
+  }
+}
+
 /** The way out of debt (part-11 §11.6): the debt goes, and so do the things worth taking. */
 export class FileBankruptcy extends WorldAction {
   readonly key = 'bankruptcy';
   readonly id = 'bankruptcy';
   override blocked(w: World): string | null { return canFileBankruptcy(w.people.get('cash', w.player.id), w.people.get('floor', w.player.id)) ? null : 'You don’t owe enough for a court to take it.'; }
   describe(w: World): ActionView {
-    return { id: this.id, group: 'money', label: 'File for bankruptcy', detail: `Wipe what you owe (${money(Math.max(0, -w.people.get('cash', w.player.id)))}). You drop to the least you can live on, lose any franchise you own, and the town hears about it.`, cost: 'your name; affection too, if you have to cut how you live' };
+    return { id: this.id, group: 'money', label: 'File for bankruptcy', detail: `Wipe what you owe (${money(Math.max(0, -w.people.get('cash', w.player.id)))}). You drop to the least you can live on, lose any franchise or company you own, and the town hears about it.`, cost: 'your name; affection too, if you have to cut how you live' };
   }
   apply(d: WorldDraft): void {
     const i = player(d).id;
-    const p = d.people, fr = d.franchises;
-    const debt = Math.max(0, -p.get('cash', i));
+    const p = d.people, fr = d.franchises, st = d.studios;
+    const cashDebt = Math.max(0, -p.get('cash', i));
+    const principal = writeOffDebt(d, 'person', i);
+    const debt = Math.max(cashDebt, principal);
     let lost = 0;
     for (let k = 0; k < fr.size; k++) if (fr.get('playerOwned', k)) { fr.set('playerOwned', k, 0); lost++; }
+    let companiesLost = 0;
+    for (let s = 0; s < st.size; s++) if (st.get('playerOwned', s)) { st.set('playerOwned', s, 0); st.set('owner', s, 0); companiesLost++; }
     setCash(d, 'person', i, 0);
     changeLiving(d, SPENDING_MIN);
     addStat(d, i, 'notoriety', BANKRUPTCY_NOTORIETY);
-    d.emit('bankruptcy', [i], { debt: Math.round(debt * 1000) / 1000, franchisesLost: lost });
+    d.emit('bankruptcy', [i], { debt: Math.round(debt * 1000) / 1000, franchisesLost: lost, companiesLost });
   }
 }
 
@@ -894,7 +1599,46 @@ export function playerActions(w: World, budget: number | null = null): WorldActi
   else out.push(new DropAgent());
   if (pl.team.publicist) out.push(new FirePublicist());
   else for (const terms of PUBLICIST_TIERS) out.push(new HirePublicist(terms));
-  out.push(new PitchFilm(budget), new DevelopProject(budget), new SelfFinanceFilm(budget));
+  out.push(new PitchFilm(budget), new PitchFilm(budget, true), new DevelopProject(budget), new DevelopProject(budget, true), new SelfFinanceFilm(budget), new SelfFinanceFilm(budget, true));
+  out.push(new BorrowMoney(budget), new RepayDebt(budget));
+  // Companies: found one of any kind, including an empty media group, buy any company including a media group,
+  // assign any of yours under any other of yours, and run the ones you own. All company lists are in entity-id order.
+  for (let k = 0; k < STUDIO_KINDS.length; k++) out.push(new StartCompany(k));
+  for (let s = 0; s < w.studios.count; s++) {
+    if (isPlayerOwned(w.studios, s)) {
+      out.push(new SellCompany(s), new StudioFilm(s, budget), new StudioFilm(s, budget, true));
+      for (const shift of OWNER_STRATEGY_SHIFTS) out.push(new OwnerSetStrategy(s, shift));
+      // Candidates are listed in entity-id order: every other player-owned studio as a
+      // possible parent for each of your studios, then every buyable studio as a target.
+      for (let t = 0; t < w.studios.count; t++) {
+        if (t === s) continue;
+        if (isPlayerOwned(w.studios, t)) out.push(new AssignParent(t, s));
+        else if (buyableStudio(w, t)) out.push(new AcquireCompany(s, t));
+      }
+    } else if (buyableStudio(w, s)) {
+      out.push(new BuyStudio(s));
+    }
+  }
+  // Owner interference on the films at your studios: script notes, firing and replacing a
+  // director, killing a project, its budget, its release, and its recast — boss moves, not
+  // director moves, so they list only for films you do not direct yourself.
+  for (const film of w.live) {
+    const studio = w.films.get('studio', film);
+    if (studio < 0 || !isPlayerOwned(w.studios, studio)) continue;
+    const stage = w.films.get('stage', film);
+    const directs = w.films.get('director', film) === i;
+    if (stage === STAGE.development || stage === STAGE.casting) {
+      if (!directs) {
+        for (const writer of [i, ...writersFor(w, film)]) if (w.films.get('writer', film) !== writer) out.push(new OwnerScriptNote(film, writer));
+        out.push(new OwnerFireDirector(film));
+        for (const dir of directorsForHire(w, 5)) out.push(new OwnerReplaceDirector(film, dir));
+      }
+      out.push(new OwnerKillProject(film));
+      out.push(new OwnerSetBudget(film, budget));
+    }
+    if (stage === STAGE.booked || stage === STAGE.shooting) out.push(new OwnerRecast(film));
+    if (stage === STAGE.shooting || stage === STAGE.post) out.push(new OwnerShiftRelease(film, 1), new OwnerShiftRelease(film, -1));
+  }
   // Owners make the sequel themselves. A studio-owned franchise can be bought only by a director who has
   // directed one of its installments (part-09 §9, v33: "a director who's crossed into directing their own installments").
   const directed = new Set<number>();

@@ -10,7 +10,12 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { appeal, KINDS, type FilmKind, type RoleFacts } from '../actor/ambition.ts';
-import { fee, fitScore, offerProbability, quartersFor, utility, DIRECT_OFFER_MARGIN, ageOdds, againstType } from '../actor/casting.ts';
+import { fee, fitScore, offerProbability, utility, DIRECT_OFFER_MARGIN, ageOdds, againstType } from '../actor/casting.ts';
+import { ANIMATION_DEVELOPMENT_GREENLIGHT_MULT, postQuarters, shootQuarters, voiceQuarters } from '../actor/animation.ts';
+import { animationChanceFor, animationGreenlightMult, animationShare, fireResistance, meanBudgetLog, rewriteDrag, slateBudgetCentre, slateGenreTilt, withTendencies } from './tendencies.ts';
+import { isPlayerOwned } from './company_sale.ts';
+import { borrow, creditLimit, negotiateLoan, studioProfile } from './debt.ts';
+import { libraryDecayFor, worldBooks } from '../studio/books.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
 import { bankability, quote, standingScore, type Norms, type Standing } from '../actor/standing.ts';
 import { ensembleChaos, startingChaos } from '../director/shoot_style.ts';
@@ -214,17 +219,18 @@ function pickWriter(d: WorldDraft, film: number): number {
   return writer;
 }
 
-/** `studioWriter` is false on a film you pay for or write: only you put people on it. */
-export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0, studioWriter = true): number {
+/** `studioWriter` is false on a film you pay for or write: only you put people on it. `isAnimation` is the medium, orthogonal to genre: a shorter shoot, a longer post (animation.ts phase split), and no budget gate — any budget is allowed. */
+export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0, studioWriter = true, isAnimation = false): number {
   const f = d.films;
   const q = d.field('q');
   const id = f.add();
   const start = q + 1 + r.int(0, 1);
-  const quarters = quartersFor(budget, kind === 'tv');
+  const quarters = shootQuarters(budget, kind === 'tv', isAnimation);
   f.set('studio', id, studio);
   f.set('director', id, -1);
   f.set('genre', id, genre);
   f.set('kind', id, KINDS.indexOf(kind));
+  f.set('animation', id, isAnimation ? 1 : 0);
   setBudget(d, id, budget);
   // Who wrote it is drawn on its own stream. The script is their craft on the day (§7.4).
   const writer = studioWriter ? pickWriter(d, id) : -1;
@@ -240,7 +246,7 @@ export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, g
   f.set('stage', id, STAGE.casting);
   f.set('start', id, start);
   f.set('quarters', id, quarters);
-  f.set('release', id, start + quarters + 1);
+  f.set('release', id, start + quarters + postQuarters(isAnimation));
   f.set('franchise', id, franchise);
   f.set('installment', id, installment);
   // A film starts as calm as its money is comfortable; the people on set add the rest when cameras roll (§7.6).
@@ -262,8 +268,42 @@ export function writerFee(craft: number, budget: number): number {
 
 /** A writer refuses a director this far below their own Prestige. */
 export const WRITER_REACH = 35;
-/** Part-07 §7.4, the Rewrite row. */
-const REWRITE_MOMENTUM = 0.2;
+/**
+ * What a rewrite's new draft reads as — grounded in you first, then luck on top.
+ * The centre is a weighted mean with you carrying the most weight: 40% your craft,
+ * 30% the writer's craft (who is actually writing it), 15% your prestige, 10% your
+ * standing, 5% the kind's baseline. That centre is then anchored 60/40 to the script
+ * it replaces, charged for the added parts it must carry, and rolled with the same
+ * gauss shape as before (sd 7): a better writer usually does better but can still have
+ * a bad draft, and a weaker writer can occasionally land a good one. Never purely
+ * random, never deterministic from your stats. A boss who has ordered many rewrites
+ * already (game/tendencies.ts rewriteDrag) gets a flatter centre: a script worked over
+ * too many times comes back duller, however good the writer.
+ */
+export interface RewriteDraftInputs {
+  readonly yourCraft: number; readonly yourPrestige: number; readonly yourStanding: number;
+  readonly writerCraft: number; readonly kindScript: number;
+  readonly oldScript: number; readonly addedLoss: number; readonly z: number;
+  /** Rewrites this boss has already ordered, 0 when unknown. */
+  readonly rewrites?: number;
+}
+
+export function rewriteDraft(x: RewriteDraftInputs): number {
+  const centre = 0.40 * x.yourCraft + 0.30 * x.writerCraft + 0.15 * x.yourPrestige + 0.10 * x.yourStanding + 0.05 * x.kindScript - rewriteDrag(x.rewrites ?? 0);
+  return clamp(0.6 * centre + 0.4 * x.oldScript - x.addedLoss + 7 * x.z, 5, 98);
+}
+
+/**
+ * A rewrite's momentum move, from how the new draft reads against the old one — a gamble,
+ * not a win. Momentum and script move separately: a draft that reads worse than the one it
+ * replaces drags momentum down, a better one lifts it, and the day's noise can tip either
+ * way. So a bad draft hurts the package (packageStrength reads the script) even on a day
+ * momentum happens to rise, and a rewrite is never a guaranteed +0.2.
+ */
+export function rewriteMomentumDelta(oldScript: number, newScript: number, z: number): number {
+  const read = clamp((newScript - oldScript) / 15, -1, 1);
+  return clamp(0.08 + 0.12 * read + 0.05 * z, -0.15, 0.25);
+}
 
 /** Writers who would take your call this quarter and have not just written this draft. */
 export function willingWriters(w: World | WorldDraft, me: number, film: number): number[] {
@@ -276,28 +316,64 @@ export function willingWriters(w: World | WorldDraft, me: number, film: number):
   return out;
 }
 
-/** The one way a new draft is ordered, by you or on your behalf: their fee, their quarter, their craft. */
-export function commissionDraft(d: WorldDraft, r: Rng, film: number, writer: number): void {
+/**
+ * The one way a new draft is ordered, by a boss on a film's behalf: their fee, their quarter,
+ * their craft. The ordering party is the `boss` — the player when they hire a writer for a film
+ * they direct (HireWriter), the film's director when an NPC studio gives a script note in
+ * development (stepDevelopment), or the player as owner when they give a note on a film at
+ * their own studio (OwnerScriptNote). The draft is grounded in the boss first — their craft,
+ * prestige and standing — then in who is actually writing it, the kind, the added parts it must
+ * carry, and the script it replaces; luck on top. See rewriteDraft. This is the company-level
+ * default: every rewrite, NPC or player, goes through this one function, so the fee, the gamble
+ * and the `writer_hired` event match whichever side orders it.
+ */
+export function orderRewrite(d: WorldDraft, r: Rng, film: number, writer: number, boss: number): void {
   const f = d.films;
   const p = d.people;
-  const pid = player(d).id;
-  const self = writer === pid;
-  if (f.get('stage', film) === STAGE.development) setMomentum(d, film, clamp(f.get('momentum', film) + REWRITE_MOMENTUM, 0.1, 0.98));
+  const self = writer === boss;
+  const inDevelopment = f.get('stage', film) === STAGE.development;
+  const oldScript = f.get('script', film);
   f.set('draftQ', film, d.field('q') + 1);
   if (!self) bookQuarters(d, writer, 1);
   const kind = KINDS[f.get('kind', film)] as FilmKind;
   const craft = p.get('craft', writer);
-  const draft = self ? 55 + 0.3 * craft + r.gauss(0, 8) : craft + KIND_SCRIPT[kind] + r.gauss(0, 7);
+  const addedLoss = addedPartScriptLoss(partSizes(d, film).added, craft);
+  // A rewrite the player orders as boss is a fact about the player (game/tendencies.ts):
+  // it counts toward their rewrite history, which drags the next draft's centre, and it
+  // counts as owner interference. An NPC boss's rewrites leave no such trace.
+  const bossIsPlayer = boss === player(d).id;
+  const bossRewrites = bossIsPlayer ? player(d).tendencies.rewrites : 0;
+  const draft = rewriteDraft({
+    yourCraft: p.get('craft', boss), yourPrestige: p.get('prestige', boss),
+    yourStanding: standingScore(standing(p, boss)),
+    writerCraft: self ? p.get('craft', boss) : craft, kindScript: KIND_SCRIPT[kind],
+    oldScript, addedLoss, z: r.gauss(), rewrites: bossRewrites,
+  });
+  if (bossIsPlayer) {
+    setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, { rewrites: x.tendencies.rewrites + 1 }) }));
+  }
   const fee = self ? 0 : writerFee(craft, f.get('budget', film));
   f.set('writer', film, writer);
   setScript(d, film, draft);
-  if (self) addRole(d, pid, ROLE.writer);
+  // Momentum moves on the draft's own reading, separately from the script: a worse draft
+  // can drag momentum down even as the script is replaced, and a better one lifts it.
+  let momentumDelta = 0;
+  if (inDevelopment) {
+    momentumDelta = rewriteMomentumDelta(oldScript, draft, r.gauss());
+    setMomentum(d, film, clamp(f.get('momentum', film) + momentumDelta, 0.1, 0.98));
+  }
+  if (self) addRole(d, boss, ROLE.writer);
   if (fee > 0) {
     changeBudget(d, film, f.get('budget', film) + fee);
     addCash(d, 'person', writer, fee);
-    ensure(d.edges, writer, pid, yearOf(d.field('q')));
+    ensure(d.edges, writer, boss, yearOf(d.field('q')));
   }
-  d.emit('writer_hired', [pid, ...(self ? [] : [writer])], { film, writer, fee, script: Math.round(f.get('script', film)) });
+  d.emit('writer_hired', [boss, ...(self ? [] : [writer])], { film, writer, fee, script: Math.round(f.get('script', film)), scriptDelta: Math.round((draft - oldScript) * 10) / 10, momentumDelta: Math.round(momentumDelta * 100) / 100 });
+}
+
+/** The one way a new draft is ordered for a film you direct: you are the boss. See orderRewrite. */
+export function commissionDraft(d: WorldDraft, r: Rng, film: number, writer: number): void {
+  orderRewrite(d, r, film, writer, player(d).id);
 }
 
 /** How many outside rewriters you are offered, best first. */
@@ -418,15 +494,176 @@ function isShow(d: WorldDraft, k: number): boolean {
 /** What a series' next film is: its main line, a supporting character's own, or its universe together. */
 export type SequelKind = 'main' | 'spinoff' | 'teamup';
 
-/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. */
+/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. A sequel inherits its series' medium: an animated series' next film is animated, a live-action one's is not. */
 export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, kind: SequelKind = 'main', studioWriter = true): number {
   const fr = d.franchises;
-  const film = newFilm(d, r, fr.get('studio', k), isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter);
+  const last = fr.get('last', k) - 1;
+  const isAnimation = last >= 0 && d.films.get('animation', last) === 1;
+  const film = newFilm(d, r, fr.get('studio', k), isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter, isAnimation);
   if (kind !== 'main') d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS[kind]);
   return film;
 }
 
 /** Steps projects in development: momentum decay, difficulty, package strength, greenlight odds (§14.2). */
+/**
+ * The per-quarter chance a studio fires a director off a project in development: a
+ * percentage chance, never a static gate, grounded in many factors the engine already
+ * tracks — studio trust and director jail (trust ≤ −15), momentum, script quality,
+ * package strength versus difficulty, budget, genre heat, the studio's risk appetite,
+ * whether a star is attached, and the director's standing, prestige, craft and heat.
+ * Past flops with that studio enter through trust itself: goodwill is the running record
+ * of what the director's films did for this studio (each flop costs −7 to −14), and
+ * director jail is trust at −15 or below. A healthy project under a trusted, strong
+ * director is near 2% a quarter; a cold, weak, over-budget one under a jailed director
+ * approaches 35%. When the player is the boss firing, their own firing rate
+ * (game/tendencies.ts) also counts: directors resist a boss who fires constantly.
+ */
+export interface FireFactors {
+  readonly trust: number; readonly momentum: number; readonly script: number;
+  readonly standing: number; readonly prestige: number; readonly craft: number; readonly heat: number;
+  readonly packageStrength: number; readonly difficulty: number; readonly budget: number;
+  readonly genreHeat: number; readonly riskAppetite: number; readonly starAttached: boolean;
+  readonly inDirectorJail: boolean;
+  /** The boss's firing rate, 0–1 (game/tendencies.ts fireRate): a boss who fires constantly
+   * meets resistance, so the chance a firing goes through falls. 0 when the studio fires,
+   * which is not the player's history. Optional: 0 when unknown. */
+  readonly ownerFireRate?: number;
+}
+
+export function fireChance(x: FireFactors): number {
+  const pkgGap = clamp((x.difficulty * 100 - x.packageStrength) / 100, 0, 1);
+  return clamp(
+    0.02
+    + 0.10 * clamp((0 - x.trust) / 50, 0, 1)
+    + (x.inDirectorJail ? 0.08 : 0)
+    + 0.10 * clamp((0.65 - x.momentum) / 0.65, 0, 1)
+    + 0.08 * clamp((60 - x.script) / 60, 0, 1)
+    + 0.10 * pkgGap
+    + 0.05 * clamp(Math.log10(Math.max(x.budget, 1) / 10) / 2, 0, 1)
+    + 0.03 * clamp((50 - x.genreHeat) / 50, 0, 1)
+    + 0.04 * clamp((1.0 - x.riskAppetite) / 0.5, 0, 1)
+    + (x.starAttached ? -0.03 : 0)
+    + 0.05 * clamp((50 - x.standing) / 50, 0, 1)
+    + 0.03 * clamp((50 - x.prestige) / 50, 0, 1)
+    + 0.03 * clamp((50 - x.craft) / 50, 0, 1)
+    + 0.02 * clamp((30 - x.heat) / 30, 0, 1)
+    - fireResistance(x.ownerFireRate ?? 0),
+    // Never quite zero: even the most firing-happy boss can still sack someone, it is just
+    // much less likely. A percentage chance at every history, never a gate.
+    0.01, 0.35,
+  );
+}
+
+/** A project is in trouble when any of the firing grounds is true. Healthy projects are never fired. */
+export function isTroubledProject(x: Pick<FireFactors, 'trust' | 'momentum' | 'script' | 'packageStrength' | 'difficulty' | 'inDirectorJail'>): boolean {
+  return x.momentum < 0.65 || x.script < 60 || x.trust < 0 || x.inDirectorJail || x.packageStrength < x.difficulty * 100;
+}
+
+/**
+ * A studio's risk appetite as it actually runs a project: its derived nature (tendencies.ts,
+ * from seed and kind — nothing stored) shifted by the owner's slate strategy, if the owner
+ * set one (STUDIOS riskShift, −0.5 cautious to +0.5 bold). The one place a strategy setting
+ * bites: greenlight difficulty and the firing temper in stepDevelopment, through fireFactorsFor.
+ * Genre taste, marketing push and distribution leverage stay derived and are not settable.
+ */
+export function effectiveRiskAppetite(d: WorldDraft, studio: number): number {
+  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  return clamp(tend.riskAppetite + d.studios.get('riskShift', studio), 0.3, 2.0);
+}
+
+/**
+ * The firing grounds for one film, built the same way for every boss: the quarterly loop in
+ * stepDevelopment and the owner firing or replacing a director (OwnerFireDirector,
+ * OwnerReplaceDirector) all read these factors, so the chance, the trust hit and the
+ * replacement match whichever side pulls the trigger. Trust for a director who is not the
+ * player is derived from their prestige (there is no stored NPC-director↔studio trust column);
+ * the player's own trust is their stored goodwill with the studio. Past flops enter through
+ * that trust, and director jail is trust at −15 or below.
+ */
+export function fireFactorsFor(d: WorldDraft, film: number, ownerFireRate = 0): FireFactors {
+  const f = d.films;
+  const p = d.people;
+  const studio = f.get('studio', film);
+  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const riskAppetite = effectiveRiskAppetite(d, studio);
+  const dir = f.get('director', film);
+  const dirStanding = dir >= 0 ? standingScore(standing(p, dir)) : 40;
+  const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
+  const dirPrestige = dir >= 0 ? p.get('prestige', dir) : 30;
+  const script = f.get('script', film);
+  const genre = f.get('genre', film);
+  const heat = d.field('genreHeat')[genre] ?? 50;
+  const budget = f.get('budget', film);
+  const star = f.get('reserved', film);
+  const starBankability = star >= 0 ? p.get('heat', star) : 0;
+  let difficultyPenalty = 0;
+  if (dir === player(d).id) {
+    const rawTrust = player(d).goodwill[studio] ?? 0;
+    const frict = evaluateDirectorFriction(rawTrust, riskAppetite, budget, dirPrestige, dirCraft, starBankability);
+    difficultyPenalty = frict.difficultyPenalty;
+  }
+  const trust = dir === player(d).id ? (player(d).goodwill[studio] ?? 0) : clamp((p.get('prestige', dir) - 40) * 0.5, -50, 50);
+  return {
+    trust, momentum: f.get('momentum', film), script, standing: dirStanding, prestige: dirPrestige, craft: dirCraft,
+    heat: dir >= 0 ? p.get('heat', dir) : 0,
+    packageStrength: packageStrength(dirStanding, dirCraft, script, starBankability, heat, tend.starReliance),
+    difficulty: projectDifficulty(budget, heat, riskAppetite, difficultyPenalty),
+    budget, genreHeat: heat, riskAppetite, starAttached: star >= 0, inDirectorJail: trust <= -15,
+    ownerFireRate,
+  };
+}
+
+/**
+ * The one way a project in development is killed: the stage goes dead and the death is a fact
+ * in the log, with who killed it and why. The quarterly loop kills on momentum (cause
+ * 'momentum'); an owner kills by choice (cause 'owner'). release() settles a dead film — the
+ * cast and director are freed and any money the player put in themselves comes back — so
+ * killing here is the whole decision, not half of one.
+ */
+export function killProject(d: WorldDraft, film: number, cause: string, by = -1): void {
+  const f = d.films;
+  if (f.get('stage', film) === STAGE.dead) return;
+  const dir = f.get('director', film);
+  f.set('stage', film, STAGE.dead);
+  d.emit('project_killed', [...(by >= 0 ? [by] : []), ...(dir >= 0 ? [dir] : [])], { film, studio: f.get('studio', film), cause });
+}
+
+/**
+ * The one way a director is replaced on a project: the credit moves and the replacement is a
+ * fact in the log (`director_fired`, with old and new), so the film's history shows who took
+ * over. fireDirector picks the replacement; an owner names them (OwnerReplaceDirector).
+ */
+export function replaceDirector(d: WorldDraft, film: number, next: number): void {
+  const f = d.films;
+  const old = f.get('director', film);
+  if (next < 0 || next === old) return;
+  f.set('director', film, next);
+  d.emit('director_fired', [old, next], { film, studio: f.get('studio', film), oldDirector: old, newDirector: next });
+}
+
+/**
+ * The one way a director is fired off a project in development and replaced: the studio
+ * picks the best available working director it can find, the project continues under them,
+ * and the fired director loses the directing credit and the development slate entry (the
+ * slate reads the film's director, so it drops off on its own). The replacement is a fact
+ * in the log, so the film's history shows who took over.
+ */
+export function fireDirector(d: WorldDraft, film: number, r: Rng): number {
+  const f = d.films;
+  const p = d.people;
+  const old = f.get('director', film);
+  let best = -1;
+  let bestCraft = -1;
+  for (let k = 0; k < 300; k++) {
+    const c = r.int(0, p.size - 1);
+    if (c === old || !(p.get('role', c) & ROLE.director) || (p.get('flags', c) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    if (p.get('craft', c) > bestCraft) { bestCraft = p.get('craft', c); best = c; }
+  }
+  if (best < 0) return -1;
+  replaceDirector(d, film, best);
+  return best;
+}
+
 export function stepDevelopment(d: WorldDraft, seed: number): void {
   const q = d.field('q');
   const f = d.films;
@@ -438,11 +675,11 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     const studio = f.get('studio', film);
     const studioKind = d.studios.get('kind', studio);
     const tend = studioTendencies(seed, studio, studioKind);
+    const riskAppetite = effectiveRiskAppetite(d, studio);
     const dir = f.get('director', film);
     const dirStanding = dir >= 0 ? standingScore(standing(p, dir)) : 40;
     const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
     const dirPrestige = dir >= 0 ? p.get('prestige', dir) : 30;
-    const script = f.get('script', film);
     const genre = f.get('genre', film);
     const heat = d.field('genreHeat')[genre] ?? 50;
     const budget = f.get('budget', film);
@@ -454,7 +691,7 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
       const rawTrust = player(d).goodwill[studio] ?? 0;
       const frict = evaluateDirectorFriction(
         rawTrust,
-        tend.riskAppetite,
+        riskAppetite,
         budget,
         dirPrestige,
         dirCraft,
@@ -463,15 +700,55 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
       difficultyPenalty = frict.difficultyPenalty;
     }
 
-    const diff = projectDifficulty(budget, heat, tend.riskAppetite, difficultyPenalty);
-    const pkg = packageStrength(dirStanding, dirCraft, script, starBankability, heat, tend.starReliance);
+    const diff = projectDifficulty(budget, heat, riskAppetite, difficultyPenalty);
     const currentMom = f.get('momentum', film);
     const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
     setMomentum(d, film, newMom);
-    if (newMom < MOMENTUM_DEATH_FLOOR) {
-      f.set('stage', film, STAGE.dead);
+    // A studio boss gives a script note on a troubled project whose script is weak: the
+    // director orders a rewrite through orderRewrite — the same company-level default the
+    // player uses as owner — grounded in the director, with the draft a gamble and the fee
+    // on the budget. The chance follows the studio's note frequency, rising as the script
+    // falls short of 60, and a draft is ordered at most once a year. Player-directed films
+    // are exempt: the studio already gives those notes through the beats the player answers,
+    // and the player hires their own writers.
+    if (dir >= 0 && dir !== pid) {
+      const scriptNow = f.get('script', film);
+      const last = f.get('draftQ', film);
+      if (scriptNow < 60 && (last <= 0 || q + 1 - last >= 4)) {
+        const noteChance = clamp(tend.noteFrequency * (1 + (60 - scriptNow) / 60), 0, 0.8);
+        if (r.chance(noteChance)) {
+          const cur = f.get('writer', film);
+          const writer = cur >= 0 && living(d.people, cur) ? cur
+            : willingWriters(d, dir, film).sort((a, b) => d.people.get('craft', b) - d.people.get('craft', a))[0] ?? -1;
+          if (writer >= 0) orderRewrite(d, r, film, writer, dir);
+        }
+      }
+    }
+    const pkg = packageStrength(dirStanding, dirCraft, f.get('script', film), starBankability, heat, tend.starReliance);
+    // A studio can fire the director off a troubled project in development and replace
+    // them: the chance is grounded in trust, momentum, script and standing, and the
+    // project continues under the replacement without the fired director. The factors are
+    // the shared fireFactorsFor — the same ones an owner firing reads.
+    if (dir >= 0) {
+      const factors = fireFactorsFor(d, film);
+      if (isTroubledProject(factors) && r.chance(fireChance(factors))) {
+        fireDirector(d, film, r);
+        continue;
+      }
+    }
+    const momNow = f.get('momentum', film);
+    if (momNow < MOMENTUM_DEATH_FLOOR) {
+      killProject(d, film, 'momentum');
     } else {
-      const pGreen = greenlightProbability(pkg, diff, newMom);
+      // Animated projects greenlight slower (animation.ts: longer development): the chance
+      // is scaled, not gated — an animated film still greenlights, it just waits longer.
+      // When the player directs it, the drag lifts with how much animation they work in
+      // (game/tendencies.ts): an animation player greenlights animated films almost as fast
+      // as live action, a newcomer waits the full drag.
+      const animMult = f.get('animation', film) === 1
+        ? (dir === pid ? animationGreenlightMult(animationShare(player(d).tendencies)) : ANIMATION_DEVELOPMENT_GREENLIGHT_MULT)
+        : 1;
+      const pGreen = greenlightProbability(pkg, diff, momNow) * animMult;
       if (r.chance(pGreen)) {
         let start = q + 1 + r.int(0, 1);
         // Your own film waits for your calendar: it shoots in your first free quarters (§14.9).
@@ -481,7 +758,7 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
         }
         f.set('stage', film, STAGE.casting);
         f.set('start', film, start);
-        f.set('release', film, start + f.get('quarters', film) + 1);
+        f.set('release', film, start + f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
         if (dir === pid) {
           const ev = d.emit('pitched', [dir], { scale: 'development', success: true, film, start, quarters: f.get('quarters', film) });
           onBooked(d, -1, film, true, ev);
@@ -504,7 +781,7 @@ const DEMAND_SHARE = 0.5;
  * film spread evenly over the range, so demand moves money between genres and never adds any: over
  * many films the budgets are the studio's range spread evenly on a log scale. `u` is uniform.
  */
-export function slateBudget([lo, hi]: readonly [number, number], weights: readonly number[], heat: readonly number[], genre: number, u: number): number {
+export function slateBudget([lo, hi]: readonly [number, number], weights: readonly number[], heat: readonly number[], genre: number, u: number, centreMeanLog: number | null = null): number {
   let place = (u - DEMAND_SHARE) / (1 - DEMAND_SHARE);
   if (u < DEMAND_SHARE) {
     const mine = heat[genre] ?? 0;
@@ -516,6 +793,9 @@ export function slateBudget([lo, hi]: readonly [number, number], weights: readon
     });
     place = (colder + (u / DEMAND_SHARE) * level) / total;
   }
+  // A player-owned studio's slate centres on the budgets its owner usually picks
+  // (game/tendencies.ts): the drawn place is pulled toward the owner's usual budget.
+  place = slateBudgetCentre(place, centreMeanLog, lo, hi);
   return lo * (hi / lo) ** place;
 }
 
@@ -572,9 +852,34 @@ export function slate(d: WorldDraft, seed: number): void {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind) continue;
     const taste = studioTaste(seed, s, st, yearOf(q));
-    const weights = heat.map((h, g) => Math.pow(h, 1.5) * (taste[g] ?? 1.0));
+    // A studio the player owns slates what its owner likes (game/tendencies.ts): its genre
+    // weights tilt toward the player's affinities, its animation share follows how much
+    // animation the player works in, and its budgets centre on the budgets the player
+    // picks. Any other studio slates its own derived taste at the flat animation rate —
+    // its slate is not the player's taste.
+    const pid = player(d).id;
+    const owned = isPlayerOwned(s, st);
+    const tend = owned && pid >= 0 ? player(d).tendencies : null;
+    const weights = heat.map((h, g) => Math.pow(h, 1.5) * (taste[g] ?? 1.0)
+      * (tend ? slateGenreTilt(d.people.get(`g${g}` as Col, pid)) : 1));
     const studioWeights: [string, number][] = weights.map((w, g) => [String(g), w]);
     const r = stream(seed, Purpose.slate, st, q);
+    // A studio short of cash borrows to make its slate (game/debt.ts): an explicit borrow
+    // decision, up to its own history-based credit limit and never past what its library
+    // is worth. It borrows to cover the shortfall, so its slate — and its health — is
+    // judged on the cash it has, not the cash it wishes it had. The loan comes with a
+    // negotiated pay-by year, like any other loan.
+    if (s.get('cash', st) < 0) {
+      const worth = s.get('library', st) / libraryDecayFor(worldBooks(seed).libraryDecay, s.get('libraryStay', st));
+      const sProf = studioProfile(d, st, yearOf(q), seed);
+      const lim = creditLimit(sProf);
+      const need = Math.min(-s.get('cash', st), lim, Math.max(0, worth - s.get('debt', st)));
+      if (need > 0.01) {
+        const loan = negotiateLoan(sProf, need, worldBooks(seed).interest, yearOf(q));
+        borrow(d, 'studio', st, need, { year: yearOf(q), years: loan.years, rate: loan.rate });
+        d.emit('studio_borrowed', [], { studio: st, year: yearOf(q), amount: Math.round(need * 1000) / 1000, debt: Math.round(s.get('debt', st) * 1000) / 1000, due: loan.due });
+      }
+    }
     const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);
     const expected = (kind.filmsPerYear / 4) * health;
     const n = Math.floor(expected) + (r.chance(expected - Math.floor(expected)) ? 1 : 0);
@@ -584,7 +889,13 @@ export function slate(d: WorldDraft, seed: number): void {
       if (pickWeighted(r, Object.entries(kind.mix) as [string, number][]) === 'sequel') continue;
       const fk = originalKind(r, kind.mix);
       const genre = Number(pickWeighted(r, studioWeights));
-      newFilm(d, r, st, fk, genre, slateBudget(studioSizes(kind, s.get('sizeShift', st)).budget, weights, heat, genre, r.float()));
+      // About 10% of fresh slate listings are animation, rolled separately from genre
+      // (animation.ts ANIMATION_CHANCE) — at whatever budget the slate drew. No budget gate:
+      // a cheap animated short and a $200M animated feature are both possible. At a studio
+      // the player owns, the share follows how much animation the player works in
+      // (game/tendencies.ts animationChanceFor) instead of the flat roll.
+      const isAnimation = r.chance(animationChanceFor(tend ? animationShare(tend) : 0, owned));
+      newFilm(d, r, st, fk, genre, slateBudget(studioSizes(kind, s.get('sizeShift', st)).budget, weights, heat, genre, r.float(), tend ? meanBudgetLog(tend) : null), -1, 0, true, isAnimation);
     }
   }
   if (quarterOf(q) === 0) {
@@ -755,7 +1066,7 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   const kind = KINDS[w.films.get('kind', film)] as FilmKind;
   const pid = w.player.id;
   const start = w.films.get('start', film);
-  const n = w.films.get('quarters', film);
+  const n = voiceQuarters(w.films.get('quarters', film), KINDS[w.films.get('kind', film)] === 'tv', w.films.get('animation', film) === 1);
   const mask = bookingMask(w.q, start, n);
   // One rule decides a clash; the film's name is added when another film is what holds the quarter.
   const why = playerClash(w, start, n, film);
@@ -794,7 +1105,8 @@ export class TakeRole extends WorldAction {
   }
 
   override cost(w: World) {
-    return { quarters: w.films.get('quarters', w.cast.get('film', this.castRow)), money: -askedFee(w, this.castRow) };
+    const film = w.cast.get('film', this.castRow);
+    return { quarters: voiceQuarters(w.films.get('quarters', film), KINDS[w.films.get('kind', film)] === 'tv', w.films.get('animation', film) === 1), money: -askedFee(w, this.castRow) };
   }
 
   override blocked(w: World): string | null {
@@ -817,7 +1129,7 @@ export class TakeRole extends WorldAction {
     const f = d.films;
     c.set('person', this.castRow, this.person);
     c.set('pending', this.castRow, 0);
-    const mask = bookingMask(d.field('q'), f.get('start', film), f.get('quarters', film));
+    const mask = bookingMask(d.field('q'), f.get('start', film), voiceQuarters(f.get('quarters', film), KINDS[f.get('kind', film)] === 'tv', f.get('animation', film) === 1));
     bookQuarters(d, this.person, mask);
     const ask = this.agreed ? 1 : leadAsk(d, this.castRow, this.person, player(d).id);
     if (c.get('flags', this.castRow) & CAST_FLAGS.crossover) {
@@ -1216,7 +1528,7 @@ function waitForLead(d: WorldDraft, film: number, back: readonly { row: number; 
   const wait = 2 + (spinoff ? 0 : Math.round(d.franchises.get('indisp', f.get('franchise', film)) / 25));
   if (free <= start || free - start > wait) return;
   f.set('start', film, free);
-  f.set('release', film, free + f.get('quarters', film) + 1);
+  f.set('release', film, free + f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
 }
 
 /**
@@ -1435,7 +1747,7 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
     const typ: number[] = [];
     for (let k = 0; k < 10; k++) gen.push(p.get(`g${k}` as Col, cand));
     for (let k = 0; k < 6; k++) typ.push(p.get(`t${k}` as Col, cand));
-    const fit = fitScore(charAge, a, gen[f.get('genre', film)] as number, typ[type] as number, strictness, gatekeeper, legibility(gen, typ));
+    const fit = fitScore(charAge, a, gen[f.get('genre', film)] as number, typ[type] as number, strictness, gatekeeper, legibility(gen, typ), f.get('animation', film) === 1);
     const st = standing(p, cand);
     let rel = 0;
     for (const m of attached) {
@@ -1637,7 +1949,7 @@ export function applications(d: WorldDraft, seed: number): Set<string> {
     if (busy(p, pl.id, bookingMask(q, f.get('start', film), f.get('quarters', film)))) continue;
     for (const billing of [0, 1, 2]) {
       // How many of these parts there are, each counted by what its age leaves of your chance.
-      const suits = parts.reduce((s, x) => (x.billing === billing ? s + ageOdds(x.charAge, myAge) : s), 0);
+      const suits = parts.reduce((s, x) => (x.billing === billing ? s + ageOdds(x.charAge, myAge, f.get('animation', film) === 1) : s), 0);
       if (!suits) continue;
       // You aim at parts you might get: a big film's lead only once you're known, a small film's
       // lead from the start.
@@ -1668,7 +1980,7 @@ function ageLeaning(d: WorldDraft, seed: number): (charAge: number) => number {
   for (const film of d.field('live')) {
     if (d.films.get('stage', film) !== STAGE.casting) continue;
     for (const part of breakdown(d, seed, film, usualBillings(KINDS[d.films.get('kind', film)] as FilmKind))) {
-      sum += ageOdds(part.charAge, mine);
+      sum += ageOdds(part.charAge, mine, d.films.get('animation', film) === 1);
       n++;
     }
   }
@@ -1711,7 +2023,12 @@ export function leaveFilm(d: WorldDraft, film: number, person: number, cause: 'd
     billing = c.get('billing', row);
   }
   if (billing === -2) return false;
-  freeQuarters(d, person, mask);
+  // A voice actor only ever held the voice quarters on an animated film: freeing the whole
+  // shoot would clear quarters another voice gig of theirs holds.
+  const held = billing >= 0 && f.get('animation', film) === 1
+    ? bookingMask(d.field('q'), f.get('start', film), voiceQuarters(f.get('quarters', film), KINDS[f.get('kind', film)] === 'tv', true))
+    : mask;
+  freeQuarters(d, person, held);
   const pid = player(d).id;
   const yours = pid >= 0 && (f.get('director', film) === pid || holdersOn(d, film).has(pid));
   const shooting = f.get('stage', film) === STAGE.shooting;
@@ -1747,17 +2064,60 @@ function recast(d: WorldDraft, seed: number, film: number, pool: Pool, directors
   return offered;
 }
 
-/** Whether a cast film has an empty part or no director to refill. */
-function needsRecast(d: WorldDraft, film: number): boolean {
-  const f = d.films;
+/** Whether a cast film has an empty part or no director to refill. The company-level recast gate: the quarterly loop and an owner recasting (OwnerRecast) read the same one. */
+export function filmNeedsRecast(w: { readonly films: { get(c: 'director' | 'cast0' | 'castN', i: number): number }; readonly cast: { get(c: 'flags', i: number): number } }, film: number): boolean {
+  const f = w.films;
   if (f.get('director', film) < 0) return true;
-  for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) if (d.cast.get('flags', row) & CAST_FLAGS.vacant) return true;
+  for (let row = f.get('cast0', film), end = row + f.get('castN', film); row < end; row++) if (w.cast.get('flags', row) & CAST_FLAGS.vacant) return true;
   return false;
+}
+
+/**
+ * The one way a cast film is recast: the studio refills its vacant parts (and a missing
+ * director) from the same pool and the same refill the quarterly loop runs. The quarterly
+ * loop in casting() calls this for every film that needs it; an owner calls it for one film
+ * at their own studio (OwnerRecast). Returns the rows offered to the player, if any.
+ */
+export function studioRecast(d: WorldDraft, seed: number, film: number): number[] {
+  const pool = buildPool(d);
+  const directors: number[] = [];
+  const p = d.people;
+  for (const i of livingWith(d.field('living'), ROLE.director)) if ((p.get('flags', i) & (FLAG.alive | FLAG.retired)) === FLAG.alive) directors.push(i);
+  return recast(d, seed, film, pool, directors, applications(d, seed), ageLeaning(d, seed));
+}
+
+/**
+ * The one way offered rows reach the player: each live offer is an event, the offers are
+ * recorded, and the player answers them as one inbox item. casting() presents the quarter's
+ * offers this way; an owner-triggered recast presents its own the same way.
+ */
+export function presentOffers(d: WorldDraft, offered: number[]): void {
+  const f = d.films;
+  const live = offered.filter((row) => d.cast.get('pending', row) === 1 && f.get('stage', d.cast.get('film', row)) !== STAGE.dead);
+  if (!live.length) return;
+  const q = d.field('q');
+  const pid = player(d).id;
+  const ids: number[] = [];
+  const offers: Record<number, number> = { ...player(d).offers };
+  const applied = applications(d, d.field('seed'));
+  for (const row of live) {
+    const film = d.cast.get('film', row);
+    const dir = f.get('director', film);
+    const id = d.emit('offer', [pid, ...(dir >= 0 ? [dir] : [])], {
+      film, row, billing: d.cast.get('billing', row), fee: d.cast.get('fee', row) * leadAsk(d, row, pid, pid), start: f.get('start', film), quarters: f.get('quarters', film),
+      kind: f.get('kind', film), genre: f.get('genre', film), budget: f.get('budget', film), studio: f.get('studio', film), director: dir,
+      installment: f.get('installment', film), via: applied.has(`${film}:${d.cast.get('billing', row)}`) ? 'applied' : (d.cast.get('flags', row) & CAST_FLAGS.direct) ? 'direct' : 'seen',
+    });
+    offers[row] = id;
+    ids.push(id);
+  }
+  setPlayer(d, () => ({ offers }));
+  const options = [...live.map((row) => new TakeRole(row, pid)), new PassRole(live)];
+  pushItem(d, { kind: 'offers', film: d.cast.get('film', live[0] as number), about: String(live.length), options, defaultIndex: options.length - 1, deadline: q }, ids);
 }
 
 /** The casting system: cast every film greenlit this quarter; batch the player's offers. */
 export function casting(d: WorldDraft, seed: number): void {
-  const q = d.field('q');
   const f = d.films;
   const pool = buildPool(d);
   const directors: number[] = [];
@@ -1773,25 +2133,7 @@ export function casting(d: WorldDraft, seed: number): void {
   // Parts someone left on films already cast are refilled now, before cameras roll.
   for (const film of d.field('live')) {
     const stage = f.get('stage', film);
-    if ((stage === STAGE.booked || stage === STAGE.shooting) && needsRecast(d, film)) offered.push(...recast(d, seed, film, pool, directors, applied, ageLean));
+    if ((stage === STAGE.booked || stage === STAGE.shooting) && filmNeedsRecast(d, film)) offered.push(...recast(d, seed, film, pool, directors, applied, ageLean));
   }
-  const live = offered.filter((row) => d.cast.get('pending', row) === 1 && f.get('stage', d.cast.get('film', row)) !== STAGE.dead);
-  if (!live.length) return;
-  const pid = player(d).id;
-  const ids: number[] = [];
-  const offers: Record<number, number> = { ...player(d).offers };
-  for (const row of live) {
-    const film = d.cast.get('film', row);
-    const dir = f.get('director', film);
-    const id = d.emit('offer', [pid, ...(dir >= 0 ? [dir] : [])], {
-      film, row, billing: d.cast.get('billing', row), fee: d.cast.get('fee', row) * leadAsk(d, row, pid, pid), start: f.get('start', film), quarters: f.get('quarters', film),
-      kind: f.get('kind', film), genre: f.get('genre', film), budget: f.get('budget', film), studio: f.get('studio', film), director: dir,
-      installment: f.get('installment', film), via: applied.has(`${film}:${d.cast.get('billing', row)}`) ? 'applied' : (d.cast.get('flags', row) & CAST_FLAGS.direct) ? 'direct' : 'seen',
-    });
-    offers[row] = id;
-    ids.push(id);
-  }
-  setPlayer(d, () => ({ offers }));
-  const options = [...live.map((row) => new TakeRole(row, pid)), new PassRole(live)];
-  pushItem(d, { kind: 'offers', film: d.cast.get('film', live[0] as number), about: String(live.length), options, defaultIndex: options.length - 1, deadline: q }, ids);
+  presentOffers(d, offered);
 }

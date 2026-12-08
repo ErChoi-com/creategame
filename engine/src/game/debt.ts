@@ -1,0 +1,715 @@
+/**
+ * One shared debt system for every entity that can owe money — a person, a studio, a
+ * company, a media group — instead of a player-only action plus a separate studio path
+ * (design/part-08 §8.2: a studio borrows against what its library will still earn).
+ *
+ * Model: debt is an outstanding borrowed principal, tracked in a `debt` column next to
+ * `cash`. Borrowing adds cash now and principal owed; interest is charged yearly on the
+ * principal; repaying takes cash down and principal down. Negative cash on its own is
+ * still just an overdraft (a film overage, a bad year) — it is not borrowed principal and
+ * it earns no interest by itself. That distinction is why the column exists: without it,
+ * a borrower who spent the loan would show no debt at all, and interest would have
+ * nothing to charge.
+ *
+ * History tracked per entity (0 defaults on old saves — no history is invented):
+ * `borrowedTot` (all principal ever taken), `repaidTot` (all principal ever repaid),
+ * `interestPaid`, `debtDefaults` (times a debt was written off / a rescue failed),
+ * `debtBankrupt` (times bankruptcy wiped the debt).
+ *
+ * Credit limit — grounded in what the engine already tracks, never a flat number:
+ *   base   = 0.5 × libraryValue + 2 × max(0, cashFlow) + 0.5 × starYears + 0.05 × standing
+ *   limit  = max(0, base × standingFactor × historyFactor − currentDebt)
+ *   standingFactor = 0.5 + standing/100            (0.5 at standing 0, 1.5 at standing 100)
+ *   historyFactor  = (0.6 + 0.4 × repaymentRatio) × 0.75^defaults × 0.5^bankruptcies
+ *                    × 0.95^latePayments,
+ *                    +0.25 when a real repayment record is clean (ratio ≥ 0.9 on >0 borrowed),
+ *                    clamped to [0.1, 1.25]; repaymentRatio = repaid/borrowed, 1 with no
+ *                    borrowing history (neutral — no history is neither clean nor dirty).
+ *                    latePayments is the player's cumulative missed scheduled payments
+ *                    (game/tendencies.ts): a miss that was later repaid still costs, where the
+ *                    dollar totals alone would forget it. 0 for everyone else.
+ * libraryValue is what the entity's library will still earn (studios: library/decay plus
+ * its universes; people: owned studios' libraries plus owned franchises' value).
+ * cashFlow is this year's income (a person's yIncome, a studio's library income).
+ * starYears is leadYears for a person, 0 for a studio.
+ *
+ * Interest rate — also history-based, also never flat:
+ *   rate = baseRate × (1 + 0.5 × utilisation + 0.25 × defaults + 0.5 × bankruptcies
+ *                      + 0.02 × latePayments (capped at 10)
+ *                      − 0.2 × cleanRecord − 0.2 × standing/100), clamped to [0.03, 0.30]
+ *   utilisation = amount / totalLimit (the loan against the whole limit, debt included),
+ *   baseRate = this world's studio interest from worldBooks (0.04–0.09, drawn per world).
+ * So a clean-history, high-standing borrower pays less; a defaulted or bankrupt borrower
+ * pays more; and a large loan taken at once costs more than a small one, and — because the
+ * limit is net of current debt — pushes the limit down for the next loan.
+ *
+ * No binary gate on borrowing beyond the credit limit, and no static chance anywhere: a
+ * loan inside the limit always goes through; a loan above it is refused, not rolled for.
+ * Bankruptcy stays the exit when debt cannot be covered (playeractions FileBankruptcy,
+ * and the studio bust in yearly.ts, which now also clears the studio's debt column and
+ * counts the bankruptcy).
+ *
+ * No interest cap — a loan held long enough costs more in interest than the principal
+ *   borrowed: chargeInterest charges rate × outstanding principal every year, with no
+ *   ceiling on the total. The $34.3M of interest on an $11.7M loan in the Disney run was
+ *   a problem because the loan was never repaid, not because interest was uncapped, so
+ *   the fix is scheduled repayment, repossession and the pay-by term — not a cap. A
+ *   borrower who pays on schedule amortises to zero by the pay-by year; one who misses
+ *   twice is repossessed; one who holds a loan past its term loses the assets that
+ *   cover it. The meter runs until the loan ends, one way or another.
+ *
+ * Term — every loan is negotiated with a pay-by year, never open-ended:
+ *   termYears = clamp(5 + round(10 × utilisation) + (clean ? 5 : 0) − 2 × defaults
+ *               − 4 × bankruptcies, 5, 20); due = year + termYears.
+ *   A bigger loan (more of the limit) gets longer to pay; a clean record gets longer too;
+ *   defaults and bankruptcies shorten it. The outstanding balance carries one maturity:
+ *   borrowing more while a loan is out never shortens the term (due = max(old due, new due)).
+ *   Stored in `debtDue` (0 = no loan outstanding).
+ *
+ * Rate and term are decided together, at interest time — the moment the loan is taken.
+ * negotiateLoan returns the agreed { rate, years, due } in one call, and borrow() stores
+ * both: the rate in `debtRate`, the pay-by year in `debtDue`. The yearly interest charge
+ * then uses the STORED rate, never a rate re-derived from the borrower's later history:
+ * a borrower whose standing falls after borrowing still pays the rate they agreed, and a
+ * borrower whose standing rises does not get a cheaper rate on money already taken. The
+ * repayment schedule and the repossession trigger follow from that agreed term, and
+ * nothing re-decides either after the fact — except the two ways the agreement itself
+ * provides: borrowing more re-opens the loan (the new money brings its own agreed rate,
+ * blended balance-weighted into the pool's rate, and its own agreed term, the pool's
+ * pay-by year becoming the later of the two — the old money is never due sooner than
+ * agreed), and a first missed payment renegotiates the term once (+3 years, recorded in
+ * `debtReneg`). Paying the debt off clears rate and term with it; the next loan negotiates
+ * both fresh.
+ *
+ * Scheduled repayment — each year the borrower owes interest plus a slice of principal:
+ *   scheduled = interest + debt / max(1, due − year).
+ *   Paid on time, the loan amortises to zero by the pay-by year. serviceDebt (yearly.ts)
+ *   sweeps the borrower's surplus cash — cash above a reserve (a year's living costs for
+ *   a person, a studio's operating reserve) — toward the debt, so a flush borrower pays
+ *   down early and a loan to found a studio is paid from that studio's payouts, which
+ *   the yearly books divert to the owner's debt before they reach the owner's cash.
+ *   A year the payment falls short of the scheduled slice counts as missed (`debtMissed`).
+ *
+ * Missed payments and the end of the term — renegotiation, then repossession:
+ *   1st consecutive miss: the lender renegotiates once — the term extends by
+ *   RENEG_EXTENSION_YEARS (3), `debtReneg` is set, and a `debt_renegotiated` event is
+ *   logged. No asset is taken yet.
+ *   2nd consecutive miss, or the pay-by year arriving with debt still outstanding:
+ *   repossession. Assets the borrower owns directly are taken smallest-value first,
+ *   one by one, only until the debt is covered, then the taking stops:
+ *     - a person: their franchises (familyValue) and their studios (library + franchise
+ *       value, subtree included) — a seized franchise reverts to its holding studio
+ *       (playerOwned → 0), a seized studio becomes independent (playerOwned → 0,
+ *       owner → 0, subtree included), exactly as bankruptcy already loses them;
+ *     - a studio: its subsidiaries (same studio value) and slices of its own library
+ *       (library / libraryDecay, taken only as far as the remainder needs — a slice,
+ *       not the whole library). A studio's own franchises ride with the studio and are
+ *       not picked off one by one: there is no creditor entity in the world to receive
+ *       a single franchise, so they stay until the studio itself is taken or busts.
+ *   Whatever the seized assets do not cover is written off (a default and a bankruptcy
+ *   in the history columns), and a `debt_repossessed` event records what was taken and
+ *   what was written off. The borrower keeps everything the small assets covered.
+ */
+import { clamp } from '../core/util.ts';
+import { libraryDecayFor, worldBooks } from '../studio/books.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
+import { STUDIO_KINDS } from '../studio/studios.ts';
+import { latePaymentHistoryFactor, latePaymentRateAdd } from './tendencies.ts';
+import { addCash } from './cash.ts';
+
+export interface DebtProfile {
+  /** What the entity's library will still earn, $M (0 for most people). */
+  readonly libraryValue: number;
+  /** Standing 0–100 (a person's standing score; a studio's prestige shifted to 0–100). */
+  readonly standing: number;
+  /** This year's income, $M (a person's yIncome; a studio's library income). */
+  readonly cashFlow: number;
+  /** Years as a star (a person's leadYears; 0 for a studio). */
+  readonly starYears: number;
+  readonly borrowedTotal: number;
+  readonly repaidTotal: number;
+  readonly defaults: number;
+  readonly bankruptcies: number;
+  readonly currentDebt: number;
+  /** Scheduled payments missed, cumulative (game/tendencies.ts latePayments): a miss that was
+   * later repaid still counts, where repaid/borrowed alone would forget it. 0 when unknown. */
+  readonly latePayments?: number;
+}
+
+/** Repayment ratio: 1 with no borrowing history (neutral), repaid/borrowed otherwise. */
+export function repaymentRatio(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal'>): number {
+  return p.borrowedTotal > 0 ? clamp(p.repaidTotal / p.borrowedTotal, 0, 1) : 1;
+}
+
+export function historyFactor(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal' | 'defaults' | 'bankruptcies'> & { latePayments?: number }): number {
+  const ratio = repaymentRatio(p);
+  let f = 0.6 + 0.4 * ratio;
+  if (p.borrowedTotal > 0 && ratio >= 0.9) f += 0.25;
+  f *= Math.pow(0.75, p.defaults) * Math.pow(0.5, p.bankruptcies);
+  // A miss that was later repaid still counts: each late payment costs 5% of the factor.
+  f *= latePaymentHistoryFactor(p.latePayments ?? 0);
+  return clamp(f, 0.1, 1.25);
+}
+
+export function standingFactor(standing: number): number {
+  return 0.5 + clamp(standing, 0, 100) / 100;
+}
+
+/** The most this entity can still borrow, $M, net of what it already owes. */
+export function creditLimit(p: DebtProfile): number {
+  const base = 0.5 * Math.max(0, p.libraryValue) + 2 * Math.max(0, p.cashFlow)
+    + 0.5 * Math.max(0, p.starYears) + 0.05 * clamp(p.standing, 0, 100);
+  return Math.max(0, base * standingFactor(p.standing) * historyFactor(p) - Math.max(0, p.currentDebt));
+}
+
+/** The yearly rate on a loan of `amount`, as a fraction (0.04–0.09 base, per world). */
+export function borrowRate(p: DebtProfile, amount: number, baseRate: number): number {
+  const totalLimit = creditLimit(p) + Math.max(0, p.currentDebt);
+  const utilisation = totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
+  const clean = p.borrowedTotal > 0 && repaymentRatio(p) >= 0.9 ? 1 : 0;
+  const raw = baseRate * (1 + 0.5 * utilisation + 0.25 * p.defaults + 0.5 * p.bankruptcies
+    + latePaymentRateAdd(p.latePayments ?? 0)
+    - 0.2 * clean - 0.2 * clamp(p.standing, 0, 100) / 100);
+  return clamp(raw, 0.03, 0.3);
+}
+
+/** The stored loan rate is a u8 scaled by this (rate × 500): 0.03–0.30 fits in 15–150, precision 0.002, and a byte a row instead of four — the save budget (§16.5) is that tight. */
+export const RATE_SCALE = 500;
+export function encodeRate(rate: number): number { return clamp(Math.round(rate * RATE_SCALE), 1, 255); }
+export function decodeRate(stored: number): number { return stored / RATE_SCALE; }
+/** How many years a renegotiation adds to the term after a first missed payment. */
+export const RENEG_EXTENSION_YEARS = 3;
+/** Consecutive missed scheduled payments before repossession (the first miss renegotiates). */
+export const MAX_MISSED = 2;
+/** Shortest and longest negotiated loan term, in years. */
+export const TERM_MIN_YEARS = 5;
+export const TERM_MAX_YEARS = 20;
+
+/** Minimal table surface a borrower needs: cash, debt, and the history columns. */
+export interface DebtTable {
+  get(col: 'cash' | 'debt' | 'borrowedTot' | 'repaidTot' | 'interestPaid' | 'debtDefaults' | 'debtBankrupt' | 'debtDue' | 'debtMissed' | 'debtReneg' | 'debtRate', row: number): number;
+  set(col: 'cash' | 'debt' | 'borrowedTot' | 'repaidTot' | 'interestPaid' | 'debtDefaults' | 'debtBankrupt' | 'debtDue' | 'debtMissed' | 'debtReneg' | 'debtRate', row: number, value: number): void;
+}
+
+export interface DebtDraft {
+  readonly people: DebtTable;
+  readonly studios: DebtTable;
+}
+
+function tableOf(d: DebtDraft, who: 'person' | 'studio'): DebtTable {
+  return who === 'person' ? d.people : d.studios;
+}
+
+/**
+ * Take a loan: cash now, principal owed, and the agreed rate and pay-by year, both fixed
+ * at this moment by negotiateLoan. The caller has already checked the amount against
+ * creditLimit; this only moves the money, records the history, and stores the agreement.
+ * A fresh loan (no debt outstanding) starts its own rate and term; borrowing more while
+ * a loan is out re-opens it — the new money's agreed rate blends balance-weighted into
+ * the pool's rate, and the pool's pay-by year becomes the later of the two, so the old
+ * money is never due sooner than agreed.
+ */
+export function borrow(d: DebtDraft, who: 'person' | 'studio', id: number, amount: number, term: { year: number; years: number; rate: number }): void {
+  if (!(amount > 0)) return;
+  const t = tableOf(d, who);
+  const oldDebt = Math.max(0, t.get('debt', id));
+  addCash(d, who, id, amount);
+  t.set('debt', id, oldDebt + amount);
+  t.set('borrowedTot', id, t.get('borrowedTot', id) + amount);
+  if (oldDebt <= 0) {
+    t.set('debtDue', id, term.year + term.years);
+    t.set('debtRate', id, encodeRate(term.rate));
+    t.set('debtMissed', id, 0);
+    t.set('debtReneg', id, 0);
+  } else {
+    t.set('debtDue', id, Math.max(t.get('debtDue', id), term.year + term.years));
+    const oldRate = decodeRate(t.get('debtRate', id));
+    t.set('debtRate', id, oldRate > 0
+      ? encodeRate((oldDebt * oldRate + amount * term.rate) / (oldDebt + amount))
+      : encodeRate(term.rate));
+  }
+}
+
+/**
+ * Negotiate a loan's term, in years, from the same history the limit and rate use: a
+ * bigger loan (more of the limit taken at once) gets longer to pay, a clean repayment
+ * record gets longer too, and defaults and bankruptcies shorten it. Never a flat term.
+ */
+export function negotiateTerm(p: DebtProfile, amount: number): { years: number } {
+  const totalLimit = creditLimit(p) + Math.max(0, p.currentDebt);
+  const utilisation = totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
+  const clean = p.borrowedTotal > 0 && repaymentRatio(p) >= 0.9 ? 1 : 0;
+  const years = 5 + Math.round(10 * utilisation) + 5 * clean - 2 * p.defaults - 4 * p.bankruptcies;
+  return { years: clamp(years, TERM_MIN_YEARS, TERM_MAX_YEARS) };
+}
+
+/**
+ * Agree a loan: rate and term together, at interest time. One call, one moment — the
+ * borrower agrees the rate (history-based, for this amount) and the pay-by year together,
+ * and both are stored on the loan by borrow(). Nothing re-decides either after the fact.
+ */
+export function negotiateLoan(p: DebtProfile, amount: number, baseRate: number, year: number): { rate: number; years: number; due: number } {
+  const { years } = negotiateTerm(p, amount);
+  return { rate: borrowRate(p, amount, baseRate), years, due: year + years };
+}
+
+// ---- acquisition borrowing: a studio buying another company on credit -----------------
+//
+// A studio buyer used to pay cash only (company_sale.ts: the bid is capped at its cash),
+// so a studio that was short never bought, however good the deal: 3 NPC studio buys in
+// 40 years in the seed 202 nerfed sim, 3 of 60 attempts. A studio may now borrow the
+// shortfall to its uncapped bid, under the same debt rules as a person, but borrowing for
+// an acquisition is balanced, not a spam tap:
+//
+// Hard caps, checked first, in planAcquisitionBorrow:
+//   gain >= 1.1 (the bid itself is 0 below that, so nothing to borrow for);
+//   utilisation after the loan stays under 50% of the total credit limit;
+//   the new loan's yearly service (interest + principal slice) is covered by the buyer's
+//   library income plus its usual film profit (usualResult per film x films a year);
+//   at most one acquisition borrow per studio per year (STUDIOS acqYear).
+//
+// Then a score, a lightweight version of the embeddings idea: a feature vector for the
+// candidate — cash cover, the target's library against the price, its film profit trend,
+// the genre fit already inside the gain, the debt utilisation after borrowing, the rate
+// the loan would charge, and the buyer's risk appetite — scored against the buyer's goal
+// (growth, profit or prestige, from its kind), with weights per goal. No neural net, no
+// ML stack, deterministic: the same world scores the same deal the same way. The score
+// must clear ACQUISITION_SCORE_MIN to borrow.
+//
+// Learning without a neural net: STUDIOS acqLearn is a running adjustment to the score,
+// -0.3 to +0.3, starting at 0. yearly.ts moves it after a bought studio's first year
+// under new ownership: +0.05 when it made money, -0.05 when it lost money. A studio
+// whose buys paid off trusts similar deals more; one whose buys lost money trusts them
+// less. The weights themselves do not move — the learned adjustment does, from outcomes.
+
+/** A borrow for an acquisition must score at least this to go ahead. */
+export const ACQUISITION_SCORE_MIN = 0.30;
+/** Utilisation after an acquisition loan must stay under this of the total limit. */
+export const ACQUISITION_MAX_UTIL = 0.50;
+/** How far one year's outcome moves the learned acquisition weight, and its clamp. */
+export const ACQUISITION_LEARN_STEP = 0.05;
+export const ACQUISITION_LEARN_MAX = 0.30;
+
+export type AcquisitionGoal = 'growth' | 'profit' | 'prestige';
+
+/** A studio's acquisition goal, from its kind: indies and mid-majors buy for profit,
+ * prestige houses buy for prestige, blockbusters, streamers and groups buy for growth. */
+export function acquisitionGoal(kind: number): AcquisitionGoal {
+  if (kind === 2) return 'prestige';
+  if (kind === 0 || kind === 1) return 'profit';
+  return 'growth';
+}
+
+export interface AcquisitionFeatures {
+  /** Buyer's cash against the price, 0..1. */
+  cashCover: number;
+  /** Target's library value against the price, 0..1. */
+  libraryRatio: number;
+  /** Target's usual film ROI, -1..1 (0 when it has never released). */
+  profitTrend: number;
+  /** Gain against the price, 0..1 (gain >= 1.1 already, so this starts at 0.55). */
+  genreFit: number;
+  /** Debt utilisation after the loan, 0..1. */
+  debtUtil: number;
+  /** The loan's rate against the 0.30 cap, 0..1. */
+  rate: number;
+  /** Risk appetite for growth/profit, caution for prestige, 0..1. */
+  risk: number;
+  /** The buyer's learned weight from past buys, -0.3..0.3. */
+  learned: number;
+}
+
+export interface AcquisitionPlan {
+  allowed: boolean;
+  reason: string;
+  /** How much to borrow, $M: 0 when not allowed, or when cash already covers the price. */
+  amount: number;
+  score: number;
+  goal: AcquisitionGoal;
+  features: AcquisitionFeatures;
+}
+
+const ACQUISITION_WEIGHTS: Record<AcquisitionGoal, { cash: number; lib: number; profit: number; fit: number; debt: number; rate: number; risk: number }> = {
+  // Cash cover and the target's library are weak signals for a leveraged purchase —
+  // a studio borrows precisely because its cash is short, and the target's library is
+  // already inside its value and gain. The real quality signals are the target's film
+  // profit trend and the genre fit already inside the gain; debt utilisation and the
+  // rate are the affordability brakes. The hard caps, not the score, police those.
+  growth: { cash: 0.05, lib: 0.10, profit: 0.25, fit: 0.30, debt: 0.15, rate: 0.10, risk: 0.05 },
+  profit: { cash: 0.10, lib: 0.10, profit: 0.40, fit: 0.15, debt: 0.15, rate: 0.10, risk: 0 },
+  prestige: { cash: 0.05, lib: 0.15, profit: 0.25, fit: 0.30, debt: 0.10, rate: 0.10, risk: 0.05 },
+};
+
+/**
+ * Plan a studio's borrow to buy another company: the hard caps first, then the score.
+ * Returns amount 0 with allowed false when any cap or the score fails, and the reason
+ * why; amount > 0 with allowed true when the loan may be taken. Cash already covering
+ * the price is not a failure: amount 0, allowed false, reason 'cash covers it', and the
+ * caller buys with cash. Nothing here moves money: the caller borrows the amount, then
+ * attempts the sale, and instantly repays it if the sale does not go through.
+ */
+export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: number, year: number, seed: number, baseRate: number): AcquisitionPlan {
+  const goal = acquisitionGoal(r.studios.get('kind', buyer));
+  const no = (reason: string, score = 0, amount = 0, features?: AcquisitionFeatures): AcquisitionPlan => ({
+    allowed: false, reason, amount, score, goal,
+    features: features ?? { cashCover: 0, libraryRatio: 0, profitTrend: 0, genreFit: 0, debtUtil: 0, rate: 0, risk: 0, learned: 0 },
+  });
+  const value = studioValue(r, target, year, seed);
+  const price = companyBidUncapped(r, target, year, buyer, seed);
+  const gain = value > 0 ? price / value : 0;
+  if (!(price > 0) || gain < 1.1) return no('gain below 1.1');
+  const cash = Math.max(0, r.studios.get('cash', buyer));
+  const shortfall = price - cash;
+  if (shortfall <= 0) return no('cash covers it');
+  if (r.studios.get('acqYear', buyer) === year) return no('already borrowed for an acquisition this year');
+  const profile = studioProfile(r, buyer, year, seed);
+  const limit = creditLimit(profile);
+  const totalLimit = limit + Math.max(0, profile.currentDebt);
+  if (!(totalLimit > 0)) return no('no credit headroom');
+  // Utilisation cap first: only the part of the shortfall that keeps utilisation under
+  // 50% of the total limit may be borrowed; the rest is not a loan, it is a no.
+  const amount = Math.min(shortfall, Math.max(0, ACQUISITION_MAX_UTIL * totalLimit - Math.max(0, profile.currentDebt)));
+  if (!(amount > 0)) return no('utilisation would exceed 50%');
+  if (amount < shortfall) return no('utilisation would exceed 50%');
+  const loan = negotiateLoan(profile, amount, baseRate, year);
+  const annualService = scheduledPayment(amount, loan.due, year, amount * loan.rate).total;
+  const filmsPerYear = STUDIO_KINDS[r.studios.get('kind', buyer)]?.filmsPerYear ?? 3;
+  const cover = Math.max(0, r.studios.get('library', buyer)) + Math.max(0, r.studios.get('usualResult', buyer)) * filmsPerYear;
+  if (annualService > cover) return no('debt service not covered by library plus film profit');
+  const tend = studioTendencies(seed, buyer, r.studios.get('kind', buyer));
+  const features: AcquisitionFeatures = {
+    cashCover: clamp(cash / price, 0, 1),
+    libraryRatio: clamp(studioLibraryValue(r, target, seed) / Math.max(1, price), 0, 1),
+    profitTrend: r.studios.get('usualRoi', target) > 0 ? clamp(r.studios.get('usualRoi', target) - 1, -1, 1) : 0,
+    genreFit: clamp(gain / 2, 0, 1),
+    debtUtil: clamp((Math.max(0, profile.currentDebt) + amount) / totalLimit, 0, 1),
+    rate: clamp(loan.rate / 0.30, 0, 1),
+    risk: goal === 'prestige' ? 1 - clamp(tend.riskAppetite / 1.6, 0, 1) : clamp(tend.riskAppetite / 1.6, 0, 1),
+    learned: clamp(r.studios.get('acqLearn', buyer), -ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_MAX),
+  };
+  const w = ACQUISITION_WEIGHTS[goal];
+  const score = w.cash * features.cashCover + w.lib * features.libraryRatio
+    + w.profit * ((features.profitTrend + 1) / 2) + w.fit * features.genreFit
+    + w.risk * features.risk - w.debt * features.debtUtil - w.rate * features.rate
+    + features.learned;
+  if (score < ACQUISITION_SCORE_MIN) return no('score below threshold', score, 0, features);
+  return { allowed: true, reason: 'ok', amount, score, goal, features };
+}
+
+/** This year's scheduled payment: interest plus a slice of principal that clears the loan by the pay-by year. */
+export function scheduledPayment(debt: number, due: number, year: number, interest: number): { principal: number; interest: number; total: number } {
+  const yearsLeft = due > 0 ? Math.max(1, due - year) : 0;
+  const principal = yearsLeft > 0 ? debt / yearsLeft : 0;
+  return { principal, interest, total: principal + interest };
+}
+
+/**
+ * Apply an incoming amount to a debt before it reaches cash: a studio payout to an owner
+ * who owes, or a parent's share of one. Returns what went to the debt; the caller adds
+ * the remainder to cash. The money never lands in cash first, so it cannot be spent twice.
+ */
+export function payToDebt(d: DebtDraft, who: 'person' | 'studio', id: number, amount: number): number {
+  const t = tableOf(d, who);
+  const paid = Math.max(0, Math.min(amount, t.get('debt', id)));
+  if (paid <= 0) return 0;
+  t.set('debt', id, t.get('debt', id) - paid);
+  t.set('repaidTot', id, t.get('repaidTot', id) + paid);
+  if (t.get('debt', id) <= 0) {
+    t.set('debtDue', id, 0);
+    t.set('debtRate', id, 0);
+    t.set('debtMissed', id, 0);
+    t.set('debtReneg', id, 0);
+  }
+  return paid;
+}
+
+/**
+ * Pay debt down: any amount up to cash on hand and up to what is owed. Returns what was paid.
+ * Clearing the debt clears the term with it: the next loan negotiates a fresh one.
+ */
+export function repay(d: DebtDraft, who: 'person' | 'studio', id: number, amount: number): number {
+  const t = tableOf(d, who);
+  const paid = Math.max(0, Math.min(amount, t.get('cash', id), t.get('debt', id)));
+  if (paid <= 0) return 0;
+  addCash(d, who, id, -paid);
+  t.set('debt', id, t.get('debt', id) - paid);
+  t.set('repaidTot', id, t.get('repaidTot', id) + paid);
+  if (t.get('debt', id) <= 0) {
+    t.set('debtDue', id, 0);
+    t.set('debtRate', id, 0);
+    t.set('debtMissed', id, 0);
+    t.set('debtReneg', id, 0);
+  }
+  return paid;
+}
+
+/**
+ * One year of interest on the outstanding principal, at the rate agreed when the loan
+ * was taken — the stored rate, not a rate re-derived from the borrower's later history.
+ * Charged to cash (which may go negative — that is an overdraft, not new principal).
+ * No cap: a loan held long enough costs more in interest than the principal borrowed;
+ * what stops the meter is the loan ending — repaid on schedule, or repossessed at the
+ * second miss or the pay-by year — not a ceiling on the total.
+ * A debt with no stored rate (an old save, or a test that set the column directly) falls
+ * back to the history-based rate for the year. Returns the interest charged, $M.
+ */
+export function chargeInterest(d: DebtDraft, who: 'person' | 'studio', id: number, p: DebtProfile, baseRate: number): number {
+  const t = tableOf(d, who);
+  const debt = Math.max(0, t.get('debt', id));
+  if (debt <= 0) return 0;
+  const stored = t.get('debtRate', id);
+  const rate = stored > 0 ? decodeRate(stored) : borrowRate({ ...p, currentDebt: debt }, debt, baseRate);
+  const interest = debt * rate;
+  if (!(interest > 0)) return 0;
+  addCash(d, who, id, -interest);
+  t.set('interestPaid', id, t.get('interestPaid', id) + interest);
+  return interest;
+}
+
+/** Wipe a debt the entity cannot cover: counts as a default and a bankruptcy, and clears the loan's agreed rate and term with it. */
+export function writeOffDebt(d: DebtDraft, who: 'person' | 'studio', id: number): number {
+  const t = tableOf(d, who);
+  const debt = Math.max(0, t.get('debt', id));
+  if (debt > 0) {
+    t.set('debt', id, 0);
+    t.set('debtDue', id, 0);
+    t.set('debtRate', id, 0);
+    t.set('debtMissed', id, 0);
+    t.set('debtReneg', id, 0);
+    t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
+    t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
+  }
+  return debt;
+}
+
+/** What serviceDebt and repossession need beyond the debt columns: the asset tables and the log. */
+export interface RepossessDraft extends DebtDraft {
+  readonly people: DebtTable & { count: number };
+  readonly franchises: { get(col: string, k: number): number; count: number; set(col: string, k: number, v: number): void };
+  readonly studios: DebtTable & { get(col: string, s: number): number; count: number; set(col: string, s: number, v: number): void };
+  emit(kind: string, actors: readonly number[], data: { readonly [k: string]: unknown }): void;
+  near?(person: number): boolean;
+}
+
+export interface RepossessResult {
+  covered: number;
+  writtenOff: number;
+  franchisesLost: number;
+  companiesLost: number;
+  libraryTaken: number;
+}
+
+/**
+ * Seize what the borrower owns, smallest-value first, only until the debt is covered.
+ * A person loses their franchises (each reverts to its holding studio) and their studios
+ * (each becomes independent, subtree included). A studio loses its subsidiaries and slices
+ * of its own library — the library is divisible, so only the slice the remainder needs is
+ * taken, never the whole library when a slice covers it. Whatever the seized assets do not
+ * cover is written off. Repossession itself counts as a default; a write-off on top of it
+ * counts as a bankruptcy too. Seizure is not voluntary repayment: repaidTot does not move.
+ */
+export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: number, year: number, seed: number, playerId: number): RepossessResult {
+  const t = tableOf(d, who);
+  const debt = Math.max(0, t.get('debt', id));
+  const done = { covered: 0, writtenOff: 0, franchisesLost: 0, companiesLost: 0, libraryTaken: 0 };
+  if (debt <= 0) return done;
+  type Asset = { kind: 'franchise' | 'studio' | 'library'; id: number; value: number };
+  const assets: Asset[] = [];
+  if (who === 'person' && id === playerId) {
+    // Only the player owns franchises or studios directly; an NPC's assets are none, so
+    // their default goes straight to the write-off below.
+    for (let k = 0; k < d.franchises.count; k++) {
+      if (d.franchises.get('playerOwned', k) !== 1) continue;
+      // A franchise its own studio holds rides with the studio: it is inside the studio's
+      // value, not a separate asset, so it is never counted (or taken) twice.
+      const holder = d.franchises.get('studio', k);
+      if (holder >= 0 && holder < d.studios.count && isPlayerOwned(d.studios, holder)) continue;
+      const v = familyValue(d, k, year);
+      if (v > 0) assets.push({ kind: 'franchise', id: k, value: v });
+    }
+    for (let s = 0; s < d.studios.count; s++) {
+      if (!isPlayerOwned(d.studios, s)) continue;
+      const v = studioLibraryValue(d, s, seed) + studioFranchiseValue(d, s, year);
+      if (v > 0) assets.push({ kind: 'studio', id: s, value: v });
+    }
+  } else if (who === 'studio') {
+    for (const s of descendants(d, id)) {
+      const v = studioLibraryValue(d, s, seed) + studioFranchiseValue(d, s, year);
+      if (v > 0) assets.push({ kind: 'studio', id: s, value: v });
+    }
+    const libValue = studioLibraryValue(d, id, seed);
+    if (libValue > 0) assets.push({ kind: 'library', id, value: libValue });
+  }
+  assets.sort((a, b) => a.value - b.value);
+  for (const a of assets) {
+    // Money is f32 in the tables and f64 in the sums: a hair of rounding dust must not
+    // take one more asset than the debt needs.
+    if (done.covered >= debt - 1e-6) break;
+    if (a.kind === 'franchise') {
+      d.franchises.set('playerOwned', a.id, 0);
+      done.covered += a.value;
+      done.franchisesLost++;
+    } else if (a.kind === 'studio') {
+      d.studios.set('playerOwned', a.id, 0);
+      d.studios.set('owner', a.id, 0);
+      for (const sub of descendants(d, a.id)) d.studios.set('playerOwned', sub, 0);
+      done.covered += a.value;
+      done.companiesLost++;
+    } else {
+      const take = Math.min(a.value, debt - done.covered);
+      const decay = libraryDecayFor(worldBooks(seed).libraryDecay, d.studios.get('libraryStay', a.id));
+      d.studios.set('library', a.id, Math.max(0, d.studios.get('library', a.id) - take * decay));
+      done.covered += take;
+      done.libraryTaken += take;
+    }
+  }
+  done.writtenOff = Math.max(0, debt - done.covered);
+  if (done.writtenOff < 1e-6) done.writtenOff = 0;
+  t.set('debt', id, 0);
+  t.set('debtDue', id, 0);
+  t.set('debtRate', id, 0);
+  t.set('debtMissed', id, 0);
+  t.set('debtReneg', id, 0);
+  t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
+  if (done.writtenOff > 0) t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
+  const visible = who === 'studio' || id === playerId || (d.near?.(id) ?? false);
+  if (visible) {
+    d.emit('debt_repossessed', who === 'person' ? [id] : [], {
+      debt: Math.round(debt * 1000) / 1000, covered: Math.round(done.covered * 1000) / 1000,
+      writtenOff: Math.round(done.writtenOff * 1000) / 1000, franchisesLost: done.franchisesLost,
+      companiesLost: done.companiesLost, libraryTaken: Math.round(done.libraryTaken * 1000) / 1000,
+    });
+  }
+  return done;
+}
+
+export interface ServiceResult {
+  interest: number;
+  paid: number;
+  scheduled: number;
+  missed: number;
+  renegotiated: boolean;
+  repossessed: boolean;
+}
+
+/**
+ * One year of debt service for one borrower: capped interest, then the scheduled payment
+ * from surplus cash (cash above `reserve`), then the consequences of a shortfall. A payment
+ * that meets the scheduled principal slice is on time and clears the miss count; a shortfall
+ * counts as missed. The first miss renegotiates the term once (three more years, no asset
+ * taken); the second miss, or the pay-by year arriving with debt still outstanding,
+ * repossesses. Paying the debt off clears the term with it. Returns what happened, for the
+ * caller to log; the interest, repayment and repossession events are emitted here, for the
+ * player always and for an NPC only when they are near the player (studios are world-level
+ * and always logged, as their busts are).
+ */
+export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: number, p: DebtProfile, baseRate: number, year: number, seed: number, reserve: number, playerId: number): ServiceResult {
+  const t = tableOf(d, who);
+  const debt0 = Math.max(0, t.get('debt', id));
+  const none: ServiceResult = { interest: 0, paid: 0, scheduled: 0, missed: 0, renegotiated: false, repossessed: false };
+  if (debt0 <= 0) {
+    if (t.get('debtDue', id) !== 0 || t.get('debtRate', id) !== 0 || t.get('debtMissed', id) !== 0 || t.get('debtReneg', id) !== 0) {
+      t.set('debtDue', id, 0);
+      t.set('debtRate', id, 0);
+      t.set('debtMissed', id, 0);
+      t.set('debtReneg', id, 0);
+    }
+    return none;
+  }
+  const isPlayer = who === 'person' && id === playerId;
+  const nearPerson = who === 'person' && (d.near?.(id) ?? false);
+  const interest = chargeInterest(d, who, id, p, baseRate);
+  if (isPlayer && interest > 0) {
+    d.emit('interest', [id], { interest: Math.round(interest * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
+  }
+  const due = t.get('debtDue', id);
+  const sched = scheduledPayment(debt0, due, year, interest);
+  const available = Math.max(0, t.get('cash', id) - reserve);
+  const paid = repay(d, who, id, Math.min(debt0, available));
+  if (paid > 0 && (isPlayer || nearPerson)) {
+    d.emit('repaid', [id], { amount: Math.round(paid * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
+  }
+  if (t.get('debt', id) <= 0) return { ...none, interest, paid, scheduled: sched.total };
+  if (paid >= sched.principal - 1e-9) {
+    t.set('debtMissed', id, 0);
+    return { ...none, interest, paid, scheduled: sched.total };
+  }
+  const missed = t.get('debtMissed', id) + 1;
+  t.set('debtMissed', id, missed);
+  const atTerm = due > 0 && year >= due;
+  if (missed < MAX_MISSED && !atTerm && t.get('debtReneg', id) === 0) {
+    const newDue = (due > 0 ? due : year) + RENEG_EXTENSION_YEARS;
+    t.set('debtDue', id, newDue);
+    t.set('debtReneg', id, 1);
+    if (isPlayer || nearPerson || who === 'studio') {
+      d.emit('debt_renegotiated', who === 'person' ? [id] : [], {
+        debt: Math.round(t.get('debt', id) * 1000) / 1000, due: newDue, missed,
+      });
+    }
+    return { ...none, interest, paid, scheduled: sched.total, missed, renegotiated: true };
+  }
+  repossess(d, who, id, year, seed, playerId);
+  return { ...none, interest, paid, scheduled: sched.total, missed, repossessed: true };
+}
+
+// ---- profiles: the same shape, filled from each entity's own tracked facts ----------
+
+import { standingScore } from '../actor/standing.ts';
+import { companyBidUncapped, descendants, isPlayerOwned, studioFranchiseValue, studioLibraryValue, studioValue, type CompanyReads } from './company_sale.ts';
+import { familyValue } from './franchise_sale.ts';
+
+type HistoryCols = { get(col: 'debt' | 'borrowedTot' | 'repaidTot' | 'debtDefaults' | 'debtBankrupt', row: number): number };
+
+function history(t: HistoryCols, id: number): Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal' | 'defaults' | 'bankruptcies' | 'currentDebt'> {
+  return {
+    borrowedTotal: t.get('borrowedTot', id), repaidTotal: t.get('repaidTot', id),
+    defaults: t.get('debtDefaults', id), bankruptcies: t.get('debtBankrupt', id),
+    currentDebt: Math.max(0, t.get('debt', id)),
+  };
+}
+
+/**
+ * A person's profile. Library value is what they own: their studios' libraries plus their
+ * franchises' value (both player-only flags in this engine, so an NPC with neither borrows
+ * on standing, cash flow and star years alone). Cash flow is this year's income.
+ */
+export function personProfile(r: CompanyReads, id: number, year: number, seed = 0, playerId = -1, latePayments = 0): DebtProfile {
+  const p = r.people;
+  // Owned assets are the player's own (the playerOwned flags name the player, not any
+  // person): an NPC's library value is 0, and they borrow on standing and cash flow alone.
+  let libraryValue = 0;
+  if (id === playerId) {
+    for (let s = 0; s < r.studios.count; s++) {
+      if (isPlayerOwned(r.studios, s)) libraryValue += studioLibraryValue(r, s, seed) + studioFranchiseValue(r, s, year);
+    }
+    for (let k = 0; k < r.franchises.count; k++) {
+      if (r.franchises.get('playerOwned', k) === 1) libraryValue += familyValue(r, k, year);
+    }
+  }
+  return {
+    libraryValue,
+    standing: standingScore({ heat: p.get('heat', id), prestige: p.get('prestige', id), affection: p.get('affection', id), notoriety: p.get('notoriety', id) }),
+    cashFlow: Math.max(0, p.get('yIncome', id)),
+    starYears: p.get('leadYears', id),
+    latePayments: id === playerId ? latePayments : 0,
+    ...history(p as unknown as HistoryCols, id),
+  };
+}
+
+/**
+ * A studio's (or media group's, or company's) profile. Library value is its own library
+ * plus its universes plus everything under it in the owner chain; a media group with no
+ * library of its own still borrows on its subsidiaries. Standing is its prestige shifted
+ * onto 0–100; cash flow is its library income.
+ */
+export function studioProfile(r: CompanyReads, s: number, year: number, seed = 0): DebtProfile {
+  let libraryValue = studioLibraryValue(r, s, seed) + studioFranchiseValue(r, s, year);
+  for (const t of descendants(r, s)) libraryValue += studioLibraryValue(r, t, seed) + studioFranchiseValue(r, t, year);
+  return {
+    libraryValue,
+    standing: clamp(50 + r.studios.get('prestige', s), 0, 100),
+    cashFlow: Math.max(0, r.studios.get('library', s)),
+    starYears: 0,
+    ...history(r.studios as unknown as HistoryCols, s),
+  };
+}

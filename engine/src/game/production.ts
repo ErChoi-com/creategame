@@ -20,7 +20,8 @@ import { genreTrait } from '../genre/traits.ts';
 import { condition } from '../life/mortality.ts';
 import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
-import { kindBooks, merchShare, worldBooks } from '../studio/books.ts';
+import { kindBooks, libraryStaying, merchShare, worldBooks } from '../studio/books.ts';
+import { ANIMATION_MERCH_MULT, ratingBand, ratingScore } from '../actor/animation.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
@@ -29,6 +30,7 @@ import type { WorldDraft } from './draft.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { WorldAction } from './actions.ts';
 import { changeBudget, isPlayer, player, pushItem, setPlayer } from './inbox.ts';
+import { withTendencies } from './tendencies.ts';
 import { holdersOn, onUnbooked } from './beats.ts';
 import { releaseLift } from '../life/team.ts';
 import { commandOf, leaveFilm, roleAppeal, skillOf } from './market.ts';
@@ -157,7 +159,7 @@ export function shoot(d: WorldDraft, seed: number): void {
       const age = yearOf(q) - p.get('born', i);
       const g = p.get(`g${f.get('genre', film)}` as Col, i);
       const t = p.get(`t${c.get('type', row)}` as Col, i);
-      const fit = fitScore(c.get('charAge', row), age, g, t, 0.4, KIND_GATEKEEPER[kind], legibility(vec(d, i, 'g', 10), vec(d, i, 't', 6)));
+      const fit = fitScore(c.get('charAge', row), age, g, t, 0.4, KIND_GATEKEEPER[kind], legibility(vec(d, i, 'g', 10), vec(d, i, 't', 6)), f.get('animation', film) === 1);
       const prep = c.get('prep', row) > 0 ? c.get('prep', row) : clamp(40 + 30 * p.get('w0', i) + 0.1 * p.get('craft', i), 0, 100);
       const res = resolvePerformance(
         { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: chemistryOf(d, i, dir, leads, r.gauss(0, 6)), command, skill, condition: condition(p.get('drive', i)) },
@@ -632,9 +634,10 @@ export function release(d: WorldDraft, seed: number): void {
       installment: f.get('installment', film), release: q, budget, lead,
       spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
     });
+    const isAnimation = f.get('animation', film) === 1;
     const known: ReceptionInputs = {
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
-      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window,
+      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window, isAnimation,
     };
     // Quality and legs do not depend on the shares or the opening's luck. The studio judges the film from its
     // own screening, which can be wrong.
@@ -678,7 +681,7 @@ export function release(d: WorldDraft, seed: number): void {
     // Merchandise (step 4): the genre's toy appeal in this world, on a curve of how much people care about the story.
     const books = worldBooks(seed);
     const pull = (rec.audience / 100) * (f.get('franchise', film) >= 0 ? Math.max(1, f.get('installment', film)) : 1);
-    const merch = rec.gross * merchShare(books.merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull);
+    const merch = rec.gross * merchShare(books.merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (isAnimation ? ANIMATION_MERCH_MULT : 1);
     const theatrical = rec.rightsShare * rec.gross;
     const rentals = theatrical - rec.marketing + merch;
     const proceeds = Math.max(0, rentals);
@@ -752,6 +755,14 @@ export function release(d: WorldDraft, seed: number): void {
         if (kind === 'prestige' || kind === 'indie') flags |= 8;
         if (b === 0) flags |= 16;
         p.set('yFlags', i, flags);
+        if (i === player(d).id) {
+          // What the player actually works in (game/tendencies.ts): every counted release
+          // teaches the slate what they make — animation share, and nothing else.
+          setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+            filmsTaken: x.tendencies.filmsTaken + 1,
+            animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
+          }) }));
+        }
       }
       // On your own film the profit is already yours: there is no back end to pay on top (§7.10).
       const points = yours ? 0 : c.get('points', row);
@@ -792,6 +803,14 @@ export function release(d: WorldDraft, seed: number): void {
       castOut.push([i, b, tIdx, r1(nt), r1(c.get('perf', row)), r3(c.get('fee', row)), c.get('flags', row), r1(p.get('heat', i) - heat0), r3(backend), ...(points > 0 ? [r3(points)] : [])]);
     }
     if (dir >= 0) {
+      // Directing counts too, when the player did not also act in it (the cast loop above
+      // already counted that case): a directed film is a film they made.
+      if (isPlayer(d, dir) && !biggest.has(dir)) {
+        setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+          filmsTaken: x.tendencies.filmsTaken + 1,
+          animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
+        }) }));
+      }
       const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
       const holdsFinalCut = (f.get('honours', film) & FILM_FLAGS.finalCut) !== 0;
       const commercialCut = (f.get('honours', film) & FILM_FLAGS.commercialCut) !== 0;
@@ -865,7 +884,15 @@ export function release(d: WorldDraft, seed: number): void {
       const studio = f.get('studio', film);
       addCash(d, 'studio', studio, profit);
       // The film earns again for years after its run (studio-economy phase 1): its studio's library grows.
-      d.studios.set('library', studio, d.studios.get('library', studio) + kindBooks(seed, d.studios.get('kind', studio)).libraryShare * theatrical);
+      // How much it adds, and how slowly it then decays, depend on the film: an excellent franchise
+      // film stays (libraryStaying ~1.8), a mediocre standalone fades (~0.8). The studio's libraryStay
+      // is the library-weighted mean of the staying factors of the films that built it.
+      const stay = libraryStaying(rec.quality, rec.audience, rec.critic, f.get('franchise', film));
+      const libAdd = kindBooks(seed, d.studios.get('kind', studio)).libraryShare * theatrical * stay;
+      const oldLib = d.studios.get('library', studio);
+      const oldStay = d.studios.get('libraryStay', studio);
+      d.studios.set('library', studio, oldLib + libAdd);
+      d.studios.set('libraryStay', studio, oldLib + libAdd > 0 ? (oldLib * (oldStay > 0 ? oldStay : 1) + libAdd * stay) / (oldLib + libAdd) : stay);
       blendUsual(d, studio, 'usualRoi', rec.roi);
       blendUsual(d, studio, 'usualResult', Math.abs(profit));
       // Its Prestige: what its films' reviews usually are against a typical film, by the same blend (interactions-plan §3a).
@@ -886,7 +913,7 @@ export function release(d: WorldDraft, seed: number): void {
     const ev = d.emit('released', [...new Set([...(dir >= 0 ? [dir] : []), ...(writer >= 0 ? [writer] : []), ...castOut.map((x) => x[0] as number)])], {
       writer, film, studio: f.get('studio', film), kind: f.get('kind', film), genre: f.get('genre', film), budget: r3(spent), director: dir,
       franchise: f.get('franchise', film), installment: f.get('installment', film),
-      quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r3(rec.gross), roi: r2(rec.roi),
+      quality: r1(rec.quality), critic: r1(rec.critic), audience: r1(rec.audience), gross: r3(rec.gross), roi: r2(rec.roi), rating: ratingBand(ratingScore(genre, rec.critic, isAnimation)).toLowerCase(), ...(isAnimation ? { animated: true } : {}),
       edit: r2(z[0]), demand: r1(demand), cast: castOut, forecast: r3(forecast), window: r2(window), ...(rivals ? { rivals } : {}), opening: r3(rec.opening), marketing: r3(rec.marketing), profit: r3(profit), ...(merch >= 0.0005 ? { merch: r3(merch) } : {}), ...(yours ? { selfFinanced: true } : {}),
     }, causes);
     f.set('ev', film, ev);

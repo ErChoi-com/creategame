@@ -348,26 +348,32 @@ const commonEnd = (lists: string[][], skip: number) => {
  * One string per action ("id - label - cost"), with variants of one action folded into a single line: the five
  * "Change course" choices become one row. Only actions that share an id
  * prefix, a group and a cost are folded, and only when their labels share at least two words (so unrelated ones never merge).
+ * An animated variant folds with its live-action twin: the `:animated` suffix is stripped for clustering, so
+ * `pitch` and `pitch:animated` are one row, and a pair folds when their labels are identical (the twins differ
+ * only in the medium, which the detail already names). The folded id keeps the common id prefix, so
+ * `pitch{|:animated}` still reads back as both ids.
  */
 function mergeActions(rows: ActionRow[]): string[] {
   const clusters = new Map<string, ActionRow[]>();
   for (const r of rows) {
-    const cut = r.id.lastIndexOf(':');
-    const key = cut === -1 ? r.id : `${r.id.slice(0, cut)}|${r.cost}`;
+    const base = r.id.endsWith(':animated') ? r.id.slice(0, -':animated'.length) : r.id;
+    const cut = base.lastIndexOf(':');
+    const key = cut === -1 ? base : `${base.slice(0, cut)}|${r.cost}`;
     (clusters.get(key) ?? clusters.set(key, []).get(key)!).push(r);
   }
   const lines: string[] = [];
   for (const members of clusters.values()) {
     const single = (r: ActionRow) => `${r.id} — ${r.label} — ${r.cost}`;
-    if (members.length < 3) { members.forEach((r) => lines.push(single(r))); continue; }
     const words = members.map((r) => r.label.split(' '));
     const head = commonStart(words);
     const tail = commonEnd(words, head);
-    if (head + tail < 2) { members.forEach((r) => lines.push(single(r))); continue; }
+    const identical = members.every((r) => r.label === members[0]!.label);
+    if (members.length < 2 || (!identical && members.length < 3) || head + tail < 2) { members.forEach((r) => lines.push(single(r))); continue; }
     const mids = words.map((w) => w.slice(head, w.length - tail).join(' '));
-    const prefix = members[0]!.id.slice(0, members[0]!.id.lastIndexOf(':'));
-    const variants = members.map((r) => r.id.slice(prefix.length + 1));
-    lines.push(`${prefix}:{${variants.join('|')}} — ${words[0]!.slice(0, head).join(' ')} {${mids.join('|')}} ${words[0]!.slice(words[0]!.length - tail).join(' ')} — ${members[0]!.cost}`.replace(/ {2,}/g, ' '));
+    const prefix = members.map((r) => r.id).reduce((a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return a.slice(0, n); });
+    const variants = members.map((r) => r.id.slice(prefix.length));
+    const mid = mids.some((m) => m) ? ` {${mids.join('|')}}` : '';
+    lines.push(`${prefix}{${variants.join('|')}} — ${words[0]!.slice(0, head).join(' ')}${mid} ${words[0]!.slice(words[0]!.length - tail).join(' ')} — ${members[0]!.cost}`.replace(/ {2,}/g, ' '));
   }
   return lines;
 }

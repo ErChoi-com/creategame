@@ -7,12 +7,16 @@
 import { clamp, positivePart, sigmoid } from '../core/util.ts';
 import { gatekeeperScore, GATEKEEPERS, type Gatekeeper, type Standing } from './standing.ts';
 
-/** Playing far from your age costs; playing younger costs 1.6× more (§4.4). */
-export function ageMismatchPenalty(charAge: number, age: number): number {
+/** Playing far from your age costs; playing younger costs 1.6× more (§4.4). A voice role
+ * costs 0.15× that (animation.ts ANIMATION_AGE_MISMATCH_MULT): nobody sees the actor, so
+ * the age on the page barely matters. There is no Look gate and no age cliff in TS at all
+ * (casting.ts header: the hard gates were cut) — the scaled penalty is the whole effect. */
+export function ageMismatchPenalty(charAge: number, age: number, isAnimation = false): number {
   const d = Math.abs(charAge - age);
   if (d <= 4) return 0;
   let p = 2.2 * Math.pow(d - 4, 1.35);
   if (charAge < age) p *= 1.6;
+  if (isAnimation) p *= 0.15;
   return Math.min(p, 70);
 }
 
@@ -28,8 +32,8 @@ export function gatekeeperLegibilityMultiplier(g: Gatekeeper, legibility: number
   return 1 + (base - 1) * clamp(legibility, 0, 100) / 100;
 }
 
-export function fitScore(charAge: number, age: number, genreAffinity: number, typeAffinity: number, strictness: number, g: Gatekeeper, legibility: number): number {
-  return clamp(100 - ageMismatchPenalty(charAge, age) - typecastingPenalty(genreAffinity, typeAffinity, strictness) * gatekeeperLegibilityMultiplier(g, legibility), 0, 100);
+export function fitScore(charAge: number, age: number, genreAffinity: number, typeAffinity: number, strictness: number, g: Gatekeeper, legibility: number, isAnimation = false): number {
+  return clamp(100 - ageMismatchPenalty(charAge, age, isAnimation) - typecastingPenalty(genreAffinity, typeAffinity, strictness) * gatekeeperLegibilityMultiplier(g, legibility), 0, 100);
 }
 
 export const BREAKING_TYPE_THRESHOLD = 40;
@@ -64,8 +68,8 @@ const OFFER_SLOPE = 0.11;
  * §4.4 / §4.9: what a part's age leaves of your chance at it, 1 at your own age. It is the age mismatch penalty as the
  * offer odds feel it, through Fit. Never 0: the penalty is capped, so a far part is a long shot, not shut.
  */
-export function ageOdds(charAge: number, age: number): number {
-  return Math.exp(-OFFER_SLOPE * FIT_WEIGHT * ageMismatchPenalty(charAge, age));
+export function ageOdds(charAge: number, age: number, isAnimation = false): number {
+  return Math.exp(-OFFER_SLOPE * FIT_WEIGHT * ageMismatchPenalty(charAge, age, isAnimation));
 }
 
 /** §4.4 Utility: how much a production wants you. */

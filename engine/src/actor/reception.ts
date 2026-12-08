@@ -5,6 +5,7 @@
  * director spectacle). The four gaussian draws come in as `z`, in Python's draw order.
  */
 import { clamp } from '../core/util.ts';
+import { ANIMATION_OPENING_DEMAND_COEF, ANIMATION_OPENING_STAR_POWER_COEF, LIVE_OPENING_DEMAND_COEF, LIVE_OPENING_STAR_POWER_COEF } from './animation.ts';
 
 export const GENRE_CRITIC_BIAS: Readonly<Record<string, number>> = { drama: 4, horror: -5, comedy: -4, action: -3 };
 
@@ -27,6 +28,8 @@ export interface ReceptionInputs {
   readonly miss?: number;
   /** The release date's share of the audience (part-08 §8.6): the season times the film's share of the screens. 1 or omitted = a typical quarter. */
   readonly window?: number;
+  /** Animated (animation.ts): the opening is driven by brand/franchise demand, not one voice star's draw. False or omitted = live action. */
+  readonly isAnimation?: boolean;
 }
 
 export interface Reception {
@@ -163,12 +166,16 @@ export function calculateMarketingShare(
  * The expected opening, before luck (part-09 §9.5, "The opening and its forecast"). The one home of this
  * number: releases, studio sequel decisions and sale prices all read it.
  */
-export function expectedOpening(i: Pick<ReceptionInputs, 'budget' | 'starPower' | 'demand' | 'series' | 'window'>, marketingShare?: number): number {
+export function expectedOpening(i: Pick<ReceptionInputs, 'budget' | 'starPower' | 'demand' | 'series' | 'window' | 'isAnimation'>, marketingShare?: number): number {
   // If marketingShare is explicitly passed, opening reflects promotional awareness:
   // heavily promoted films gain an opening lift (up to +12%), while dumped films open softer.
   // When marketingShare is omitted (parity test vectors), mktFactor is exactly 1.0.
   const mktFactor = marketingShare !== undefined ? clamp(Math.pow(marketingShare / MARKETING_SHARE, 0.25), 0.82, 1.18) : 1.0;
-  const reach = i.budget * (0.92 + 0.005 * i.starPower + 0.005 * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1);
+  // Animated: star power barely moves the opening, demand moves it more — same total weight
+  // (0.001 + 0.009 = 0.005 + 0.005), a different mix, not a bigger opening.
+  const starCoef = i.isAnimation ? ANIMATION_OPENING_STAR_POWER_COEF : LIVE_OPENING_STAR_POWER_COEF;
+  const demandCoef = i.isAnimation ? ANIMATION_OPENING_DEMAND_COEF : LIVE_OPENING_DEMAND_COEF;
+  const reach = i.budget * (0.92 + starCoef * i.starPower + demandCoef * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1);
   const s = i.series;
   // A series opens partly on the people it already has: a blend of what the money reaches and what the record shows.
   const base = s && s.weight > 0 && s.record > 0 ? Math.pow(reach, 1 - s.weight) * Math.pow(s.record, s.weight) : reach;

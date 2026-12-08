@@ -38,20 +38,30 @@
     "asked",
     "bankruptcy",
     "became_director",
+    "borrowed",
+    "budget_changed",
     "buyout_declined",
     "buyout_refused",
     "campaign",
     "cast_filled",
     "cast_named",
     "collapsed",
+    "company_founded",
+    "company_moved",
     "company_rescued",
+    "company_sale_declined",
+    "company_sold",
     "connected",
     "creative_input",
     "cut_floor",
     "deal",
+    "debt_renegotiated",
+    "debt_repossessed",
     "debut",
     "died",
     "directing_offer",
+    "director_fire_failed",
+    "director_fired",
     "disappeared",
     "edit_cut",
     "era",
@@ -66,6 +76,7 @@
     "hire",
     "holdout",
     "honour",
+    "interest",
     "left_film",
     "moment",
     "named_passed",
@@ -75,8 +86,11 @@
     "passed_role",
     "pitched",
     "prep",
+    "project_killed",
     "refocused",
+    "release_shifted",
     "released",
+    "repaid",
     "retired",
     "script_note",
     "script_rewrite",
@@ -89,7 +103,9 @@
     "small_work",
     "spending",
     "stance",
+    "strategy_set",
     "studio_bankrupt",
+    "studio_borrowed",
     "studio_expectation",
     "studio_year",
     "took_role",
@@ -2373,6 +2389,589 @@
      }
     }
    }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "borrowed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "amount",
+       "debt"
+      ],
+      "properties": {
+       "amount": {
+        "type": "number"
+       },
+       "debt": {
+        "type": "number"
+       },
+       "rate": {
+        "type": "number"
+       },
+       "due": {
+        "type": "integer"
+       },
+       "termYears": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A person borrows against their history-based credit limit (game/debt.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "repaid"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "amount",
+       "debt"
+      ],
+      "properties": {
+       "amount": {
+        "type": "number"
+       },
+       "debt": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A person pays borrowed principal down (game/debt.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "interest"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "interest",
+       "debt"
+      ],
+      "properties": {
+       "interest": {
+        "type": "number"
+       },
+       "debt": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "Yearly interest charged on outstanding borrowed principal (game/debt.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "studio_borrowed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "year",
+       "amount",
+       "debt"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "debt": {
+        "type": "number"
+       },
+       "due": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A studio borrows to cover a shortfall, up to its history-based limit (game/debt.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "director_fired"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "oldDirector",
+       "newDirector"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "oldDirector": {
+        "type": "integer"
+       },
+       "newDirector": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A director is fired off a project in development and replaced; the project continues."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "director_fire_failed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "chance"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "chance": {
+        "type": "number"
+       },
+       "candidate": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner's attempt to fire a director fails the percentage chance; the row sours the production."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "project_killed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "cause"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "cause": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "description": "A project in development dies: momentum, or its owner shelving it."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "budget_changed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "oldBudget",
+       "budget"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "oldBudget": {
+        "type": "number"
+       },
+       "budget": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner moves a project's budget; the rise is paid, the saving returns."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "release_shifted"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "release",
+       "delta"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "release": {
+        "type": "integer"
+       },
+       "delta": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner moves a shooting or post-production film's release a quarter."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "strategy_set"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "riskShift"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "riskShift": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner sets a studio's slate strategy: its risk-appetite shift."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "company_founded"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "kind",
+       "cost"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "kind": {
+        "type": "integer"
+       },
+       "cost": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A company is founded (companies-plan §2)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "company_moved"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "buyer",
+       "year"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A company moves to a new owner (companies-plan §3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "company_sale_declined"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "buyer",
+       "price",
+       "value",
+       "chance",
+       "player"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       },
+       "value": {
+        "type": "number"
+       },
+       "chance": {
+        "type": "number"
+       },
+       "player": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A bid for a company is turned down at the price-scaled chance (companies-plan §3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "company_sold"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "buyer",
+       "seller",
+       "price",
+       "value",
+       "player",
+       "acquired"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "seller": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       },
+       "value": {
+        "type": "number"
+       },
+       "player": {
+        "type": "integer"
+       },
+       "acquired": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A company changes hands (companies-plan §3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "debt_renegotiated"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "debt",
+       "due",
+       "missed"
+      ],
+      "properties": {
+       "debt": {
+        "type": "number"
+       },
+       "due": {
+        "type": "integer"
+       },
+       "missed": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "A first missed scheduled payment extends the loan's term once, instead of taking assets (game/debt.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "debt_repossessed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "debt",
+       "covered",
+       "writtenOff",
+       "franchisesLost",
+       "companiesLost",
+       "libraryTaken"
+      ],
+      "properties": {
+       "debt": {
+        "type": "number"
+       },
+       "covered": {
+        "type": "number"
+       },
+       "writtenOff": {
+        "type": "number"
+       },
+       "franchisesLost": {
+        "type": "integer"
+       },
+       "companiesLost": {
+        "type": "integer"
+       },
+       "libraryTaken": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A second missed payment, or the pay-by year, seizes the borrower's smallest assets first until the debt is covered (game/debt.ts)."
   }
  ]
 }

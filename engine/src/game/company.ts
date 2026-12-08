@@ -1,0 +1,265 @@
+/**
+ * design/part-08-the-studio.md §8.2 and companies-plan §2–§3: companies as real classes
+ * (2026-12-07, media-group buying): a base Company with the shared
+ * buy, sell, payout, debt, rescue and subtree logic, with Studio and MediaGroup as subclasses.
+ * A Studio is a Company that makes films; a MediaGroup is a Company that makes none and owns
+ * a subtree of studios that do. The kind numbers are unchanged (indie 0, mid 1, prestige 2,
+ * blockbuster 3, streamer 4, media group 5), and the entity tables are still the storage: a
+ * Company is a thin view over one studio row, so a game can be saved, loaded and queried
+ * exactly as before, and the classes never hold state the tables do not.
+ *
+ * What moved here, from company_sale.ts: the valuation (cash + universes + library, summed
+ * over the whole subtree), the owner's reluctance (the most prized universe anywhere in the
+ * subtree), the bid a buyer makes, and the price-scaled sale chance. company_sale.ts keeps
+ * the one write path, transferStudio, and re-exports these as the same names its callers
+ * already use, so no game rule changes except the one Ernest asked for: a media group can
+ * now be bought, and buying it buys its whole subtree at the subtree price.
+ *
+ * What did NOT move: the slate (market.ts slate() already dispatches on kind.filmsPerYear,
+ * 0 for a group, so a group slates nothing), the yearly books (yearly.ts uses the classes
+ * for ownership, depth and the library/overhead lines, but the book formulas stay in
+ * studio/books.ts), and founding a group as an empty company (company_sale.ts
+ * companyStartCost: a group costs $150M to found, the prestige price, not its $2,000M
+ * kind starting cash, which stays the spawn capital of the groups a world is born with).
+ */
+import { clamp } from '../core/util.ts';
+import { kindBooks, libraryDecayFor, libraryYear, overheadRate, studioOverhead, worldBooks } from '../studio/books.ts';
+import { depthOf, isAbove, ownerOf, topOwner } from '../studio/companies.ts';
+import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
+import { studioTendencies } from '../studio/tendencies.ts';
+import { familyProtectiveness, familyValue, PLAYER } from './franchise_sale.ts';
+import { rootOf } from './series.ts';
+import { flipReluctance } from './tendencies.ts';
+
+/** Read-only table access. A World, a WorldDraft and the tiny test worlds all satisfy it. */
+export interface CompanyReads {
+  franchises: { get(col: string, k: number): number; count: number };
+  studios: { get(col: string, s: number): number; count: number };
+  people: { get(col: string, i: number): number; count: number };
+}
+
+/** Whether two studio kinds have overlapping budget ranges (the "kind fit" term, as in a franchise bid). */
+function budgetOverlap(a: number, b: number): boolean {
+  const ra = STUDIO_KINDS[a]?.budget, rb = STUDIO_KINDS[b]?.budget;
+  if (!ra || !rb) return false;
+  return ra[0] <= rb[1] && rb[0] <= ra[1];
+}
+
+/**
+ * The chance a sale goes through at this price, as a percentage chance at every price. At the
+ * reservation price (value) it is 1 - reluctance, the owner's usual reluctance. Above it the
+ * chance grows toward 1 with the square of the overpay; below it it falls with the square of
+ * the shortfall. A price of 0 or less never sells; a worthless company still sells for a positive
+ * price most of the time.
+ */
+export function saleChance(price: number, value: number, reluctance: number): number {
+  if (price <= 0) return 0;
+  if (value <= 0) return 0.9;
+  const ratio = price / value;
+  if (ratio >= 1) return clamp(1 - reluctance / (ratio * ratio), 0, 1);
+  return clamp((1 - reluctance) * ratio * ratio, 0, 1);
+}
+
+/**
+ * A company: one studio row, plus everything the engine needs to price it, sell it, and run
+ * its books. Subclasses exist so the kind dispatch is a class, not a switch: Studio makes
+ * films, MediaGroup does not and owns the subtree that does.
+ */
+export class Company {
+  constructor(protected readonly r: CompanyReads, readonly id: number) {}
+
+  /** The right subclass for a studio row: a film-making kind is a Studio, kind 5 is a MediaGroup. */
+  static forRow(r: CompanyReads, id: number): Company {
+    return makesFilms(r.studios.get('kind', id)) ? new Studio(r, id) : new MediaGroup(r, id);
+  }
+
+  get kind(): number { return this.r.studios.get('kind', this.id); }
+  get kindName(): string { return STUDIO_KINDS[this.kind]?.name ?? 'studio'; }
+  /** A film-making kind slates films; a media group only owns studios that do. */
+  get makesFilms(): boolean { return makesFilms(this.kind); }
+  get filmsPerYear(): number { return STUDIO_KINDS[this.kind]?.filmsPerYear ?? 0; }
+  /** The kind's starting cash: what the studio keeps as its operating floor. */
+  get startCash(): number { return STUDIO_KINDS[this.kind]?.startCash ?? 0; }
+
+  /**
+   * The least cash this company keeps before paying out or servicing debt: its kind's
+   * starting cash. A studio keeps that reserve; a media group keeps none at all (see
+   * MediaGroup.operatingFloor): no floor, no ceiling, no reserve based on kind starting
+   * cash, it pays out of what it actually holds.
+   */
+  get operatingFloor(): number { return this.startCash; }
+
+  get cash(): number { return this.r.studios.get('cash', this.id); }
+  get library(): number { return this.r.studios.get('library', this.id); }
+  get debt(): number { return this.r.studios.get('debt', this.id); }
+  get libraryStay(): number { return this.r.studios.get('libraryStay', this.id); }
+  /** The company that owns this one, or -1. */
+  get owner(): number { return ownerOf(this.r.studios, this.id); }
+  get playerOwned(): boolean { return this.r.studios.get('playerOwned', this.id) === 1; }
+  /** How many owners stand above this company. */
+  get depth(): number { return depthOf(this.r.studios, this.id); }
+  /** The top of this company's chain of owners: itself when independent. */
+  get top(): Company { return Company.forRow(this.r, topOwner(this.r.studios, this.id)); }
+  /** Whether the player ultimately controls this company: its chain tops out at a player-owned studio. */
+  get playerControlled(): boolean { return this.top.playerOwned; }
+
+  /** Every studio under this one in the owner chain, not counting itself, in id order. */
+  get subsidiaries(): Company[] {
+    const out: Company[] = [];
+    for (let t = 0; t < this.r.studios.count; t++) {
+      if (t !== this.id && isAbove(this.r.studios, this.id, t)) out.push(Company.forRow(this.r, t));
+    }
+    return out;
+  }
+
+  /** This company and everything under it: a sale, a payout and a rescue all move the whole subtree. */
+  get subtree(): Company[] { return [this, ...this.subsidiaries]; }
+
+  /** The universe heads this row holds: a series it holds is a universe head when it spun off from nothing. */
+  get heads(): number[] {
+    const out: number[] = [];
+    for (let k = 0; k < this.r.franchises.count; k++) {
+      if (rootOf(this.r, k) !== k) continue;
+      if (this.r.franchises.get('studio', k) === this.id) out.push(k);
+    }
+    return out;
+  }
+
+  /** The universe heads anywhere in the subtree: what the whole chain holds. */
+  get subtreeHeads(): number[] {
+    return this.subtree.flatMap((c) => c.heads);
+  }
+
+  /** What the universes this row holds are worth, living series only (familyValue already filters the dead). */
+  franchiseValue(year: number): number {
+    return this.heads.reduce((sum, k) => sum + familyValue(this.r, k, year), 0);
+  }
+
+  /** What this row's library is still worth: this year's library income, over the yearly decay.
+   * The decay is the studio's effective one (libraryDecayFor): a library of excellent franchise
+   * films is worth more than one of mediocre standalones. */
+  libraryValue(seed = 0): number {
+    const decay = libraryDecayFor(worldBooks(seed).libraryDecay, this.libraryStay);
+    if (!(decay > 0)) return 0;
+    return Math.max(0, this.library) / decay;
+  }
+
+  /**
+   * What this one company is worth on its own: the cash it holds, plus its universes, plus its
+   * library's present value. The buyer inherits the cash, so it is part of the price; a
+   * cash-rich studio is never cheap to buy just for its balance. The value never goes below 0.
+   */
+  singleValue(year: number, seed = 0): number {
+    return Math.max(0, this.cash + this.franchiseValue(year) + this.libraryValue(seed));
+  }
+
+  /**
+   * What the company is worth as a whole: the subtree sum. Buying a media group buys its
+   * subsidiaries too, so the price is the group's own value plus every studio under it,
+   * each priced the same way. A company with no subsidiaries is just its single value.
+   */
+  value(year: number, seed = 0): number {
+    return this.subtree.reduce((sum, c) => sum + c.singleValue(year, seed), 0);
+  }
+
+  /** How hard the owner holds this company: its most prized living universe anywhere in the subtree sets it, 0.15 with none held. */
+  reluctance(): number {
+    const protect = Math.max(0, ...this.subtreeHeads.map((k) => familyProtectiveness(this.r, k)));
+    return clamp(0.15 + 0.004 * protect, 0.15, 0.65);
+  }
+
+  /**
+   * What a buyer offers for this company. The player offers the value. A rival studio offers
+   * the value times what it would do better with the company than the holder does (its
+   * distribution leverage and marketing push against the holder's, and whether it makes
+   * films of this size), capped at its own cash, and nothing unless that is clearly more.
+   * A media group buying, or being bought, is not a film-size question: the group buys the
+   * company, its subsidiaries keep making the films, so the size fit is 1 either way.
+   */
+  bidFor(buyer: number, year: number, seed = 0): number {
+    if (buyer === PLAYER) return this.value(year, seed);
+    if (buyer === this.id) return this.value(year, seed);
+    return Math.max(0, Math.min(this.uncappedBidFor(buyer, year, seed), this.r.studios.get('cash', buyer)));
+  }
+
+  /**
+   * What a buyer would offer with unlimited cash: the value times the gain, and nothing
+   * unless the gain is clearly more (at least 1.1x). bidFor is this capped at the buyer's
+   * cash; the uncapped number is what a studio borrows against when it buys on credit
+   * (game/debt.ts acquisition borrowing): it borrows the shortfall to this price, not to
+   * whatever its cash happens to cap the bid at.
+   */
+  uncappedBidFor(buyer: number, year: number, seed = 0): number {
+    const value = this.value(year, seed);
+    if (buyer === PLAYER) return value;
+    if (buyer === this.id) return value;
+    const buyerKind = this.r.studios.get('kind', buyer);
+    const bt = studioTendencies(seed, buyer, buyerKind);
+    const ht = studioTendencies(seed, this.id, this.kind);
+    const fit = !makesFilms(buyerKind) || !makesFilms(this.kind) || budgetOverlap(buyerKind, this.kind);
+    const gain = (bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25))
+      * (fit ? 1 : 0.6);
+    if (gain < 1.1) return 0;
+    return value * gain;
+  }
+
+  /** The price-scaled chance this company sells at this price, with the flipper premium when the buyer is the player or one of their studios. */
+  saleChanceAt(price: number, year: number, seed = 0, flips = 0): number {
+    return saleChance(price, this.value(year, seed), this.reluctance() + flipReluctance(flips));
+  }
+
+  /** This kind's library share this world: of a film's first-run rentals, how much its studio keeps as library. A group has none of its own. */
+  libraryShare(seed: number): number {
+    return kindBooks(seed, this.kind).libraryShare;
+  }
+
+  /** One year of this company's library: what it pays this year, and what is left of it for next year. */
+  libraryYear(seed: number): { income: number; next: number } {
+    return libraryYear(this.library, libraryDecayFor(worldBooks(seed).libraryDecay, this.libraryStay));
+  }
+
+  /** This kind's overhead rate this year, jittered within its range. A group pays the floor only, via studioOverhead. */
+  overheadRate(seed: number, year: number): number {
+    return overheadRate(seed, this.kind, this.id, year);
+  }
+
+  /** This company's overhead this year: the jittered rate on what it spent making films last year, floored at 0.5% of its operating floor. A media group has no floor, so it pays no overhead at all: it spends nothing and holds no reserve. */
+  overhead(seed: number, year: number, spendLast: number): number {
+    return studioOverhead(seed, this.kind, this.id, year, spendLast, this.operatingFloor);
+  }
+}
+
+/**
+ * A Studio is a Company that makes films: it has a slate, a library of its own films, and
+ * the film economics (library share, overhead on what it spent) that come with making them.
+ */
+export class Studio extends Company {
+  override get makesFilms(): boolean { return true; }
+}
+
+/**
+ * A MediaGroup is a Company that makes no films and owns a subtree of studios that do. It
+ * has no library of its own and no slate to steer: it lives on what its subsidiaries pay
+ * up, and its worth is its consolidated books, its own cash plus every studio under it.
+ */
+export class MediaGroup extends Company {
+  override get makesFilms(): boolean { return false; }
+  override get filmsPerYear(): number { return 0; }
+  /**
+   * A media group has no operating floor and no ceiling: 0. It keeps no reserve before
+   * paying out, servicing debt, or paying overhead, whatever it holds. Payout, overhead
+   * and the debt service reserve all run off its actual cash, not a floor derived from
+   * its kind's $2,000M starting cash, so a founded empty group pays the player out of
+   * the $150M it starts with instead of hoarding behind a reserve it never had, and a
+   * big bought group pays out of everything it holds instead of stopping at a cap.
+   */
+  override get operatingFloor(): number { return 0; }
+  /** The cash the whole chain holds: the group's own cash plus every subsidiary's. */
+  get consolidatedCash(): number {
+    return this.subtree.reduce((sum, c) => sum + c.cash, 0);
+  }
+  /** The library the whole chain holds: the group's own (none) plus every subsidiary's. */
+  get consolidatedLibrary(): number {
+    return this.subtree.reduce((sum, c) => sum + c.library, 0);
+  }
+}

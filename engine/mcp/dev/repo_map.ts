@@ -75,7 +75,7 @@ export const AREAS: Area[] = [
     keywords: ['studio', 'tendencies', 'risk', 'taste', 'relationship', 'business', 'greenlight'],
     paths: ['callback/engine/studio/', 'callback/engine/simulation/_relationships.py', 'engine/src/studio/'],
     design: [D + 'part-08-the-studio.md'],
-    testWords: ['studios', 'companies', 'studio_economy', 'trends', 'genre_studio', 'tendencies', 'relationships'],
+    testWords: ['studios', 'companies', 'company', 'studio_economy', 'overhead', 'trends', 'genre_studio', 'tendencies', 'relationships', 'owner'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"studio", id:<id>}', for: 'one studio\'s tendencies, slate and director jail' },
     ],
@@ -98,7 +98,7 @@ export const AREAS: Area[] = [
     keywords: ['franchise', 'sequel', 'genre', 'adaptation', 'merchandising', 'tie-in', 'tentpole', 'series'],
     paths: ['callback/engine/genre/', 'callback/engine/simulation/_franchises.py', 'callback/engine/simulation/_adaptations.py', 'engine/src/genre/'],
     design: [D + 'part-09-genres-franchises-and-tie-ins.md'],
-    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'franchise_sale', 'franchise_wear', 'adaptation', 'merchandising'],
+    testWords: ['franchises', 'franchise_start', 'franchise_ownership', 'franchise_sale', 'franchise_wear', 'adaptation', 'merchandising', 'animation'],
     check: [
       { kind: 'run', use: 'python -m unittest callback.engine.tests.test_franchises', for: 'the sequel-value curve and the franchise rules' },
     ],
@@ -109,7 +109,7 @@ export const AREAS: Area[] = [
     keywords: ['life', 'money', 'cash', 'spending', 'health', 'addiction', 'family', 'obituary', 'broke', 'team', 'mortality'],
     paths: ['callback/engine/life/', 'engine/src/life/'],
     design: [D + 'part-11-the-life.md'],
-    testWords: ['life', 'finance', 'spending', 'team'],
+    testWords: ['life', 'finance', 'spending', 'team', 'debt'],
     check: [
       { kind: 'play-mcp', use: 'look {detail:true}', for: 'the money ledger: bank now, year-end projection, spending' },
       { kind: 'play-mcp', use: 'obituary', for: 'the life judged against the ambition (available any time)' },
@@ -249,7 +249,7 @@ export const AREAS: Area[] = [
     id: 'dev-tooling',
     purpose: 'Tools for working on the code: the dependency graph, the orphan audit, and this dev MCP server.',
     keywords: ['tooling', 'dev', 'audit', 'orphans', 'dependency', 'graph', 'search', 'repo', 'map', 'typecheck'],
-    paths: ['engine/tools/', 'engine/mcp/dev/', 'engine/scripts/mcp-call.ts', 'architecture.mermaid', 'nodes.csv', 'edges.csv', 'engine/scripts/export-log.ts', 'engine/.gitignore'],
+    paths: ['engine/tools/', 'engine/mcp/dev/', 'engine/scripts/mcp-call.ts', 'architecture.mermaid', 'nodes.csv', 'edges.csv', 'engine/scripts/export-log.ts', 'engine/scripts/build.mjs', 'engine/.gitignore'],
     design: [],
     testWords: ['dependency_graph', 'audit_orphans', 'mcp_dev', 'mcp_envs', 'requirements_declared'],
     check: [

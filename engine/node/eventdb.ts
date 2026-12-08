@@ -35,7 +35,7 @@ const OFFER: Detail = {
 const RELEASE: Detail = {
   table: 'releases',
   keys: [['writer', 'n'], ['film', 'n'], ['studio', 'film'], ['kind', 'film'], ['genre', 'film'], ['budget', 'n'], ['director', 'n'],
-    ['franchise', 'n'], ['installment', 'n'], ['quality', 'n'], ['critic', 'n'], ['audience', 'n'], ['gross', 'n'], ['roi', 'n'], ['edit', 'n'],
+    ['franchise', 'n'], ['installment', 'n'], ['quality', 'n'], ['critic', 'n'], ['audience', 'n'], ['gross', 'n'], ['roi', 'n'], ['rating', 's'], ['animated', 'b'], ['edit', 'n'],
     ['demand', 'n'], ['cast', 'cast'], ['forecast', 'n'], ['window', 'n'], ['rivals', 'n'], ['opening', 'n'], ['marketing', 'n'], ['profit', 'n'], ['merch', 'n'], ['selfFinanced', 'b']],
 };
 const DETAILS: Readonly<Record<string, Detail>> = { franchise_sold: SALE, buyout_declined: SALE, buyout_refused: SALE, offer: OFFER, released: RELEASE };
@@ -176,7 +176,9 @@ function castRows(db: Db): Map<number, number[][]> {
 function join(d: Detail, row: Record<string, unknown>, rest: Record<string, EventValue>, cast: number[][] | undefined): Data {
   const data: Record<string, EventValue> = {};
   for (const [k, type] of d.keys) {
-    if (type !== 'film' && row[k] !== null) data[k] = type === 'cast' ? cast ?? [] : type === 'b' ? row[k] !== 0 : row[k] as number | string;
+    // A column an older database never had reads as undefined, not null: the event simply
+    // lacks that detail, it does not gain it as true (a boolean column) or undefined.
+    if (type !== 'film' && row[k] !== null && row[k] !== undefined) data[k] = type === 'cast' ? cast ?? [] : type === 'b' ? row[k] !== 0 : row[k] as number | string;
     else if (k in rest) data[k] = rest[k]!;
     else if (type === 'film') {
       if (row[`film_${k}`] == null) throw new Error(`game database: event ${row.event} names film ${row.film}, which has no row`);
