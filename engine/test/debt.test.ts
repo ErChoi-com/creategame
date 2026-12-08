@@ -8,7 +8,7 @@ import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { life, worldTurn } from '../src/game/yearly.ts';
 import { slate } from '../src/game/market.ts';
-import { borrowRate, chargeInterest, creditLimit, decodeRate, historyFactor, negotiateLoan, negotiateTerm, personProfile, planAcquisitionBorrow, repossess, repay, serviceDebt, studioProfile, type DebtProfile } from '../src/game/debt.ts';
+import { borrow, borrowRate, chargeInterest, creditLimit, decodeRate, historyFactor, negotiateLoan, negotiateTerm, personProfile, planAcquisitionBorrow, repossess, repay, serviceDebt, writeOffDebt, studioProfile, type DebtProfile } from '../src/game/debt.ts';
 import { companyBidUncapped } from '../src/game/company_sale.ts';
 import { studioTendencies } from '../src/studio/tendencies.ts';
 import { worldBooks } from '../src/studio/books.ts';
@@ -413,6 +413,59 @@ describe('repossession takes the smallest assets first, and only enough to cover
     expect(d.franchises.get('playerOwned', mid.k)).toBe(0);
     expect(d.franchises.get('playerOwned', large.k)).toBe(1);
     expect(d.people.get('debt', pid)).toBe(0);
+  });
+
+  // Guards a pay-by year that rolled forward forever: a small top-up used to move the whole
+  // pool's due date to the new loan's term, so a borrower could keep a big debt from ever
+  // coming due by borrowing a little each year. The due year now blends balance-weighted.
+  // Guards a bust on an overdraft alone that left no mark: writeOffDebt counted only borrowed
+  // principal, so a studio or player who went under on spending past zero kept a clean record.
+  it('writing off an overdraft alone counts as a default and a bankruptcy', () => {
+    const g = richGame();
+    const pid = g.state.player.id;
+    const d = new WorldDraft(g.state);
+    d.people.set('debt', pid, 0);
+    d.people.set('cash', pid, -3);
+    const before = d.people.get('debtBankrupt', pid);
+    expect(writeOffDebt(d, 'person', pid)).toBeCloseTo(3, 6);
+    expect(d.people.get('cash', pid)).toBeCloseTo(0, 6);
+    expect(d.people.get('debtBankrupt', pid)).toBe(before + 1);
+    // Nothing owed: nothing to write off, and nothing on the record.
+    expect(writeOffDebt(d, 'person', pid)).toBe(0);
+    expect(d.people.get('debtBankrupt', pid)).toBe(before + 1);
+  });
+
+  it('a small top-up moves the pay-by year a little, never the whole pool to a fresh term', () => {
+    const g = richGame();
+    const pid = g.state.player.id;
+    const d = new WorldDraft(g.state);
+    const year = yearOf(g.state.q);
+    borrow(d, 'person', pid, 10, { year, years: 5, rate: 0.06 });
+    expect(d.people.get('debtDue', pid)).toBe(year + 5);
+    borrow(d, 'person', pid, 0.1, { year, years: 15, rate: 0.06 });
+    const due = d.people.get('debtDue', pid);
+    expect(due).toBeGreaterThanOrEqual(year + 5);
+    expect(due).toBeLessThanOrEqual(year + 6);
+    // A shorter new loan never brings the old money's date forward.
+    borrow(d, 'person', pid, 50, { year, years: 1, rate: 0.06 });
+    expect(d.people.get('debtDue', pid)).toBe(due);
+  });
+
+  // Guards a player's studio whose loan events named nobody: history shows only events that
+  // name the player, so its interest, repayments and missed payments never reached them.
+  it('a studio the player owns names the player on its debt events', () => {
+    const g = richGame();
+    const pid = g.state.player.id;
+    g.perform('company:start:0');
+    const s = (g.status() as { companies: { id: number }[] }).companies[0]!.id;
+    const d = new WorldDraft(g.state);
+    const year = yearOf(g.state.q);
+    borrow(d, 'studio', s, 5, { year, years: 5, rate: 0.06 });
+    d.studios.set('cash', s, 100);
+    serviceDebt(d, 'studio', s, () => studioProfile(d, s, year, 7), worldBooks(7).interest, year, 7, 0, pid);
+    const mine = d.seal().log.toArray().filter((e) => (e.kind === 'interest' || e.kind === 'repaid') && e.data.studio === s);
+    expect(mine.map((e) => e.kind).sort()).toEqual(['interest', 'repaid']);
+    for (const e of mine) expect(e.actors).toEqual([pid]);
   });
 
   it('a default repossesses a studio the player owns, subtree included', () => {

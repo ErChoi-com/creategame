@@ -74,6 +74,15 @@ export function isPlayerOwned(studios: { get(col: string, s: number): number }, 
   return studios.get('playerOwned', s) === 1;
 }
 
+/**
+ * Who a studio's event names: the player when they own the studio, else nobody. History only
+ * shows events that name the player, so a studio of theirs that borrows, is rescued or goes
+ * bust must carry them, the same as a sale they are party to.
+ */
+export function studioActors(studios: { get(col: string, s: number): number }, s: number, playerId: number): number[] {
+  return playerId >= 0 && s >= 0 && isPlayerOwned(studios, s) ? [playerId] : [];
+}
+
 /** Every studio the player owns, in id order. */
 export function playerStudios(r: CompanyReads): number[] {
   const out: number[] = [];

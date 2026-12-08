@@ -13,7 +13,7 @@ import { appeal, KINDS, type FilmKind, type RoleFacts } from '../actor/ambition.
 import { fee, fitScore, offerProbability, utility, DIRECT_OFFER_MARGIN, ageOdds, againstType } from '../actor/casting.ts';
 import { ANIMATION_DEVELOPMENT_GREENLIGHT_MULT, partQuarters, postQuarters, shootQuarters } from '../actor/animation.ts';
 import { animationChanceFor, animationGreenlightMult, animationShare, fireResistance, meanBudgetLog, rewriteDrag, slateBudgetCentre, slateGenreTilt, withTendencies } from './tendencies.ts';
-import { isPlayerOwned, studioLibraryValue } from './company_sale.ts';
+import { isPlayerOwned, studioActors, studioLibraryValue } from './company_sale.ts';
 import { borrow, creditLimit, negotiateLoan, studioProfile } from './debt.ts';
 import { worldBooks } from '../studio/books.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
@@ -621,7 +621,7 @@ export function killProject(d: WorldDraft, film: number, cause: string, by = -1)
   if (f.get('stage', film) === STAGE.dead) return;
   const dir = f.get('director', film);
   f.set('stage', film, STAGE.dead);
-  d.emit('project_killed', [...(by >= 0 ? [by] : []), ...(dir >= 0 ? [dir] : [])], { film, studio: f.get('studio', film), cause });
+  d.emit('project_killed', [...(by >= 0 ? [by] : []), ...(dir >= 0 ? [dir] : [])], { film, studio: f.get('studio', film), cause, ...(by >= 0 ? { by } : {}) });
 }
 
 /**
@@ -720,10 +720,13 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
       const pGreen = greenlightProbability(factors.packageStrength, factors.difficulty, momNow) * animMult;
       if (r.chance(pGreen)) {
         let start = q + 1 + r.int(0, 1);
-        // Your own film waits for your calendar: it shoots in your first free quarters (§14.9).
-        if (dir === pid) {
-          start = firstFreeStart(q, p.get('booked', pid), player(d).bookings, start, f.get('quarters', film));
+        // A film waits for its director's calendar: it shoots in their first free quarters (§14.9). The same
+        // rule for you and for a director who took over in development (fireDirector, an owner's swap), who is
+        // booked for it here; your own booking, with its job list, is onBooked's below.
+        if (dir >= 0) {
+          start = firstFreeStart(q, p.get('booked', dir), dir === pid ? player(d).bookings : [], start, f.get('quarters', film));
           if (start < 0) continue;
+          if (dir !== pid) bookQuarters(d, dir, bookingMask(q, start, f.get('quarters', film)));
         }
         f.set('stage', film, STAGE.casting);
         f.set('start', film, start);
@@ -846,7 +849,7 @@ export function slate(d: WorldDraft, seed: number): void {
       if (need > 0.01) {
         const loan = negotiateLoan(sProf, need, worldBooks(seed).interest, yearOf(q));
         borrow(d, 'studio', st, need, { year: yearOf(q), years: loan.years, rate: loan.rate });
-        d.emit('studio_borrowed', [], { studio: st, year: yearOf(q), amount: Math.round(need * 1000) / 1000, debt: Math.round(s.get('debt', st) * 1000) / 1000, due: loan.due });
+        d.emit('studio_borrowed', studioActors(s, st, player(d).id), { studio: st, year: yearOf(q), amount: Math.round(need * 1000) / 1000, debt: Math.round(s.get('debt', st) * 1000) / 1000, due: loan.due });
       }
     }
     const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);

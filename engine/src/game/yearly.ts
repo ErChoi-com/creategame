@@ -22,6 +22,7 @@ import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
 import { ownerTake } from '../studio/companies.ts';
 import { Company } from './company.ts';
+import { studioActors } from './company_sale.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import { withTendencies } from './tendencies.ts';
 import type { WorldDraft } from './draft.ts';
@@ -547,20 +548,20 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     if (short > 0 && owner >= 0 && s.get('cash', owner) >= short && worth > short) {
       addCash(d, 'studio', owner, -short);
       addCash(d, 'studio', st, short);
-      d.emit('company_rescued', [], { studio: st, owner, year, paid: r1(short) });
+      d.emit('company_rescued', [...new Set([...studioActors(s, st, pid), ...studioActors(s, owner, pid)])], { studio: st, owner, year, paid: r1(short) });
     } else if (short > 0 && playerOwned && pid >= 0 && p.get('cash', pid) >= short && worth > short) {
       // A player-owned studio asks its owner the same question, and the owner is the player: they pay
       // off what the library cannot cover, when they have the cash and the library is worth more than
       // that costs them. The event's owner is the player's person id, not a studio id.
       addCash(d, 'person', pid, -short);
       addCash(d, 'studio', st, short);
-      d.emit('company_rescued', [], { studio: st, owner: pid, year, paid: r1(short), playerOwned: 1 });
+      d.emit('company_rescued', [pid], { studio: st, owner: pid, year, paid: r1(short), playerOwned: 1 });
     } else if (short > 0) {
       s.set('library', st, 0);
-      setCash(d, 'studio', st, 0);
       writeOffDebt(d, 'studio', st);
+      setCash(d, 'studio', st, 0);
       setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
-      d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(debt), library: r1(worth) });
+      d.emit('studio_bankrupt', studioActors(s, st, pid), { studio: st, year, debt: r1(debt), library: r1(worth) });
     }
     studioCashTotal += s.get('cash', st);
     // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company

@@ -750,6 +750,21 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'edit_cut': return { kind: 'work', text: d.disowned ? `You disowned ${h.titleOf(num(d.film))} as Alan Smithee following post-production fallout.` : d.choice === 'contest_cut' ? `You fought for your cut on ${h.titleOf(num(d.film))} (test screening score: ${Math.round(num(d.testScore))}).` : d.choice === 'lock_cut' ? `You locked your director's cut on ${h.titleOf(num(d.film))}.` : d.choice === 'test_screen' ? `You test screened your cut of ${h.titleOf(num(d.film))} (score: ${Math.round(num(d.testScore))}).` : `You yielded to the studio's edit on ${h.titleOf(num(d.film))}.` };
     case 'festival_premiere': return { kind: 'awards', text: `${h.titleOf(num(d.film))} premiered at ${festivalName(d.festival)}${num(d.buzz) > 0 ? ` to ${festivalBuzzWord(num(d.buzz))} buzz` : ', quietly'}.${d.acquired ? ' A distributor bought it.' : ''}` };
     case 'studio_expectation': return { kind: 'world', text: d.met ? `The studio was pleased with ${h.titleOf(num(d.film))} (${d.expectation} expectations met).` : `The studio was disappointed by ${h.titleOf(num(d.film))} (${d.inJail ? 'Director Jail warning' : 'missed expectations'}).` };
+    // Debt (game/debt.ts). A studio's event carries `studio` and names the player only when they own it.
+    case 'borrowed': return { kind: 'money', text: `You borrowed ${money(num(d.amount))}${typeof d.due === 'number' ? `, to pay back by ${d.due}` : ' to cover what you owed'}. You owe ${money(num(d.debt))} now.` };
+    case 'studio_borrowed': return { kind: 'money', text: `Your ${studioName(s, num(d.studio))} borrowed ${money(num(d.amount))}, to pay back by ${num(d.due)}. It owes ${money(num(d.debt))} now.` };
+    case 'interest': return { kind: 'money', text: `${d.studio !== undefined ? `Your ${studioName(s, num(d.studio))} paid` : 'You paid'} ${money(num(d.interest))} in interest this year.` };
+    case 'repaid': return { kind: 'money', text: `${d.studio !== undefined ? `Your ${studioName(s, num(d.studio))} paid` : 'You paid'} back ${money(num(d.amount))}.${num(d.debt) > 0 ? ` ${money(num(d.debt))} is still owed.` : ' The loan is paid off.'}` };
+    case 'debt_renegotiated': return { kind: 'money', text: `${d.studio !== undefined ? `Your ${studioName(s, num(d.studio))} missed` : 'You missed'} a loan payment. The lender gave more time: pay ${money(num(d.debt))} back by ${num(d.due)}. Another miss and they take what they can.` };
+    case 'debt_repossessed': return { kind: 'money', text: `${d.studio !== undefined ? `The lenders called in your ${studioName(s, num(d.studio))}’s loan` : 'The lenders called in your loan'}: ${money(num(d.debt))}. They took ${money(num(d.covered))} in what was owned.${num(d.writtenOff) > 0 ? ` ${money(num(d.writtenOff))} could not be covered and was written off.` : ''}` };
+    // Companies the player owns (game/yearly.ts).
+    case 'company_rescued': return { kind: 'money', text: d.playerOwned ? `You paid ${money(num(d.paid))} of your own to keep ${studioName(s, num(d.studio))} out of bankruptcy.` : `${studioName(s, num(d.owner))} paid ${money(num(d.paid))} to keep ${studioName(s, num(d.studio))} out of bankruptcy.` };
+    case 'studio_bankrupt': return { kind: 'money', text: `Your ${studioName(s, num(d.studio))} went bankrupt, owing ${money(num(d.debt))}. Its lenders took the film library. It starts again with nothing.` };
+    // Projects (game/market.ts).
+    case 'director_fired': return num(d.oldDirector) === h.person
+      ? { kind: 'work', text: `You were taken off ${h.titleOf(num(d.film))}. ${personName(s, num(d.newDirector))} directs it now.` }
+      : { kind: 'work', text: `You replace ${personName(s, num(d.oldDirector))} as director of ${h.titleOf(num(d.film))}.` };
+    case 'project_killed': return { kind: 'work', text: `${h.titleOf(num(d.film))} is dead. ${d.cause === 'owner' ? (d.by === h.person ? 'You shut it down.' : 'The owner shut it down.') : 'It lost its momentum and nobody would pay for it.'}` };
     case 'passed_role': return null;
     default: return null;
   }

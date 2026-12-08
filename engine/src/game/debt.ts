@@ -119,7 +119,7 @@ import { STUDIO_KINDS } from '../studio/studios.ts';
 import { latePaymentHistoryFactor, latePaymentRateAdd } from './tendencies.ts';
 import { addCash } from './cash.ts';
 import { Company, type CompanyReads } from './company.ts';
-import { isPlayerOwned } from './company_sale.ts';
+import { isPlayerOwned, studioActors } from './company_sale.ts';
 import { familyValue } from './franchise_sale.ts';
 
 export interface DebtProfile {
@@ -227,8 +227,8 @@ function clearTerms(t: DebtTable, id: number): void {
  * at this moment by negotiateLoan. The caller has already checked the amount against
  * creditLimit; this only moves the money, records the history, and stores the agreement.
  * A fresh loan (no debt outstanding) starts its own rate and term; borrowing more while
- * a loan is out re-opens it — the new money's agreed rate blends balance-weighted into
- * the pool's rate, and the pool's pay-by year becomes the later of the two, so the old
+ * a loan is out re-opens it — the new money's agreed rate and pay-by year both blend
+ * balance-weighted into the pool's, and the pay-by year never moves earlier, so the old
  * money is never due sooner than agreed.
  */
 export function borrow(d: DebtDraft, who: 'person' | 'studio', id: number, amount: number, term: { year: number; years: number; rate: number }): void {
@@ -243,7 +243,11 @@ export function borrow(d: DebtDraft, who: 'person' | 'studio', id: number, amoun
     t.set('debtDue', id, term.year + term.years);
     t.set('debtRate', id, encodeRate(term.rate));
   } else {
-    t.set('debtDue', id, Math.max(t.get('debtDue', id), term.year + term.years));
+    // Pay-by year blends balance-weighted like the rate, so a small top-up moves it a little,
+    // never the whole pool to a fresh term; old money is still never due sooner than agreed.
+    const oldDue = t.get('debtDue', id);
+    const blendedDue = Math.ceil((oldDebt * oldDue + amount * (term.year + term.years)) / (oldDebt + amount));
+    t.set('debtDue', id, Math.max(oldDue, blendedDue));
     const oldRate = decodeRate(t.get('debtRate', id));
     t.set('debtRate', id, oldRate > 0
       ? encodeRate((oldDebt * oldRate + amount * term.rate) / (oldDebt + amount))
@@ -473,17 +477,25 @@ export function chargeInterest(d: DebtDraft, who: 'person' | 'studio', id: numbe
   return interest;
 }
 
-/** Wipe a debt the entity cannot cover: counts as a default and a bankruptcy, and clears the loan's agreed rate and term with it. */
+/**
+ * Wipe the debts the entity cannot cover: borrowed principal and any overdraft (cash below zero) alike,
+ * so a bust on an overdraft alone is on the record too. Anything written off counts as a default and a
+ * bankruptcy, and the loan's agreed rate and term clear with it. Returns the total wiped.
+ */
 export function writeOffDebt(d: DebtDraft, who: 'person' | 'studio', id: number): number {
   const t = tableOf(d, who);
-  const debt = Math.max(0, t.get('debt', id));
-  if (debt > 0) {
+  const principal = Math.max(0, t.get('debt', id));
+  const overdraft = Math.max(0, -t.get('cash', id));
+  if (principal > 0) {
     t.set('debt', id, 0);
     clearTerms(t, id);
+  }
+  if (overdraft > 0) addCash(d, who, id, overdraft);
+  if (principal + overdraft > 0) {
     t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
     t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
   }
-  return debt;
+  return principal + overdraft;
 }
 
 /** What serviceDebt and repossession need beyond the debt columns: the asset tables and the log. */
@@ -563,7 +575,8 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
   if (done.writtenOff > 0) t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
   const visible = who === 'studio' || id === playerId || (d.near?.(id) ?? false);
   if (visible) {
-    d.emit('debt_repossessed', who === 'person' ? [id] : [], {
+    d.emit('debt_repossessed', who === 'person' ? [id] : studioActors(d.studios, id, playerId), {
+      ...(who === 'studio' ? { studio: id } : {}),
       debt: Math.round(debt * 1000) / 1000, covered: Math.round(done.covered * 1000) / 1000,
       writtenOff: Math.round(done.writtenOff * 1000) / 1000, franchisesLost: done.franchisesLost,
       companiesLost: done.companiesLost, libraryTaken: Math.round(done.libraryTaken * 1000) / 1000,
@@ -602,16 +615,20 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
   }
   const isPlayer = who === 'person' && id === playerId;
   const nearPerson = who === 'person' && (d.near?.(id) ?? false);
+  // A studio the player owns is theirs to watch: its interest and repayments show in their history too.
+  const actors = who === 'person' ? [id] : studioActors(d.studios, id, playerId);
+  const tag = who === 'studio' ? { studio: id } : {};
+  const mine = isPlayer || (who === 'studio' && actors.length > 0);
   const interest = chargeInterest(d, who, id, profile, baseRate);
-  if (isPlayer && interest > 0) {
-    d.emit('interest', [id], { interest: Math.round(interest * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
+  if (mine && interest > 0) {
+    d.emit('interest', actors, { ...tag, interest: Math.round(interest * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
   }
   const due = t.get('debtDue', id);
   const sched = scheduledPayment(debt0, due, year, interest);
   const available = Math.max(0, t.get('cash', id) - reserve);
   const paid = repay(d, who, id, Math.min(debt0, available));
-  if (paid > 0 && (isPlayer || nearPerson)) {
-    d.emit('repaid', [id], { amount: Math.round(paid * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
+  if (paid > 0 && (mine || nearPerson)) {
+    d.emit('repaid', actors, { ...tag, amount: Math.round(paid * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
   }
   if (t.get('debt', id) <= 0) return { ...none, interest, paid, scheduled: sched.total };
   if (paid >= sched.principal - 1e-9) {
@@ -626,8 +643,8 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
     t.set('debtDue', id, newDue);
     t.set('debtReneg', id, 1);
     if (isPlayer || nearPerson || who === 'studio') {
-      d.emit('debt_renegotiated', who === 'person' ? [id] : [], {
-        debt: Math.round(t.get('debt', id) * 1000) / 1000, due: newDue, missed,
+      d.emit('debt_renegotiated', actors, {
+        ...tag, debt: Math.round(t.get('debt', id) * 1000) / 1000, due: newDue, missed,
       });
     }
     return { ...none, interest, paid, scheduled: sched.total, missed, renegotiated: true };

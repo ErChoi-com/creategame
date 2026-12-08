@@ -34,7 +34,7 @@ import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { Purpose, Rng, stream } from '../src/core/rng.ts';
-import { FLAG, ROLE, STAGE } from '../src/game/world.ts';
+import { bookingMask, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { setMomentum, setScript } from '../src/game/inbox.ts';
 import { STUDIO_KINDS, makesFilms } from '../src/studio/studios.ts';
 import { Company, MediaGroup, Studio } from '../src/game/company.ts';
@@ -237,6 +237,28 @@ describe('owner firing and replacing a director', () => {
     const fired = g3.events().filter((e) => e.kind === 'director_fired' && e.data.film === film);
     expect(fired).toHaveLength(1);
     expect(fired[0]!.data.newDirector).toBe(successor);
+  });
+
+  // Guards an NPC director who took over in development and was never booked for the shoot:
+  // only the player's own film waited for its director's calendar, so a replacement could
+  // direct two films in the same quarters. Every film now waits for, and books, its director.
+  it('a greenlit film waits for its NPC director’s calendar and books them for the shoot', () => {
+    const { g, studio } = ownedGame();
+    const { g: g2, film, director } = devFilm(g, studio, 95, 0.95);
+    const q = g2.state.q;
+    for (let seed = 1; seed < 200; seed++) {
+      const d = new WorldDraft(g2.state);
+      d.people.set('booked', director, 0b111); // busy this quarter and the next two
+      stepDevelopment(d, seed);
+      if (d.films.get('stage', film) !== STAGE.casting) continue;
+      const start = d.films.get('start', film);
+      expect(start).toBeGreaterThanOrEqual(q + 3);
+      const mask = bookingMask(q, start, d.films.get('quarters', film));
+      expect(mask).not.toBe(0);
+      expect(d.people.get('booked', director) & mask).toBe(mask);
+      return;
+    }
+    throw new Error('the film never greenlit');
   });
 
   it('a healthy project is near-unfireable and a troubled one is not', () => {

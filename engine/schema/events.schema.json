@@ -2480,6 +2480,10 @@
        },
        "debt": {
         "type": "number"
+       },
+       "studio": {
+        "type": "integer",
+        "description": "Set when the borrower is a studio, not a person."
        }
       }
      }
@@ -2509,6 +2513,10 @@
        },
        "debt": {
         "type": "number"
+       },
+       "studio": {
+        "type": "integer",
+        "description": "Set when the borrower is a studio, not a person."
        }
       }
      }
@@ -2655,6 +2663,10 @@
        },
        "cause": {
         "type": "string"
+       },
+       "by": {
+        "type": "integer",
+        "description": "The owner who killed it, when cause is 'owner'."
        }
       }
      }
@@ -2954,6 +2966,10 @@
        },
        "missed": {
         "type": "integer"
+       },
+       "studio": {
+        "type": "integer",
+        "description": "Set when the borrower is a studio, not a person."
        }
       }
      }
@@ -2999,6 +3015,10 @@
        },
        "libraryTaken": {
         "type": "number"
+       },
+       "studio": {
+        "type": "integer",
+        "description": "Set when the borrower is a studio, not a person."
        }
       }
      }

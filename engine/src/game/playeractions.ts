@@ -20,7 +20,7 @@ import { isAbove } from '../studio/companies.ts';
 import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
 import { buyoutRefusalChance } from '../genre/franchise.ts';
 import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
-import { bestBuyerForStudio, buyableStudio, companyBidUncapped, companyStartCost, foundCompany, isPlayerOwned, reparentStudio, transferStudio } from './company_sale.ts';
+import { bestBuyerForStudio, buyableStudio, companyBidUncapped, companyStartCost, foundCompany, isPlayerOwned, reparentStudio, studioActors, transferStudio } from './company_sale.ts';
 import { Company } from './company.ts';
 import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
 import { personName, studioName } from '../core/names.ts';
@@ -779,14 +779,14 @@ export class AcquireCompany extends WorldAction {
         borrowed = plan.amount;
         d.studios.set('acqYear', this.buyer, year);
         // The same event a studio borrowing for its slate logs (market.ts), so the log names the borrower.
-        d.emit('studio_borrowed', [], { studio: this.buyer, year, amount: Math.round(borrowed * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000, due: loan.due });
+        d.emit('studio_borrowed', studioActors(d.studios, this.buyer, player(d).id), { studio: this.buyer, year, amount: Math.round(borrowed * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000, due: loan.due });
       }
     }
     const res = transferStudio(d, this.studio, this.buyer, year, r, { playerId: player(d).id, cause: -1, seed, flips: companyFlips(player(d).tendencies) });
     if (res === 'sold') tally(d, { companiesBought: 1 });
     else if (borrowed > 0) {
       const paid = repay(d, 'studio', this.buyer, borrowed);
-      d.emit('repaid', [], { studio: this.buyer, amount: Math.round(paid * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000 });
+      d.emit('repaid', studioActors(d.studios, this.buyer, player(d).id), { studio: this.buyer, amount: Math.round(paid * 1000) / 1000, debt: Math.round(d.studios.get('debt', this.buyer) * 1000) / 1000 });
     }
   }
 }
@@ -1449,7 +1449,7 @@ export class BorrowMoney extends BudgetAction {
     const sched = loan && this.budget !== null ? scheduledPayment(this.budget, loan.due, yearOf(w.q), this.budget * rate) : null;
     return {
       id: this.id, group: 'money', label: this.budget === null ? 'Borrow money' : `Borrow ${money(this.budget)}`,
-      detail: `Cash now, debt later: you owe it back with interest (about ${Math.round(rate * 1000) / 10}% a year at this size, from your history)${loan && sched ? `, pay it back by ${loan.due} — about ${money(sched.total)} a year` : ''}. Total interest can never pass what you borrowed. You can borrow up to ${money(lim)}; borrowing a lot at once costs more and leaves less room for the next loan. You owe ${money(w.people.get('debt', w.player.id))} now.`,
+      detail: `Cash now, debt later: you owe it back with interest (about ${Math.round(rate * 1000) / 10}% a year at this size, from your history)${loan && sched ? `, pay it back by ${loan.due} — about ${money(sched.total)} a year` : ''}. Interest keeps running until it is paid off, so a loan held long can cost more than it lent. You can borrow up to ${money(lim)}; borrowing a lot at once costs more and leaves less room for the next loan. You owe ${money(w.people.get('debt', w.player.id))} now.`,
       cost: costWords(this.cost()),
     };
   }
@@ -1504,9 +1504,9 @@ export class FileBankruptcy extends WorldAction {
   }
   apply(d: WorldDraft): void {
     const i = player(d).id;
-    const p = d.people, fr = d.franchises, st = d.studios;
+    const fr = d.franchises, st = d.studios;
     // Spending past zero and borrowed principal are separate debts; the court wipes both.
-    const debt = Math.max(0, -p.get('cash', i)) + writeOffDebt(d, 'person', i);
+    const debt = writeOffDebt(d, 'person', i);
     let lost = 0;
     for (let k = 0; k < fr.size; k++) if (fr.get('playerOwned', k)) { fr.set('playerOwned', k, 0); lost++; }
     let companiesLost = 0;

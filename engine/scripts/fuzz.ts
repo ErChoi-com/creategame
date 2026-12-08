@@ -411,8 +411,10 @@ const answers = (g: Game, item: ReturnType<Game['inbox']>[number]): Choice[] => 
 
 /** Budgets to try in $M: nothing, the smallest there is, ordinary sizes, the biggest asked for, and far past it. */
 const BUDGETS = [0, 0.001, 0.5, 2, 30, 120, 400, 100000];
-const performs = (g: Game): Choice[] => g.availableActions().filter((a) => a.blocked === null).flatMap((a) => {
-  const x = performable(g).get(a.id)!;
+// An action that takes an amount is judged at each amount, not at none: borrowing is blocked until you name one.
+const performs = (g: Game): Choice[] => g.availableActions().flatMap((a) => {
+  const x = performable(g).get(a.id);
+  if (!x || (a.blocked !== null && !(x instanceof BudgetAction))) return [];
   const units = [`option:action: ${shapeOf(x)}`, `action:${x.key}`];
   if (!(x instanceof BudgetAction)) return [{ move: { op: 'perform' as const, id: a.id }, units }];
   return BUDGETS.filter((b) => g.preview(a.id, b).blocked === null).map((budget) => ({ move: { op: 'perform' as const, id: a.id, budget }, units: [...units, `budget:${budget}`] }));
