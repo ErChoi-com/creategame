@@ -28,6 +28,18 @@ export const PEOPLE = {
   t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32',
   k0: 'f32', k1: 'f32', k2: 'f32', k3: 'f32', k4: 'f32', k5: 'f32', sameLane: 'u8',
   cash: 'f64', floor: 'f32', peak: 'f32',
+  /** Outstanding borrowed principal, $M (game/debt.ts): borrowing adds cash now and debt here; interest is charged yearly on it. f32, not f64: the save is capped at 6 MB and these four columns on 5,000 people cost ~0.22 MB at f64. 0 on old saves. */
+  debt: 'f32', borrowedTot: 'f32', repaidTot: 'f32', interestPaid: 'f32',
+  /** The loan's pay-by year (game/debt.ts): every loan is negotiated with a term, and the outstanding balance carries one maturity. 0 = no loan outstanding. */
+  debtDue: 'i16',
+  /** The yearly interest rate agreed when the loan was taken (game/debt.ts): fixed at origination, not re-derived as history drifts. A u8 scaled by RATE_SCALE (rate × 500, 0 = no loan outstanding) — the save budget (§16.5) cannot carry another f32 column. */
+  debtRate: 'u8',
+  /** Consecutive scheduled payments missed: one miss renegotiates the term once, the second repossesses. 0 on old saves. */
+  debtMissed: 'u8',
+  /** 1 when this loan has already been renegotiated once: a second miss goes straight to repossession. 0 on old saves. */
+  debtReneg: 'u8',
+  /** Times a debt was written off / bankruptcy wiped it (game/debt.ts history). 0 on old saves. */
+  debtDefaults: 'u8', debtBankrupt: 'u8',
   agent: 'i32', clients: 'u16', booked: 'u16',
   credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
   noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
@@ -55,6 +67,8 @@ export const FILMS = {
   profit: 'f32',
   /** What it opened with, in $M: what a sequel can carry over (part-09 §9.5). 0 on a save from before. */
   opening: 'f32',
+  /** 1 when the film is animated (actor/animation.ts): orthogonal to genre, not a genre. 0 on old saves. */
+  animation: 'u8',
 } as const satisfies Schema;
 
 export const CAST = {
@@ -63,16 +77,45 @@ export const CAST = {
 
 export const STUDIOS = {
   kind: 'u8', cash: 'f64',
+  /** Outstanding borrowed principal and its history (game/debt.ts): the same shared debt system as people, f32 for the same save-size reason. 0 on old saves. */
+  debt: 'f32', borrowedTot: 'f32', repaidTot: 'f32', interestPaid: 'f32', debtDefaults: 'u8', debtBankrupt: 'u8',
+  /** The loan's pay-by year, missed scheduled payments, and whether it was renegotiated once (game/debt.ts): the same term system as people. 0 on old saves. */
+  debtDue: 'i16', debtMissed: 'u8', debtReneg: 'u8',
+  /** The yearly interest rate agreed when the loan was taken (game/debt.ts): fixed at origination. A u8 scaled by RATE_SCALE (rate × 500, 0 on old saves). */
+  debtRate: 'u8',
   /** The return, and the size of a profit or loss, that its films usually show (§9.5). 0 = no release yet. */
   usualRoi: 'f32', usualResult: 'f32',
   /** How far the sizes of its films have moved from where its kind started, as a log (§8.2). 0 = the start, as in old saves. */
   sizeShift: 'f32',
   /** What its older films will earn it this year (studio-economy-plan phase 1): one value, decaying yearly. 0 in old saves. */
   library: 'f32',
+  /** The library-weighted staying power of the films that built it (studio/books.ts libraryStaying):
+   * the mean staying factor of its library stock, weighted by how much each film added; 0 = no
+   * library yet or an old save, read as 1.0. A studio whose library is excellent franchise films
+   * decays slower than one built on mediocre standalones. Updated at release (production.ts);
+   * decay itself is uniform across the stock, so the weight needs no yearly update. */
+  libraryStay: 'f32',
   /** The company that owns it, + 1 (companies-plan §2); 0 = independent, as in old saves. `since`: the year it was bought. */
   owner: 'i16', since: 'u16',
+  /** 1 when the player owns the company itself (not just a franchise it holds): only the player may sell it, and its payout goes to the player. 0 = a studio or nobody owns it. A 0 default keeps old saves studio-owned. The `owner` column stays 0 for a player-owned studio: a person is not a studio id, so the chain in companies.ts never has to hold one. */
+  playerOwned: 'u8',
   /** Its standing meters (interactions-plan §3a). `prestige`: what its films' reviews usually are against a typical film, about its last twenty. `notoriety`: public trouble on its sets and in its books, fading yearly. */
   prestige: 'f32', notoriety: 'f32',
+  /** What it spent making the films it released last year, $M (studio/books.ts): this year's
+   * overhead is a rate on this, not on this year's spend — a studio that spent a lot still
+   * burns this year even if it makes nothing now. Set at year end; 0 on old saves. */
+  spendLast: 'f32',
+  /** The owner's slate strategy, as a shift on the studio's derived risk appetite (market.ts effectiveRiskAppetite): −0.5 cautious to +0.5 bold, 0 = its own nature. Set only by the owner; 0 on old saves. */
+  riskShift: 'f32',
+  /** The year this studio last borrowed to buy another company (game/debt.ts acquisition
+   * borrowing): at most one acquisition borrow per studio per year, so borrowing cannot
+   * spam an acquisition every quarter. 0 = never, as in old saves. */
+  acqYear: 'i16',
+  /** What this studio has learned about buying companies (game/debt.ts acquisition scoring):
+   * a running adjustment to its acquisition score, −0.3 to +0.3, 0 = no record yet, as in old
+   * saves. A bought studio that made money its first year under new ownership raises it by
+   * 0.05; one that lost money lowers it by 0.05 (yearly.ts). */
+  acqLearn: 'f32',
 } as const satisfies Schema;
 
 export const FRANCHISES = {
