@@ -7,6 +7,7 @@
 import type { Ambition } from '../actor/ambition.ts';
 import type { WorldAction } from './actions.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
+import { NO_TENDENCIES, type PlayerTendencies } from './tendencies.ts';
 
 export type Stance = 'audition' | 'side' | 'low';
 
@@ -91,11 +92,14 @@ export interface PlayerState {
   readonly directing: readonly DirectingOffer[];
   /** Last year's money as it was settled at year end, in $M: earned, kept after team and tax, spent on living. */
   readonly lastYear: { readonly earned: number; readonly kept: number; readonly spent: number } | null;
+  /** What the player actually does, learned from their own history (game/tendencies.ts): counts of animation, firing, rewrites, kills, late payments, budgets picked and companies flipped. 0 on old saves. */
+  readonly tendencies: PlayerTendencies;
 }
 
 export function newPlayerState(id: number, name: string, background: string, ambition: Ambition): PlayerState {
   return {
     id, name, background, ambition, refocusedAt: null, stance: 'audition', inbox: [], bookings: [], offers: {}, goodwill: {},
     itemSeq: 0, endedAt: null, endReason: null, campaign: null, awayYear: -1, team: NO_TEAM, named: [], directing: [], lastYear: null,
+    tendencies: NO_TENDENCIES,
   };
 }

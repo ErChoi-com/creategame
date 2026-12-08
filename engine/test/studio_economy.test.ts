@@ -7,10 +7,10 @@ import { relativeHits } from '../src/world/genres.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../src/studio/studios.ts';
-import { ROLE, FLAG } from '../src/game/world.ts';
+import { ROLE, FLAG, yearOf } from '../src/game/world.ts';
 import { worldTurn } from '../src/game/yearly.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
-import { KIND_BOOK_RANGES, kindBooks, merchShare, payout, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
+import { KIND_BOOK_RANGES, kindBooks, libraryDecayFor, libraryStaying, merchShare, payout, studioOverhead, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
 
 describe('studio economy', () => {
   // Budgets were drawn with no look at demand, so a tentpole's genre drew no better than a micro film's.
@@ -127,14 +127,20 @@ describe('a studio’s film sizes follow its results', () => {
 
 describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', () => {
   // Bug: every studio drifted to $300M a year through `0.9 × cash + 30`, whatever its films did.
-  it('has no free money: a studio with no films, no library and money in hand ends the year where it began', () => {
+  // 2026-12-07 (overhead): an idle studio no longer ends the year where it began — it pays
+  // its overhead floor (0.5% of its kind's starting cash) on zero spend last year.
+  it('has no free money: a studio with no films, no library and money in hand pays its overhead floor', () => {
     const w = createWorld(3, SMALL);
     const d = new WorldDraft(w);
     for (let st = 0; st < d.studios.size; st++) d.studios.set('library', st, 0);
     const before = d.studios.get('cash', 0);
+    const kind = d.studios.get('kind', 0);
+    const floor = STUDIO_KINDS[kind]!.startCash;
+    const books = worldBooks(w.seed);
+    const overhead = studioOverhead(w.seed, kind, 0, yearOf(w.q), 0, floor);
     worldTurn(d, w.seed);
     // Films released this year in the warm world are the only other change; the first year has none.
-    expect(d.studios.get('cash', 0)).toBeCloseTo(before, 6);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(before - overhead - payout(before - overhead, 0, floor, books.reserveYears, books.payout), 6);
   });
 
   it('pays a library out yearly and lets it fade, and charges interest on money borrowed', () => {
@@ -147,11 +153,15 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     d.studios.set('library', 1, 30);
     d.studios.set('cash', 0, 0);
     worldTurn(d, w.seed);
-    // The library pays 50; whatever that puts past the reserve, the owners take their share of (payout).
+    // The library pays 50, less this year's overhead (the floor: no spend last year);
+    // whatever that puts past the reserve, the owners take their share of (payout).
     const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
-    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - payout(50, 0, floor, books.reserveYears, books.payout), 3);
+    const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, yearOf(w.q), 0, floor);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - overhead0 - payout(50 - overhead0, 0, floor, books.reserveYears, books.payout), 3);
     expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - books.libraryDecay), 3);
-    expect(d.studios.get('cash', 1)).toBeCloseTo(-100 + 30 - 100 * books.interest, 3);
+    const floor1 = STUDIO_KINDS[d.studios.get('kind', 1)]!.startCash;
+    const overhead1 = studioOverhead(w.seed, d.studios.get('kind', 1), 1, yearOf(w.q), 0, floor1);
+    expect(d.studios.get('cash', 1)).toBeCloseTo(-100 + 30 - 100 * books.interest - overhead1, 3);
   });
 
   // Bug: a studio's debt compounded without end (one indie house reached -$192,000M over 200 years).
@@ -166,6 +176,44 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     expect(d.studios.get('cash', 2)).toBe(0);
     expect(d.studios.get('library', 2)).toBe(0);
     expect(d.seal().log.toArray().some((e) => e.kind === 'studio_bankrupt' && e.data.studio === 2)).toBe(true);
+  });
+
+  // 2026-12-07 (library nerf tie-back): staying power depends on the film. An excellent
+  // franchise film stays at ~1.8, a mediocre standalone at ~0.8, a typical film at ~1.0.
+  it('gives excellent franchise films more staying power than mediocre standalones', () => {
+    expect(libraryStaying(85, 85, 85, 3)).toBeCloseTo(1.775, 2);
+    expect(libraryStaying(55, 55, 55, -1)).toBeCloseTo(1.06, 2);
+    expect(libraryStaying(35, 35, 35, -1)).toBeCloseTo(0.82, 2);
+    expect(libraryStaying(85, 85, 85, 3)).toBeGreaterThan(libraryStaying(85, 85, 85, -1));
+    expect(libraryStaying(35, 35, 35, 3)).toBeGreaterThan(libraryStaying(35, 35, 35, -1));
+  });
+
+  it('decays an excellent franchise library slower and a mediocre standalone one faster', () => {
+    const base = 0.17;
+    expect(libraryDecayFor(base, 1)).toBeCloseTo(base, 6);
+    expect(libraryDecayFor(base, 0)).toBeCloseTo(base, 6);
+    expect(libraryDecayFor(base, 1.8)).toBeLessThan(base);
+    expect(libraryDecayFor(base, 1.8)).toBeCloseTo(base * 0.6, 6);
+    expect(libraryDecayFor(base, 0.8)).toBeGreaterThan(base);
+    expect(libraryDecayFor(base, 0.8)).toBeCloseTo(base * 1.1, 6);
+    expect(libraryDecayFor(base, 2)).toBeGreaterThanOrEqual(0.05);
+    expect(libraryDecayFor(base, 0.2)).toBeLessThanOrEqual(0.35);
+  });
+
+  it('decays a library built on excellent franchise films slower than one built on mediocre standalones', () => {
+    const w = createWorld(3, SMALL);
+    const books = worldBooks(w.seed);
+    const d = new WorldDraft(w);
+    d.studios.set('library', 0, 50);
+    d.studios.set('libraryStay', 0, 1.8);
+    d.studios.set('cash', 0, 0);
+    d.studios.set('library', 1, 50);
+    d.studios.set('libraryStay', 1, 0.8);
+    d.studios.set('cash', 1, 0);
+    worldTurn(d, w.seed);
+    expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - libraryDecayFor(books.libraryDecay, 1.8)), 3);
+    expect(d.studios.get('library', 1)).toBeCloseTo(50 * (1 - libraryDecayFor(books.libraryDecay, 0.8)), 3);
+    expect(d.studios.get('library', 0)).toBeGreaterThan(d.studios.get('library', 1));
   });
 
   it('draws every rate inside its range, per world and kind', () => {

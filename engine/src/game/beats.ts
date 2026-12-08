@@ -10,6 +10,7 @@ import { GENRES } from '../actor/persona.ts';
 import { genreTrait } from '../genre/traits.ts';
 import { worldBooks } from '../studio/books.ts';
 import { clamp } from '../core/util.ts';
+import { postQuarters } from '../actor/animation.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
@@ -101,7 +102,7 @@ export function fitToCalendar(d: WorldDraft, film: number): void {
   const free = later >= 0 ? later : from(now + 1);
   if (free < 0 || free === start) return;
   f.set('start', film, free);
-  f.set('release', film, free + f.get('quarters', film) + 1);
+  f.set('release', film, free + f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
 }
 
 /** Remove film jobs from your calendar. Quarters another job still holds stay booked. */

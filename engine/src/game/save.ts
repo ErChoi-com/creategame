@@ -18,6 +18,7 @@ import { agencyKind } from '../leverage/agents.ts';
 import { standingScore } from '../actor/standing.ts';
 import { CAST, EDGES, FILMS, FRANCHISES, PEOPLE, STUDIOS, type World } from './world.ts';
 import type { InboxItem, PlayerState } from './player.ts';
+import { NO_TENDENCIES } from './tendencies.ts';
 import { setCash, setFloor } from './cash.ts';
 import { livingOf } from './identity.ts';
 
@@ -148,7 +149,9 @@ export function fromSave(s: SaveFile): World {
   const saved = x.player as Omit<PlayerState, 'inbox'> & { inbox: (Omit<InboxItem, 'options'> & { options: Record<string, unknown>[] })[] };
   const people = clampPlayerSpending(Table.restore(PEOPLE, x.people as Snap), saved.id);
   const player: PlayerState = Object.freeze({
-    ...saved, team: teamFor(saved, people), named: saved.named ?? [], directing: saved.directing ?? [], inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
+    ...saved, team: teamFor(saved, people), named: saved.named ?? [], directing: saved.directing ?? [],
+    tendencies: saved.tendencies ?? NO_TENDENCIES,
+    inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
   });
   return Object.freeze({
     seed: s.seed, q: x.q as number, living: livingOf(people), live: x.live as number[], genreHeat: x.genreHeat as number[], norms: (x.norms as World['norms'] | undefined) ?? null, era: x.era as number, nextEraYear: x.nextEraYear as number,

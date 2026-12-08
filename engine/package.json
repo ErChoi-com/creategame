@@ -15,10 +15,14 @@
     "dep-graph": "vite-node tools/dependency_graph.ts",
     "audit:orphans": "vite-node tools/audit_orphans.ts",
     "vectors": "python tools/dump_vectors.py",
-    "mcp": "vite-node scripts/mcp-call.ts"
+    "mcp": "vite-node scripts/mcp-call.ts",
+    "build": "node scripts/build.mjs",
+    "bench:prod": "node dist/bench.js",
+    "play:prod": "node dist/play.js"
   },
   "devDependencies": {
     "typescript": "5.6.3",
-    "vitest": "2.1.8"
+    "vitest": "2.1.8",
+    "esbuild": "0.21.5"
   }
 }
