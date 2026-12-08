@@ -105,7 +105,7 @@ export const STUDIOS = {
    * overhead is a rate on this, not on this year's spend — a studio that spent a lot still
    * burns this year even if it makes nothing now. Set at year end; 0 on old saves. */
   spendLast: 'f32',
-  /** The owner's slate strategy, as a shift on the studio's derived risk appetite (market.ts effectiveRiskAppetite): −0.5 cautious to +0.5 bold, 0 = its own nature. Set only by the owner; 0 on old saves. */
+  /** The owner's slate strategy, as a shift on the studio's derived risk appetite (market.ts effectiveRiskAppetite): one of playeractions.ts OWNER_STRATEGY_SHIFTS, −0.4 cautious to +0.4 bold, 0 = its own nature. Set only by the owner; 0 on old saves. */
   riskShift: 'f32',
   /** The year this studio last borrowed to buy another company (game/debt.ts acquisition
    * borrowing): at most one acquisition borrow per studio per year, so borrowing cannot
@@ -206,7 +206,7 @@ export interface World {
   readonly cast: Table<typeof CAST>;
   readonly studios: Table<typeof STUDIOS>;
   readonly franchises: Table<typeof FRANCHISES>;
-  /** Films not yet released (casting, booked, shooting, post). */
+  /** Films not yet released (development, casting, booked, shooting, post), and dead ones until they settle. */
   readonly live: readonly number[];
   /** Who is alive, kept by game/identity.ts: the dead stay in the people table as the record, and scans walk this. */
   readonly living: Living;

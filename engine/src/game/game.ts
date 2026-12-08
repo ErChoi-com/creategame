@@ -40,6 +40,7 @@ import type { WorldAction } from './actions.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { canFileBankruptcy, clampSpending, playerNet, spendingPaid, SPENDING_MIN, TAX_RATE } from '../life/money.ts';
 import { borrowRate, creditLimit, personProfile } from './debt.ts';
+import { playerStudios } from './company_sale.ts';
 import { worldBooks } from '../studio/books.ts';
 import { teamCosts } from '../life/team.ts';
 
@@ -246,6 +247,7 @@ export class Game {
     const agent = p.get('agent', i);
     const topKind = topIndex(kv);
     const lastYear = h.years[h.years.length - 1];
+    const credit = personProfile(w, i, yearOf(w.q), w.seed, i, pl.tendencies.latePayments);
     return {
       name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: p.get('heat', i) === p.get('heatLast', i) && lastYear ? movementWord(Number(lastYear.d.heat), Number(lastYear.d.heatLast)) : movementWord(p.get('heat', i), p.get('heatLast', i)), // nothing yet this year: last year's way stands
@@ -253,9 +255,10 @@ export class Game {
       money: moneyWords(p.get('cash', i), p.get('floor', i)) + (canFileBankruptcy(p.get('cash', i), p.get('floor', i)) ? ' You can file for bankruptcy.' : ''), lifestyle: lifestyleWord(p.get('floor', i)), cash: Math.round(p.get('cash', i) * 1000) / 1000, spendingThousands: Math.round(p.get('floor', i) * 1000),
       debt: Math.round(p.get('debt', i) * 1000) / 1000, interestPaid: Math.round(p.get('interestPaid', i) * 1000) / 1000,
       debtDue: p.get('debtDue', i) > 0 ? p.get('debtDue', i) : null, debtMissed: p.get('debtMissed', i),
-      creditLimit: Math.round(creditLimit(personProfile(w, i, yearOf(w.q), w.seed, i, pl.tendencies.latePayments)) * 1000) / 1000,
-      borrowRate: Math.round(borrowRate(personProfile(w, i, yearOf(w.q), w.seed, i, pl.tendencies.latePayments), Math.max(0, p.get('debt', i)), worldBooks(w.seed).interest) * 1000) / 1000,
-      animatedFilms: Array.from({ length: w.films.count }, (_, f) => f).filter((f) => w.films.get('animation', f) === 1 && w.films.get('stage', f) === STAGE.released).length,
+      creditLimit: Math.round(creditLimit(credit) * 1000) / 1000,
+      borrowRate: Math.round(borrowRate(credit, Math.max(0, p.get('debt', i)), worldBooks(w.seed).interest) * 1000) / 1000,
+      // Your own animated films (game/tendencies.ts animTaken), not every animated film in town.
+      animatedFilms: pl.tendencies.animTaken,
       persona: credits === 0 && leg <= 35 ? 'Nobody knows what you are yet.' : `The town sees you as ${TYPE_WORDS[TYPES[topIndex(t)] ?? 'everyman']} in ${GENRE_WORDS[GENRES[topIndex(g)] ?? 'drama']}${leg > 70 ? ', and only that' : leg > 35 ? '' : ', loosely'}.`,
       saysYesTo: credits >= 3 && (kv[topKind] as number) >= 35 ? `They think you mostly do ${KIND_WORDS[KINDS[topKind] ?? 'studio']}s.` : null,
       legibility: legibilityBand(leg),
@@ -263,7 +266,7 @@ export class Game {
       drive: lastYear ? driveSentence(Number(lastYear.d.drive), true) : 'You want this.',
       agent: agent >= 0 ? `${personName(w.seed, agent)}, ${agencyKind(standingScore({ heat: p.get('heat', agent), prestige: p.get('prestige', agent), affection: p.get('affection', agent), notoriety: p.get('notoriety', agent) })) === 'big' ? 'a big agency' : 'a boutique'}` : null,
       team: teamLines(w),
-      companies: Array.from({ length: w.studios.count }, (_, s) => s).filter((s) => w.studios.get('playerOwned', s) === 1).map((s) => ({
+      companies: playerStudios(w).map((s) => ({
         id: s, name: studioName(w.seed, s), kind: STUDIO_KINDS[w.studios.get('kind', s)]?.name ?? 'studio',
         cash: Math.round(w.studios.get('cash', s) * 1000) / 1000, library: Math.round(w.studios.get('library', s) * 1000) / 1000,
         owner: w.studios.get('owner', s) > 0 ? studioName(w.seed, w.studios.get('owner', s) - 1) : null,
@@ -271,7 +274,8 @@ export class Game {
         riskShift: Math.round(w.studios.get('riskShift', s) * 100) / 100,
         // What the owner can interfere with: every unreleased film at the studio, with the
         // facts a boss reads before giving a note, firing a director, or killing a project.
-        films: Array.from({ length: w.films.count }, (_, f) => f).filter((f) => w.films.get('studio', f) === s && ([STAGE.development, STAGE.casting, STAGE.booked, STAGE.shooting, STAGE.post] as readonly number[]).includes(w.films.get('stage', f))).map((f) => {
+        // Unreleased films are the live list (world.ts), so this never walks the whole film history.
+        films: w.live.filter((f) => w.films.get('studio', f) === s && w.films.get('stage', f) !== STAGE.dead && w.films.get('stage', f) !== STAGE.released).map((f) => {
           const dir = w.films.get('director', f);
           return {
             film: f, title: titleOf(w, f), stage: STAGE_WORDS[w.films.get('stage', f)] ?? 'unknown',

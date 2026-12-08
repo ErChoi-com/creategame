@@ -9,7 +9,7 @@ import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { newFilm, newSequel, slate, fireDirector, fireChance, rewriteDraft, rewriteMomentumDelta, type FireFactors } from '../src/game/market.ts';
 import { ANIMATION_CHANCE, ANIMATION_MERCH_MULT, postQuarters, ratingBand, ratingScore, shootQuarters, totalProductionQuarters, voiceQuarters } from '../src/actor/animation.ts';
-import { ageMismatchPenalty, ageOdds, quartersFor } from '../src/actor/casting.ts';
+import { ageMismatchPenalty, ageOdds, ANIMATION_AGE_MISMATCH_MULT, quartersFor } from '../src/actor/casting.ts';
 import { expectedOpening } from '../src/actor/reception.ts';
 import { merchShare } from '../src/studio/books.ts';
 import { Purpose, Rng, stream } from '../src/core/rng.ts';
@@ -75,7 +75,7 @@ describe('animation voice roles', () => {
   it('scales the age-mismatch penalty to 0.15, with no Look gate and no age cliff in TS', () => {
     const live = ageMismatchPenalty(20, 30);
     expect(live).toBeGreaterThan(0);
-    expect(ageMismatchPenalty(20, 30, true)).toBeCloseTo(live * 0.15, 9);
+    expect(ageMismatchPenalty(20, 30, true)).toBeCloseTo(live * ANIMATION_AGE_MISMATCH_MULT, 9);
     expect(ageOdds(20, 30, true)).toBeGreaterThan(ageOdds(20, 30));
     // A 10-year gap is still playable in voice, not shut: the odds stay well above zero.
     expect(ageOdds(20, 30, true)).toBeGreaterThan(0.5);

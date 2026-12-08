@@ -36,8 +36,8 @@
  * assigns studios under it for free as normal.
  */
 import type { Rng } from '../core/rng.ts';
-import { isAbove, ownerOf, topOwner } from '../studio/companies.ts';
-import { STUDIO_KINDS } from '../studio/studios.ts';
+import { isAbove, ownerOf } from '../studio/companies.ts';
+import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { Company, saleChance } from './company.ts';
 import type { CompanyReads } from './company.ts';
 import { PLAYER } from './franchise_sale.ts';
@@ -81,16 +81,14 @@ export function playerStudios(r: CompanyReads): number[] {
   return out;
 }
 
-/** Every studio under `s` in the owner chain, not counting `s` itself. */
+/** Every studio under `s` in the owner chain, not counting `s` itself, in id order (Company.subsidiaries). */
 export function descendants(r: CompanyReads, s: number): number[] {
-  const out: number[] = [];
-  for (let t = 0; t < r.studios.count; t++) if (t !== s && isAbove(r.studios, s, t)) out.push(t);
-  return out;
+  return Company.forRow(r, s).subsidiaries.map((c) => c.id);
 }
 
-/** Whether the player ultimately controls this studio: its chain tops out at a player-owned studio. */
+/** Whether the player ultimately controls this studio: its chain tops out at a player-owned studio (Company.playerControlled). */
 export function playerControls(r: CompanyReads, s: number): boolean {
-  return isPlayerOwned(r.studios, topOwner(r.studios, s));
+  return Company.forRow(r, s).playerControlled;
 }
 
 /** Mark a studio and everything under it as player-owned (or not): a sale moves the whole subtree. */
@@ -141,13 +139,16 @@ export function companyBidUncapped(r: CompanyReads, s: number, year: number, buy
   return Company.forRow(r, s).uncappedBidFor(buyer, year, seed);
 }
 
-/** The best NPC bid for a company: the highest offer from a studio that is not the player's and not in its owner chain. */
+/** The best NPC bid for a company: the highest offer from a studio that is not the player's and not in its owner chain.
+ * The company is priced once; only each buyer's gain differs. */
 export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, seed = 0): { buyer: number; bid: number } | null {
+  const company = Company.forRow(r, s);
+  const value = company.value(year, seed);
   let best: { buyer: number; bid: number } | null = null;
   for (let b = 0; b < r.studios.count; b++) {
     if (b === s || isPlayerOwned(r.studios, b)) continue;
     if (isAbove(r.studios, b, s) || isAbove(r.studios, s, b)) continue;
-    const bid = companyBidFor(r, s, year, b, seed);
+    const bid = company.bidAt(b, value, seed);
     if (bid > 0 && (!best || bid > best.bid)) best = { buyer: b, bid };
   }
   return best;
@@ -172,26 +173,29 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
     if (isAbove(d.studios, buyer, studio) || isAbove(d.studios, studio, buyer)) return 'loop';
   }
 
-  const value = studioValue(d, studio, year, ctx.seed ?? 0);
-  const price = companyBidFor(d, studio, year, buyer, ctx.seed ?? 0);
+  const company = Company.forRow(d, studio);
+  const value = company.value(year, ctx.seed ?? 0);
+  const price = company.bidAt(buyer, value, ctx.seed ?? 0);
   const cause = ctx.cause >= 0 ? [ctx.cause] : [];
   const buyerCash = isPlayer ? d.people.get('cash', ctx.playerId) : d.studios.get('cash', buyer);
   /** The buyer as the log names it: the player's person id, else a studio id. */
   const bidder = isPlayer ? ctx.playerId : buyer;
+  const wasPlayerOwned = isPlayerOwned(d.studios, studio);
+  // The player is party to the sale when they buy, one of their studios buys, or the studio is theirs:
+  // history only shows events that name the player, so all three must carry them.
+  const actors = isPlayer || buyerIsPlayerStudio || wasPlayerOwned ? [ctx.playerId] : [];
 
   if (buyerCash < price) return 'cannot_afford';
   // Sellers grow wary of a buyer who flips companies (game/tendencies.ts): when the buyer
   // is the player or one of their studios, reluctance rises with how many companies they
   // have already bought or sold. An outside buyer pays no such premium.
-  const chance = Company.forRow(d, studio).saleChanceAt(price, year, ctx.seed ?? 0,
-    isPlayer || buyerIsPlayerStudio ? ctx.flips ?? 0 : 0);
+  const chance = company.saleChanceAt(price, value, isPlayer || buyerIsPlayerStudio ? ctx.flips ?? 0 : 0);
   if (!rng.chance(chance)) {
-    d.emit('company_sale_declined', isPlayer ? [ctx.playerId] : [], { studio, buyer: bidder, price, value, chance, player: isPlayer ? 1 : 0 }, cause);
+    d.emit('company_sale_declined', actors,{ studio, buyer: bidder, price, value, chance, player: isPlayer ? 1 : 0 }, cause);
     return 'declined';
   }
 
   const seller = ownerOf(d.studios, studio);
-  const wasPlayerOwned = isPlayerOwned(d.studios, studio);
   if (isPlayer) {
     addCash(d, 'person', ctx.playerId, -price);
     if (seller >= 0) addCash(d, 'studio', seller, price);
@@ -210,7 +214,7 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
     d.studios.set('owner', studio, buyer + 1);
   }
   d.studios.set('since', studio, year);
-  d.emit('company_sold', isPlayer ? [ctx.playerId] : [], { studio, buyer: bidder, seller, price, value, player: isPlayer ? 1 : 0, acquired: buyerIsPlayerStudio ? 1 : 0, subtree: Company.forRow(d, studio).subtree.length }, cause);
+  d.emit('company_sold', actors,{ studio, buyer: bidder, seller, price, value, player: isPlayer ? 1 : 0, acquired: buyerIsPlayerStudio ? 1 : 0, subtree: company.subtree.length }, cause);
   return 'sold';
 }
 
@@ -233,21 +237,25 @@ export function reparentStudio(d: CompanyWrites, buyer: number, target: number, 
   if (isAbove(d.studios, target, buyer)) return 'loop';
   d.studios.set('owner', target, buyer + 1);
   d.studios.set('since', target, year);
-  d.emit('company_moved', [], { studio: target, buyer, year }, ctx.cause >= 0 ? [ctx.cause] : []);
+  d.emit('company_moved', [ctx.playerId],{ studio: target, buyer, year }, ctx.cause >= 0 ? [ctx.cause] : []);
   return 'moved';
 }
 
+/** A prestige house's starting cash: what founding an empty media group costs (companyStartCost). */
+const PRESTIGE_START_CASH = STUDIO_KINDS.find((k) => k.key === 'prestige')?.startCash ?? 0;
+
 /**
  * What it costs to found a company of this kind: its kind's starting cash, which becomes its
- * capital, except a media group. A group's kind starting cash is $2,000M, the capital a world
- * is born with its groups holding, but an empty holding company needs no production capital:
- * it makes no films, holds no library, and earns only what its subsidiaries pay up. So
- * founding one costs $150M, the prestige price: incorporation plus an operating reserve,
- * the same as starting a prestige house, and the group starts with that $150M as its capital.
+ * capital, except a media group. A group's kind starting cash is the capital a world is born
+ * with its groups holding, but an empty holding company needs no production capital: it makes
+ * no films, holds no library, and earns only what its subsidiaries pay up. So founding one
+ * costs the prestige price: incorporation plus an operating reserve, the same as starting a
+ * prestige house, and the group starts with that as its capital.
  */
 export function companyStartCost(kind: number): number {
-  if (kind === 5) return 150;
-  return STUDIO_KINDS[kind]?.startCash ?? 0;
+  const k = STUDIO_KINDS[kind];
+  if (!k) return 0;
+  return makesFilms(kind) ? k.startCash : PRESTIGE_START_CASH;
 }
 
 /**

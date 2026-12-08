@@ -87,7 +87,11 @@ describe('a whole game', () => {
     // first decade 11.00). All of these are the aggregate economic drift the paragraphs above
     // describe, with no single mechanism: recorded as known faults, not fixed, and they may move
     // again with later tuning.
-    expect(failed).toEqual(['no runaway: stars', 'no collapse: stars', 'no creep: actor_heat_mean', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
+    // 2026-12-07 (code-quality audit of that series, no tuning changed): the heat-mean creep cleared
+    // again. The audit fixed money bugs that move this line: solvent studios no longer bust and lose
+    // their cash, the player's credit no longer counts a franchise twice, and a voice role no longer
+    // books the whole shoot. Stars and the prestige and affection falls stay, as above.
+    expect(failed).toEqual(['no runaway: stars', 'no collapse: stars', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

@@ -46,12 +46,12 @@
  * No binary gate on borrowing beyond the credit limit, and no static chance anywhere: a
  * loan inside the limit always goes through; a loan above it is refused, not rolled for.
  * Bankruptcy stays the exit when debt cannot be covered (playeractions FileBankruptcy,
- * and the studio bust in yearly.ts, which now also clears the studio's debt column and
- * counts the bankruptcy).
+ * and the studio bust in yearly.ts, which now also clears the studio's debt column and,
+ * when there was borrowed principal to write off, counts the default and the bankruptcy).
  *
  * No interest cap — a loan held long enough costs more in interest than the principal
  *   borrowed: chargeInterest charges rate × outstanding principal every year, with no
- *   ceiling on the total. The $34.3M of interest on an $11.7M loan in the Disney run was
+ *   ceiling on the total. The $34.3M of interest on an $11.7M loan in one playtest run was
  *   a problem because the loan was never repaid, not because interest was uncapped, so
  *   the fix is scheduled repayment, repossession and the pay-by term — not a cap. A
  *   borrower who pays on schedule amortises to zero by the pay-by year; one who misses
@@ -101,7 +101,7 @@
  *       value, subtree included) — a seized franchise reverts to its holding studio
  *       (playerOwned → 0), a seized studio becomes independent (playerOwned → 0,
  *       owner → 0, subtree included), exactly as bankruptcy already loses them;
- *     - a studio: its subsidiaries (same studio value) and slices of its own library
+ *     - a studio: its direct subsidiaries (each valued and taken with its own subtree) and slices of its own library
  *       (library / libraryDecay, taken only as far as the remainder needs — a slice,
  *       not the whole library). A studio's own franchises ride with the studio and are
  *       not picked off one by one: there is no creditor entity in the world to receive
@@ -111,11 +111,16 @@
  *   what was written off. The borrower keeps everything the small assets covered.
  */
 import { clamp } from '../core/util.ts';
+import { standingScore } from '../actor/standing.ts';
 import { libraryDecayFor, worldBooks } from '../studio/books.ts';
+import { ownerOf } from '../studio/companies.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
 import { latePaymentHistoryFactor, latePaymentRateAdd } from './tendencies.ts';
 import { addCash } from './cash.ts';
+import { Company, type CompanyReads } from './company.ts';
+import { isPlayerOwned } from './company_sale.ts';
+import { familyValue } from './franchise_sale.ts';
 
 export interface DebtProfile {
   /** What the entity's library will still earn, $M (0 for most people). */
@@ -141,10 +146,14 @@ export function repaymentRatio(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTot
   return p.borrowedTotal > 0 ? clamp(p.repaidTotal / p.borrowedTotal, 0, 1) : 1;
 }
 
+/** A real repayment record that is clean: something borrowed, and at least 90% of it repaid. */
+function cleanRecord(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal'>): boolean {
+  return p.borrowedTotal > 0 && repaymentRatio(p) >= 0.9;
+}
+
 export function historyFactor(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal' | 'defaults' | 'bankruptcies'> & { latePayments?: number }): number {
-  const ratio = repaymentRatio(p);
-  let f = 0.6 + 0.4 * ratio;
-  if (p.borrowedTotal > 0 && ratio >= 0.9) f += 0.25;
+  let f = 0.6 + 0.4 * repaymentRatio(p);
+  if (cleanRecord(p)) f += 0.25;
   f *= Math.pow(0.75, p.defaults) * Math.pow(0.5, p.bankruptcies);
   // A miss that was later repaid still counts: each late payment costs 5% of the factor.
   f *= latePaymentHistoryFactor(p.latePayments ?? 0);
@@ -162,12 +171,17 @@ export function creditLimit(p: DebtProfile): number {
   return Math.max(0, base * standingFactor(p.standing) * historyFactor(p) - Math.max(0, p.currentDebt));
 }
 
+/** How much of the whole limit (debt included) a loan of `amount` takes, 0–1: 1 with no limit at all. */
+function utilisation(p: DebtProfile, amount: number): number {
+  const totalLimit = creditLimit(p) + Math.max(0, p.currentDebt);
+  return totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
+}
+
 /** The yearly rate on a loan of `amount`, as a fraction (0.04–0.09 base, per world). */
 export function borrowRate(p: DebtProfile, amount: number, baseRate: number): number {
-  const totalLimit = creditLimit(p) + Math.max(0, p.currentDebt);
-  const utilisation = totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
-  const clean = p.borrowedTotal > 0 && repaymentRatio(p) >= 0.9 ? 1 : 0;
-  const raw = baseRate * (1 + 0.5 * utilisation + 0.25 * p.defaults + 0.5 * p.bankruptcies
+  const util = utilisation(p, amount);
+  const clean = cleanRecord(p) ? 1 : 0;
+  const raw = baseRate * (1 + 0.5 * util + 0.25 * p.defaults + 0.5 * p.bankruptcies
     + latePaymentRateAdd(p.latePayments ?? 0)
     - 0.2 * clean - 0.2 * clamp(p.standing, 0, 100) / 100);
   return clamp(raw, 0.03, 0.3);
@@ -200,6 +214,14 @@ function tableOf(d: DebtDraft, who: 'person' | 'studio'): DebtTable {
   return who === 'person' ? d.people : d.studios;
 }
 
+/** Clear a loan's agreed terms (pay-by year, rate, misses, renegotiation): the next loan negotiates them fresh. */
+function clearTerms(t: DebtTable, id: number): void {
+  t.set('debtDue', id, 0);
+  t.set('debtRate', id, 0);
+  t.set('debtMissed', id, 0);
+  t.set('debtReneg', id, 0);
+}
+
 /**
  * Take a loan: cash now, principal owed, and the agreed rate and pay-by year, both fixed
  * at this moment by negotiateLoan. The caller has already checked the amount against
@@ -217,10 +239,9 @@ export function borrow(d: DebtDraft, who: 'person' | 'studio', id: number, amoun
   t.set('debt', id, oldDebt + amount);
   t.set('borrowedTot', id, t.get('borrowedTot', id) + amount);
   if (oldDebt <= 0) {
+    clearTerms(t, id);
     t.set('debtDue', id, term.year + term.years);
     t.set('debtRate', id, encodeRate(term.rate));
-    t.set('debtMissed', id, 0);
-    t.set('debtReneg', id, 0);
   } else {
     t.set('debtDue', id, Math.max(t.get('debtDue', id), term.year + term.years));
     const oldRate = decodeRate(t.get('debtRate', id));
@@ -236,10 +257,8 @@ export function borrow(d: DebtDraft, who: 'person' | 'studio', id: number, amoun
  * record gets longer too, and defaults and bankruptcies shorten it. Never a flat term.
  */
 export function negotiateTerm(p: DebtProfile, amount: number): { years: number } {
-  const totalLimit = creditLimit(p) + Math.max(0, p.currentDebt);
-  const utilisation = totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
-  const clean = p.borrowedTotal > 0 && repaymentRatio(p) >= 0.9 ? 1 : 0;
-  const years = 5 + Math.round(10 * utilisation) + 5 * clean - 2 * p.defaults - 4 * p.bankruptcies;
+  const clean = cleanRecord(p) ? 1 : 0;
+  const years = 5 + Math.round(10 * utilisation(p, amount)) + 5 * clean - 2 * p.defaults - 4 * p.bankruptcies;
   return { years: clamp(years, TERM_MIN_YEARS, TERM_MAX_YEARS) };
 }
 
@@ -354,10 +373,13 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
     allowed: false, reason, amount, score, goal,
     features: features ?? { cashCover: 0, libraryRatio: 0, profitTrend: 0, genreFit: 0, debtUtil: 0, rate: 0, risk: 0, learned: 0 },
   });
-  const value = studioValue(r, target, year, seed);
-  const price = companyBidUncapped(r, target, year, buyer, seed);
-  const gain = value > 0 ? price / value : 0;
-  if (!(price > 0) || gain < 1.1) return no('gain below 1.1');
+  // The gain does not depend on the value, so a deal with no gain is refused before the
+  // subtree is priced; the price is then Company.uncappedBidFor's, value × gain.
+  const company = Company.forRow(r, target);
+  const gain = company.gain(buyer, seed);
+  if (gain < 1.1) return no('gain below 1.1');
+  const price = company.value(year, seed) * gain;
+  if (!(price > 0)) return no('gain below 1.1');
   const cash = Math.max(0, r.studios.get('cash', buyer));
   const shortfall = price - cash;
   if (shortfall <= 0) return no('cash covers it');
@@ -366,11 +388,10 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
   const limit = creditLimit(profile);
   const totalLimit = limit + Math.max(0, profile.currentDebt);
   if (!(totalLimit > 0)) return no('no credit headroom');
-  // Utilisation cap first: only the part of the shortfall that keeps utilisation under
-  // 50% of the total limit may be borrowed; the rest is not a loan, it is a no.
-  const amount = Math.min(shortfall, Math.max(0, ACQUISITION_MAX_UTIL * totalLimit - Math.max(0, profile.currentDebt)));
-  if (!(amount > 0)) return no('utilisation would exceed 50%');
-  if (amount < shortfall) return no('utilisation would exceed 50%');
+  // Utilisation cap first: the whole shortfall must fit under 50% of the total limit, or
+  // there is no loan at all — a part-loan would not buy the company either.
+  if (ACQUISITION_MAX_UTIL * totalLimit - Math.max(0, profile.currentDebt) < shortfall) return no('utilisation would exceed 50%');
+  const amount = shortfall;
   const loan = negotiateLoan(profile, amount, baseRate, year);
   const annualService = scheduledPayment(amount, loan.due, year, amount * loan.rate).total;
   const filmsPerYear = STUDIO_KINDS[r.studios.get('kind', buyer)]?.filmsPerYear ?? 3;
@@ -379,7 +400,7 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
   const tend = studioTendencies(seed, buyer, r.studios.get('kind', buyer));
   const features: AcquisitionFeatures = {
     cashCover: clamp(cash / price, 0, 1),
-    libraryRatio: clamp(studioLibraryValue(r, target, seed) / Math.max(1, price), 0, 1),
+    libraryRatio: clamp(company.libraryValue(seed) / Math.max(1, price), 0, 1),
     profitTrend: r.studios.get('usualRoi', target) > 0 ? clamp(r.studios.get('usualRoi', target) - 1, -1, 1) : 0,
     genreFit: clamp(gain / 2, 0, 1),
     debtUtil: clamp((Math.max(0, profile.currentDebt) + amount) / totalLimit, 0, 1),
@@ -414,12 +435,7 @@ export function payToDebt(d: DebtDraft, who: 'person' | 'studio', id: number, am
   if (paid <= 0) return 0;
   t.set('debt', id, t.get('debt', id) - paid);
   t.set('repaidTot', id, t.get('repaidTot', id) + paid);
-  if (t.get('debt', id) <= 0) {
-    t.set('debtDue', id, 0);
-    t.set('debtRate', id, 0);
-    t.set('debtMissed', id, 0);
-    t.set('debtReneg', id, 0);
-  }
+  if (t.get('debt', id) <= 0) clearTerms(t, id);
   return paid;
 }
 
@@ -428,18 +444,8 @@ export function payToDebt(d: DebtDraft, who: 'person' | 'studio', id: number, am
  * Clearing the debt clears the term with it: the next loan negotiates a fresh one.
  */
 export function repay(d: DebtDraft, who: 'person' | 'studio', id: number, amount: number): number {
-  const t = tableOf(d, who);
-  const paid = Math.max(0, Math.min(amount, t.get('cash', id), t.get('debt', id)));
-  if (paid <= 0) return 0;
-  addCash(d, who, id, -paid);
-  t.set('debt', id, t.get('debt', id) - paid);
-  t.set('repaidTot', id, t.get('repaidTot', id) + paid);
-  if (t.get('debt', id) <= 0) {
-    t.set('debtDue', id, 0);
-    t.set('debtRate', id, 0);
-    t.set('debtMissed', id, 0);
-    t.set('debtReneg', id, 0);
-  }
+  const paid = payToDebt(d, who, id, Math.min(amount, tableOf(d, who).get('cash', id)));
+  if (paid > 0) addCash(d, who, id, -paid);
   return paid;
 }
 
@@ -451,14 +457,15 @@ export function repay(d: DebtDraft, who: 'person' | 'studio', id: number, amount
  * what stops the meter is the loan ending — repaid on schedule, or repossessed at the
  * second miss or the pay-by year — not a ceiling on the total.
  * A debt with no stored rate (an old save, or a test that set the column directly) falls
- * back to the history-based rate for the year. Returns the interest charged, $M.
+ * back to the history-based rate for the year; the profile is only built then, so a world
+ * of borrowers on stored rates never prices anyone's holdings. Returns the interest charged, $M.
  */
-export function chargeInterest(d: DebtDraft, who: 'person' | 'studio', id: number, p: DebtProfile, baseRate: number): number {
+export function chargeInterest(d: DebtDraft, who: 'person' | 'studio', id: number, profile: () => DebtProfile, baseRate: number): number {
   const t = tableOf(d, who);
   const debt = Math.max(0, t.get('debt', id));
   if (debt <= 0) return 0;
   const stored = t.get('debtRate', id);
-  const rate = stored > 0 ? decodeRate(stored) : borrowRate({ ...p, currentDebt: debt }, debt, baseRate);
+  const rate = stored > 0 ? decodeRate(stored) : borrowRate({ ...profile(), currentDebt: debt }, debt, baseRate);
   const interest = debt * rate;
   if (!(interest > 0)) return 0;
   addCash(d, who, id, -interest);
@@ -472,10 +479,7 @@ export function writeOffDebt(d: DebtDraft, who: 'person' | 'studio', id: number)
   const debt = Math.max(0, t.get('debt', id));
   if (debt > 0) {
     t.set('debt', id, 0);
-    t.set('debtDue', id, 0);
-    t.set('debtRate', id, 0);
-    t.set('debtMissed', id, 0);
-    t.set('debtReneg', id, 0);
+    clearTerms(t, id);
     t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
     t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
   }
@@ -502,7 +506,8 @@ export interface RepossessResult {
 /**
  * Seize what the borrower owns, smallest-value first, only until the debt is covered.
  * A person loses their franchises (each reverts to its holding studio) and their studios
- * (each becomes independent, subtree included). A studio loses its subsidiaries and slices
+ * (each becomes independent, subtree included). A studio loses its direct subsidiaries (each
+ * with its subtree) and slices
  * of its own library — the library is divisible, so only the slice the remainder needs is
  * taken, never the whole library when a slice covers it. Whatever the seized assets do not
  * cover is written off. Repossession itself counts as a default; a write-off on top of it
@@ -513,31 +518,18 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
   const debt = Math.max(0, t.get('debt', id));
   const done = { covered: 0, writtenOff: 0, franchisesLost: 0, companiesLost: 0, libraryTaken: 0 };
   if (debt <= 0) return done;
-  type Asset = { kind: 'franchise' | 'studio' | 'library'; id: number; value: number };
-  const assets: Asset[] = [];
-  if (who === 'person' && id === playerId) {
-    // Only the player owns franchises or studios directly; an NPC's assets are none, so
-    // their default goes straight to the write-off below.
-    for (let k = 0; k < d.franchises.count; k++) {
-      if (d.franchises.get('playerOwned', k) !== 1) continue;
-      // A franchise its own studio holds rides with the studio: it is inside the studio's
-      // value, not a separate asset, so it is never counted (or taken) twice.
-      const holder = d.franchises.get('studio', k);
-      if (holder >= 0 && holder < d.studios.count && isPlayerOwned(d.studios, holder)) continue;
-      const v = familyValue(d, k, year);
-      if (v > 0) assets.push({ kind: 'franchise', id: k, value: v });
-    }
+  // Only the player owns franchises or studios directly; an NPC's assets are none, so
+  // their default goes straight to the write-off below.
+  const assets: Asset[] = who === 'person' ? (id === playerId ? playerAssets(d, year, seed) : []) : [];
+  if (who === 'studio') {
+    // Its direct subsidiaries, each with its own subtree riding with it, so no studio is
+    // listed (or counted) twice; then slices of its own library.
     for (let s = 0; s < d.studios.count; s++) {
-      if (!isPlayerOwned(d.studios, s)) continue;
-      const v = studioLibraryValue(d, s, seed) + studioFranchiseValue(d, s, year);
+      if (ownerOf(d.studios, s) !== id) continue;
+      const v = holdingsValue(d, s, year, seed);
       if (v > 0) assets.push({ kind: 'studio', id: s, value: v });
     }
-  } else if (who === 'studio') {
-    for (const s of descendants(d, id)) {
-      const v = studioLibraryValue(d, s, seed) + studioFranchiseValue(d, s, year);
-      if (v > 0) assets.push({ kind: 'studio', id: s, value: v });
-    }
-    const libValue = studioLibraryValue(d, id, seed);
+    const libValue = Company.forRow(d, id).libraryValue(seed);
     if (libValue > 0) assets.push({ kind: 'library', id, value: libValue });
   }
   assets.sort((a, b) => a.value - b.value);
@@ -552,7 +544,7 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
     } else if (a.kind === 'studio') {
       d.studios.set('playerOwned', a.id, 0);
       d.studios.set('owner', a.id, 0);
-      for (const sub of descendants(d, a.id)) d.studios.set('playerOwned', sub, 0);
+      for (const sub of Company.forRow(d, a.id).subsidiaries) d.studios.set('playerOwned', sub.id, 0);
       done.covered += a.value;
       done.companiesLost++;
     } else {
@@ -566,10 +558,7 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
   done.writtenOff = Math.max(0, debt - done.covered);
   if (done.writtenOff < 1e-6) done.writtenOff = 0;
   t.set('debt', id, 0);
-  t.set('debtDue', id, 0);
-  t.set('debtRate', id, 0);
-  t.set('debtMissed', id, 0);
-  t.set('debtReneg', id, 0);
+  clearTerms(t, id);
   t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
   if (done.writtenOff > 0) t.set('debtBankrupt', id, t.get('debtBankrupt', id) + 1);
   const visible = who === 'studio' || id === playerId || (d.near?.(id) ?? false);
@@ -593,7 +582,7 @@ export interface ServiceResult {
 }
 
 /**
- * One year of debt service for one borrower: capped interest, then the scheduled payment
+ * One year of debt service for one borrower: interest at the agreed rate (no cap), then the scheduled payment
  * from surplus cash (cash above `reserve`), then the consequences of a shortfall. A payment
  * that meets the scheduled principal slice is on time and clears the miss count; a shortfall
  * counts as missed. The first miss renegotiates the term once (three more years, no asset
@@ -603,22 +592,17 @@ export interface ServiceResult {
  * player always and for an NPC only when they are near the player (studios are world-level
  * and always logged, as their busts are).
  */
-export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: number, p: DebtProfile, baseRate: number, year: number, seed: number, reserve: number, playerId: number): ServiceResult {
+export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: number, profile: () => DebtProfile, baseRate: number, year: number, seed: number, reserve: number, playerId: number): ServiceResult {
   const t = tableOf(d, who);
   const debt0 = Math.max(0, t.get('debt', id));
   const none: ServiceResult = { interest: 0, paid: 0, scheduled: 0, missed: 0, renegotiated: false, repossessed: false };
   if (debt0 <= 0) {
-    if (t.get('debtDue', id) !== 0 || t.get('debtRate', id) !== 0 || t.get('debtMissed', id) !== 0 || t.get('debtReneg', id) !== 0) {
-      t.set('debtDue', id, 0);
-      t.set('debtRate', id, 0);
-      t.set('debtMissed', id, 0);
-      t.set('debtReneg', id, 0);
-    }
+    if (t.get('debtDue', id) !== 0 || t.get('debtRate', id) !== 0 || t.get('debtMissed', id) !== 0 || t.get('debtReneg', id) !== 0) clearTerms(t, id);
     return none;
   }
   const isPlayer = who === 'person' && id === playerId;
   const nearPerson = who === 'person' && (d.near?.(id) ?? false);
-  const interest = chargeInterest(d, who, id, p, baseRate);
+  const interest = chargeInterest(d, who, id, profile, baseRate);
   if (isPlayer && interest > 0) {
     d.emit('interest', [id], { interest: Math.round(interest * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
   }
@@ -654,13 +638,44 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
 
 // ---- profiles: the same shape, filled from each entity's own tracked facts ----------
 
-import { standingScore } from '../actor/standing.ts';
-import { companyBidUncapped, descendants, isPlayerOwned, studioFranchiseValue, studioLibraryValue, studioValue, type CompanyReads } from './company_sale.ts';
-import { familyValue } from './franchise_sale.ts';
+type Asset = { kind: 'franchise' | 'studio' | 'library'; id: number; value: number };
 
-type HistoryCols = { get(col: 'debt' | 'borrowedTot' | 'repaidTot' | 'debtDefaults' | 'debtBankrupt', row: number): number };
+/**
+ * What a company and everything under it hold beyond cash: every row's library present value
+ * plus the universes anywhere in the subtree, read in one pass over the franchises. This is
+ * what a lender lends against and seizes; cash is not counted.
+ */
+function holdingsValue(r: CompanyReads, s: number, year: number, seed: number): number {
+  const c = Company.forRow(r, s);
+  return c.subtree.reduce((sum, x) => sum + x.libraryValue(seed), 0)
+    + c.subtreeHeads.reduce((sum, k) => sum + familyValue(r, k, year), 0);
+}
 
-function history(t: HistoryCols, id: number): Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal' | 'defaults' | 'bankruptcies' | 'currentDebt'> {
+/**
+ * What the player owns directly, each valued once: the top studio of every chain they own
+ * (its subtree rides with it, so a subsidiary is never a second asset), and every franchise
+ * they own that none of their studios holds (one a studio holds is inside that studio's value).
+ */
+function playerAssets(r: CompanyReads, year: number, seed: number): Asset[] {
+  const out: Asset[] = [];
+  for (let s = 0; s < r.studios.count; s++) {
+    if (!isPlayerOwned(r.studios, s)) continue;
+    const up = ownerOf(r.studios, s);
+    if (up >= 0 && isPlayerOwned(r.studios, up)) continue;
+    const v = holdingsValue(r, s, year, seed);
+    if (v > 0) out.push({ kind: 'studio', id: s, value: v });
+  }
+  for (let k = 0; k < r.franchises.count; k++) {
+    if (r.franchises.get('playerOwned', k) !== 1) continue;
+    const holder = r.franchises.get('studio', k);
+    if (holder >= 0 && holder < r.studios.count && isPlayerOwned(r.studios, holder)) continue;
+    const v = familyValue(r, k, year);
+    if (v > 0) out.push({ kind: 'franchise', id: k, value: v });
+  }
+  return out;
+}
+
+function history(t: Pick<DebtTable, 'get'>, id: number): Pick<DebtProfile, 'borrowedTotal' | 'repaidTotal' | 'defaults' | 'bankruptcies' | 'currentDebt'> {
   return {
     borrowedTotal: t.get('borrowedTot', id), repaidTotal: t.get('repaidTot', id),
     defaults: t.get('debtDefaults', id), bankruptcies: t.get('debtBankrupt', id),
@@ -669,47 +684,36 @@ function history(t: HistoryCols, id: number): Pick<DebtProfile, 'borrowedTotal' 
 }
 
 /**
- * A person's profile. Library value is what they own: their studios' libraries plus their
- * franchises' value (both player-only flags in this engine, so an NPC with neither borrows
- * on standing, cash flow and star years alone). Cash flow is this year's income.
+ * A person's profile. Library value is what they own, each asset once (playerAssets): their
+ * studio chains and the franchises none of those studios hold. Ownership is a player-only flag
+ * in this engine, so an NPC borrows on standing, cash flow and star years alone. Cash flow is
+ * this year's income.
  */
 export function personProfile(r: CompanyReads, id: number, year: number, seed = 0, playerId = -1, latePayments = 0): DebtProfile {
   const p = r.people;
-  // Owned assets are the player's own (the playerOwned flags name the player, not any
-  // person): an NPC's library value is 0, and they borrow on standing and cash flow alone.
-  let libraryValue = 0;
-  if (id === playerId) {
-    for (let s = 0; s < r.studios.count; s++) {
-      if (isPlayerOwned(r.studios, s)) libraryValue += studioLibraryValue(r, s, seed) + studioFranchiseValue(r, s, year);
-    }
-    for (let k = 0; k < r.franchises.count; k++) {
-      if (r.franchises.get('playerOwned', k) === 1) libraryValue += familyValue(r, k, year);
-    }
-  }
+  const libraryValue = id === playerId ? playerAssets(r, year, seed).reduce((sum, a) => sum + a.value, 0) : 0;
   return {
     libraryValue,
     standing: standingScore({ heat: p.get('heat', id), prestige: p.get('prestige', id), affection: p.get('affection', id), notoriety: p.get('notoriety', id) }),
     cashFlow: Math.max(0, p.get('yIncome', id)),
     starYears: p.get('leadYears', id),
     latePayments: id === playerId ? latePayments : 0,
-    ...history(p as unknown as HistoryCols, id),
+    ...history(p, id),
   };
 }
 
 /**
- * A studio's (or media group's, or company's) profile. Library value is its own library
- * plus its universes plus everything under it in the owner chain; a media group with no
- * library of its own still borrows on its subsidiaries. Standing is its prestige shifted
- * onto 0–100; cash flow is its library income.
+ * A studio's (or media group's, or company's) profile. Library value is its holdings: its own
+ * library and universes plus everything under it in the owner chain (holdingsValue); a media
+ * group with no library of its own still borrows on its subsidiaries. Standing is its prestige
+ * shifted onto 0–100; cash flow is its library income.
  */
 export function studioProfile(r: CompanyReads, s: number, year: number, seed = 0): DebtProfile {
-  let libraryValue = studioLibraryValue(r, s, seed) + studioFranchiseValue(r, s, year);
-  for (const t of descendants(r, s)) libraryValue += studioLibraryValue(r, t, seed) + studioFranchiseValue(r, t, year);
   return {
-    libraryValue,
+    libraryValue: holdingsValue(r, s, year, seed),
     standing: clamp(50 + r.studios.get('prestige', s), 0, 100),
     cashFlow: Math.max(0, r.studios.get('library', s)),
     starYears: 0,
-    ...history(r.studios as unknown as HistoryCols, s),
+    ...history(r.studios, s),
   };
 }

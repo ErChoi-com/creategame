@@ -15,6 +15,8 @@ import { worldBooks } from '../src/studio/books.ts';
 import { familyValue } from '../src/game/franchise_sale.ts';
 import { studioFranchiseValue, studioLibraryValue } from '../src/game/company_sale.ts';
 import { yearOf } from '../src/game/world.ts';
+import { Company } from '../src/game/company.ts';
+import { rootOf } from '../src/game/series.ts';
 
 const BASE_RATE = 0.06;
 
@@ -160,7 +162,27 @@ describe('studios and NPCs borrow on the same system', () => {
     expect(d.studios.get('interestPaid', st)).toBeGreaterThan(0);
   });
 
-  it('an NPC person in trouble borrows to cover the shortfall', () => {
+  // Guards the old two-test bust: a principal above the library's worth busted the studio
+  // and wiped its cash even when that cash covered the principal. Solvency is one net test.
+  it('a studio whose cash covers its principal is not busted, however small its library', () => {
+    const g = richGame();
+    const d = new WorldDraft(g.state);
+    const st = 0;
+    const floor = Company.forRow(d, st).operatingFloor;
+    expect(floor).toBeGreaterThan(4);
+    const year = yearOf(g.state.q);
+    // Cash at the operating floor: nothing above the reserve, so no sweep and no payout.
+    d.studios.set('cash', st, floor);
+    d.studios.set('library', st, 0.01);
+    d.studios.set('debt', st, floor / 4);
+    d.studios.set('borrowedTot', st, floor / 4);
+    d.studios.set('debtDue', st, year + 10);
+    worldTurn(d, 7);
+    expect(d.studios.get('cash', st)).toBeGreaterThan(0);
+    expect(d.studios.get('debt', st)).toBeGreaterThan(0);
+  });
+
+    it('an NPC person in trouble borrows to cover the shortfall', () => {
     const g = richGame();
     const d = new WorldDraft(g.state);
     // A working actor with standing but no cash: pick one with heat, set them broke.
@@ -232,7 +254,7 @@ describe('loan terms and scheduled repayment', () => {
     expect(borrowRate(worse, 2, worldBooks(7).interest)).toBeGreaterThan(loan.rate);
     const d = new WorldDraft(g.state);
     d.people.set('cash', pid, 1);
-    const res = serviceDebt(d, 'person', pid, worse, worldBooks(7).interest, year, 7, 0, pid);
+    const res = serviceDebt(d, 'person', pid, () => worse, worldBooks(7).interest, year, 7, 0, pid);
     expect(res.renegotiated).toBe(false);
     expect(res.repossessed).toBe(false);
     // The term is the agreed one, and the interest is the agreed rate — not the worse
@@ -255,7 +277,7 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('borrowedTot', pid, 11.7);
     const prof = personProfile(d, pid, 2032, 7, pid);
     const rate = borrowRate({ ...prof, currentDebt: 11.7 }, 11.7, BASE_RATE);
-    for (let y = 0; y < 65; y++) chargeInterest(d, 'person', pid, prof, BASE_RATE);
+    for (let y = 0; y < 65; y++) chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
     // Yearly interest on the outstanding principal at the agreed rate, every year, no ceiling.
     expect(d.people.get('interestPaid', pid)).toBeCloseTo(65 * 11.7 * rate, 2);
     expect(d.people.get('interestPaid', pid)).toBeGreaterThan(11.7);
@@ -304,7 +326,7 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('debt', pid, 10);
     d.people.set('borrowedTot', pid, 10);
     d.people.set('debtDue', pid, year + 10);
-    const res = serviceDebt(d, 'person', pid, personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const res = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(res.missed).toBe(0);
     expect(res.renegotiated).toBe(false);
     expect(res.repossessed).toBe(false);
@@ -323,13 +345,13 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('debt', pid, 5);
     d.people.set('borrowedTot', pid, 5);
     d.people.set('debtDue', pid, year + 10);
-    const first = serviceDebt(d, 'person', pid, personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const first = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(first.missed).toBe(1);
     expect(first.renegotiated).toBe(true);
     expect(first.repossessed).toBe(false);
     expect(d.people.get('debtDue', pid)).toBe(year + 13);
     expect(d.people.get('debt', pid)).toBeCloseTo(5, 9);
-    const second = serviceDebt(d, 'person', pid, personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const second = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(second.missed).toBe(2);
     expect(second.repossessed).toBe(true);
     // Nothing to seize, so the whole debt is written off as a default and a bankruptcy.
@@ -415,7 +437,31 @@ describe('repossession takes the smallest assets first, and only enough to cover
     expect(d.people.get('debt', pid)).toBe(0);
   });
 
-  it('a studio in default loses slices of its own library, not the whole library', () => {
+  // Guards a double count: a franchise the player owns that their own studio holds is inside
+  // that studio's value, so it must not be added to their credit a second time.
+  it("a franchise the player's own studio holds counts once in their credit", () => {
+    const g = richGame();
+    const pid = g.state.player.id;
+    g.perform('company:start:0');
+    const s = (g.status() as { companies: { id: number }[] }).companies[0]!.id;
+    const d = new WorldDraft(g.state);
+    const year = yearOf(g.state.q);
+    let k = -1;
+    for (let j = 0; j < d.franchises.count; j++) {
+      if (rootOf(d, j) === j && familyValue(d, j, year) > 0.5) { k = j; break; }
+    }
+    expect(k).toBeGreaterThanOrEqual(0);
+    d.franchises.set('studio', k, s);
+    d.franchises.set('playerOwned', k, 1);
+    const own = studioLibraryValue(d, s, 7) + studioFranchiseValue(d, s, year);
+    let others = 0;
+    for (let j = 0; j < d.franchises.count; j++) {
+      if (j !== k && d.franchises.get('playerOwned', j) === 1 && d.franchises.get('studio', j) !== s) others += familyValue(d, j, year);
+    }
+    expect(personProfile(d, pid, year, 7, pid).libraryValue).toBeCloseTo(own + others, 6);
+  });
+
+    it('a studio in default loses slices of its own library, not the whole library', () => {
     const g = richGame();
     const d = new WorldDraft(g.state);
     const year = yearOf(g.state.q);

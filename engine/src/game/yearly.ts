@@ -212,13 +212,12 @@ export function life(d: WorldDraft, seed: number): void {
     if (isPlayer) changeLiving(d, m.floor); // a creditor's cut is felt like any other
     else setFloor(d, i, m.floor);
     p.set('peakCash', i, Math.max(p.get('peakCash', i), m.cash));
-    // One year of debt service, for everyone who owes (game/debt.ts): capped interest, then
+    // One year of debt service, for everyone who owes (game/debt.ts): interest at the agreed rate, then
     // the scheduled payment from surplus cash — a year's living costs stay in hand for the
     // player, the floor for everyone else — then a missed payment renegotiates the term
     // once, and a second miss or the pay-by year repossesses. The player is not exempt.
-    const profAll = personProfile(d, i, year, seed, pl.id, pl.tendencies.latePayments);
     const spent = isPlayer ? spendingPaid(before, gross, pl.team) : 0;
-    const svc = serviceDebt(d, 'person', i, profAll, worldBooks(seed).interest, year, seed, isPlayer ? Math.max(0.1, spent) : Math.max(0.1, m.floor), pl.id);
+    const svc = serviceDebt(d, 'person', i, () => personProfile(d, i, year, seed, pl.id, pl.tendencies.latePayments), worldBooks(seed).interest, year, seed, isPlayer ? Math.max(0.1, spent) : Math.max(0.1, m.floor), pl.id);
     // A missed scheduled payment is a fact about the borrower, not just this loan: it counts
     // toward the player's tendency (game/tendencies.ts), so a miss that is later repaid still
     // costs on the next loan, where the dollar totals alone would forget it. One per year.
@@ -470,6 +469,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const depth = order.map((st) => Company.forRow(d, st).depth);
   order.sort((a, b) => (depth[b] as number) - (depth[a] as number) || a - b);
   const received = new Float64Array(s.size);
+  const pid = player(d).id;
   for (const st of order) {
     // A studio's trouble fades as a person's does (interactions-plan §3a).
     setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) * NOTORIETY_DECAY);
@@ -494,15 +494,14 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     s.set('spendLast', st, studioSpend[st] as number);
     // Debt service on borrowed principal (game/debt.ts): the same shared system as a
     // person's, at the studio's own history-based rate — not the flat world rate above,
-    // which is only the overdraft on negative cash. Capped interest, then the scheduled
+    // which is only the overdraft on negative cash. Interest at the agreed rate, then the scheduled
     // payment from cash above the operating reserve the payout keeps, then a missed
     // payment renegotiates once and a second miss or the pay-by year repossesses. The
     // year-end books do NOT borrow to cover a shortfall: a studio's negative cash is its
     // borrowing already (studio books charge interest on it), and a solvent one stays
     // negative, as the books test expects. Explicit borrowing happens in the slate, where
     // a studio needs cash to make its films (market.ts slate).
-    const sProf = studioProfile(d, st, year, seed);
-    const svc = serviceDebt(d, 'studio', st, sProf, wb.interest, year, seed, wb.reserveYears * Math.max(studioSpend[st] as number, startCash), player(d).id);
+    const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, wb.reserveYears * Math.max(studioSpend[st] as number, startCash), pid);
     const debtInterest = svc.interest;
     const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, wb.payout);
     addCash(d, 'studio', st, -paid);
@@ -523,10 +522,10 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       addCash(d, 'studio', owner, paid - toDebt);
       received[owner] = (received[owner] as number) + (paid - toDebt);
     } else {
-      if (playerOwned && paid > 0 && player(d).id >= 0) {
-        const toDebt = payToDebt(d, 'person', player(d).id, paid);
-        if (toDebt > 0) d.emit('repaid', [player(d).id], { amount: Math.round(toDebt * 1000) / 1000, debt: Math.round(p.get('debt', player(d).id) * 1000) / 1000 });
-        addCash(d, 'person', player(d).id, paid - toDebt);
+      if (playerOwned && paid > 0 && pid >= 0) {
+        const toDebt = payToDebt(d, 'person', pid, paid);
+        if (toDebt > 0) d.emit('repaid', [pid], { amount: Math.round(toDebt * 1000) / 1000, debt: Math.round(p.get('debt', pid) * 1000) / 1000 });
+        addCash(d, 'person', pid, paid - toDebt);
       }
       if (up > 0) {
         const toDebt = payToDebt(d, 'studio', owner, up);
@@ -537,8 +536,11 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // Borrowing is limited by what the library will still earn (studio-economy-plan §3, phase 2). A studio owing more
     // than that is bankrupt: its creditors take the library and write off the rest, and it starts again with nothing,
     // making fewer films until it earns its way back. Debt never compounds without end.
+    // What it owes is one net figure: borrowed principal plus any overdraft, less cash in hand. One test, so a
+    // solvent studio whose cash covers its principal is never busted (and its cash wiped), and an overdraft and a
+    // principal that each fit under the library but not together are not missed.
     const worth = company.libraryValue(seed);
-    const debt = -s.get('cash', st);
+    const debt = Math.max(0, s.get('debt', st)) - s.get('cash', st);
     // Before that, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has the
     // cash and the library is worth more than what that costs it. Otherwise it lets it fall.
     const short = debt - worth;
@@ -546,29 +548,19 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       addCash(d, 'studio', owner, -short);
       addCash(d, 'studio', st, short);
       d.emit('company_rescued', [], { studio: st, owner, year, paid: r1(short) });
-    } else if (short > 0 && playerOwned && player(d).id >= 0 && p.get('cash', player(d).id) >= short && worth > short) {
+    } else if (short > 0 && playerOwned && pid >= 0 && p.get('cash', pid) >= short && worth > short) {
       // A player-owned studio asks its owner the same question, and the owner is the player: they pay
       // off what the library cannot cover, when they have the cash and the library is worth more than
       // that costs them. The event's owner is the player's person id, not a studio id.
-      addCash(d, 'person', player(d).id, -short);
+      addCash(d, 'person', pid, -short);
       addCash(d, 'studio', st, short);
-      d.emit('company_rescued', [], { studio: st, owner: player(d).id, year, paid: r1(short), playerOwned: 1 });
-    } else if (debt > worth) {
+      d.emit('company_rescued', [], { studio: st, owner: pid, year, paid: r1(short), playerOwned: 1 });
+    } else if (short > 0) {
       s.set('library', st, 0);
       setCash(d, 'studio', st, 0);
       writeOffDebt(d, 'studio', st);
       setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
       d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(debt), library: r1(worth) });
-    }
-    // Borrowed principal can bust a studio even when its cash is not negative: a
-    // principal larger than the library is worth is written off the same way.
-    if (s.get('debt', st) > worth) {
-      const principal = s.get('debt', st);
-      s.set('library', st, 0);
-      setCash(d, 'studio', st, 0);
-      writeOffDebt(d, 'studio', st);
-      setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
-      d.emit('studio_bankrupt', [], { studio: st, year, debt: r1(principal), library: r1(worth) });
     }
     studioCashTotal += s.get('cash', st);
     // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company

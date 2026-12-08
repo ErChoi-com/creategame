@@ -635,6 +635,10 @@ export function release(d: WorldDraft, seed: number): void {
       spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
     });
     const isAnimation = f.get('animation', film) === 1;
+    const countMade = (): void => setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
+      filmsTaken: x.tendencies.filmsTaken + 1,
+      animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
+    }) }));
     const known: ReceptionInputs = {
       script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
       staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window, isAnimation,
@@ -755,14 +759,9 @@ export function release(d: WorldDraft, seed: number): void {
         if (kind === 'prestige' || kind === 'indie') flags |= 8;
         if (b === 0) flags |= 16;
         p.set('yFlags', i, flags);
-        if (i === player(d).id) {
-          // What the player actually works in (game/tendencies.ts): every counted release
-          // teaches the slate what they make — animation share, and nothing else.
-          setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
-            filmsTaken: x.tendencies.filmsTaken + 1,
-            animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
-          }) }));
-        }
+        // What the player actually works in (game/tendencies.ts): every counted release
+        // teaches the slate what they make — animation share, and nothing else.
+        if (i === player(d).id) countMade();
       }
       // On your own film the profit is already yours: there is no back end to pay on top (§7.10).
       const points = yours ? 0 : c.get('points', row);
@@ -805,12 +804,7 @@ export function release(d: WorldDraft, seed: number): void {
     if (dir >= 0) {
       // Directing counts too, when the player did not also act in it (the cast loop above
       // already counted that case): a directed film is a film they made.
-      if (isPlayer(d, dir) && !biggest.has(dir)) {
-        setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
-          filmsTaken: x.tendencies.filmsTaken + 1,
-          animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
-        }) }));
-      }
+      if (isPlayer(d, dir) && !biggest.has(dir)) countMade();
       const isDisowned = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0;
       const holdsFinalCut = (f.get('honours', film) & FILM_FLAGS.finalCut) !== 0;
       const commercialCut = (f.get('honours', film) & FILM_FLAGS.commercialCut) !== 0;

@@ -277,7 +277,9 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   const visitors = team.reduce((sum, m, n) => sum + fee('lead', budget, standingScore(standingOf(faces[n]!)) / 100, 0) * holdOn(w, m, studio), 0);
   const demand = w.genreHeat[w.franchises.get('genre', k)] ?? 50;
   const mkt = calculateMarketingShare(budget, tend.marketingPush);
-  const inputs = { budget, starPower: star, demand };
+  // A sequel inherits its series' medium (market.ts nextFilm), so its forecast does too.
+  const last = w.franchises.get('last', k) - 1;
+  const inputs = { budget, starPower: star, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
   // A film greenlit now comes out in about six quarters.
   const series = seriesPull(w, k, { installment: w.franchises.get('installments', k) + 1, release: w.q + 6, budget, lead, spinoff: false, team });
   const open = expectedOpening({ ...inputs, starPower: draw, series }, mkt);

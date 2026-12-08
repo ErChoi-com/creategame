@@ -150,7 +150,8 @@ export function fromSave(s: SaveFile): World {
   const people = clampPlayerSpending(Table.restore(PEOPLE, x.people as Snap), saved.id);
   const player: PlayerState = Object.freeze({
     ...saved, team: teamFor(saved, people), named: saved.named ?? [], directing: saved.directing ?? [],
-    tendencies: saved.tendencies ?? NO_TENDENCIES,
+    // Any count a save predates reads 0, not undefined.
+    tendencies: { ...NO_TENDENCIES, ...saved.tendencies },
     inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
   });
   return Object.freeze({

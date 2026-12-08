@@ -23,8 +23,8 @@ type Range = readonly [number, number];
  * LAST year (overheadRate / studioOverhead below): a studio that spent a lot still burns this
  * year even if it makes nothing now, because the staff, leases and deals were signed last year.
  * The rate itself is drawn per world and kind, then jittered a little each year (never outside
- * this range). A media group releases nothing of its own, so its rate is 0 and it pays the
- * overhead floor only (companies-plan §3).
+ * this range). A media group releases nothing of its own, so its rate is 0, and it keeps no
+ * operating floor (game/company.ts MediaGroup), so it pays no overhead at all (companies-plan §3).
  */
 export const KIND_BOOK_RANGES: readonly { readonly libraryShare: Range; readonly overhead: Range }[] = [
   { libraryShare: [0.015, 0.03], overhead: [0.04, 0.08] },
@@ -88,10 +88,10 @@ export function overheadRate(seed: number, kind: number, studio: number, year: n
  * One studio's overhead this year, $M: the jittered rate times what it spent making films
  * last year — a studio that spent a lot still burns this year even if it makes nothing now,
  * because the staff, leases and deals were signed last year — with a floor of 0.5% of its
- * kind's starting cash, so a studio that spent nothing last year still pays a small base.
- * A media group spends nothing, so it pays the floor only. One formula, no new tables:
- * last year's spend is the studio's own `spendLast` column, the rate is the kind's drawn
- * overhead range, and the floor is a share of the starting cash yearly.ts already tracks.
+ * operating floor (`startCash`: Company.operatingFloor, its kind's starting cash), so a studio
+ * that spent nothing last year still pays a small base. A media group has a 0 rate and a 0
+ * operating floor, so it pays nothing. One formula, no new tables: last year's spend is the
+ * studio's own `spendLast` column and the rate is the kind's drawn overhead range.
  */
 export function studioOverhead(seed: number, kind: number, studio: number, year: number, spendLast: number, startCash: number): number {
   return Math.max(overheadRate(seed, kind, studio, year) * Math.max(0, spendLast), OVERHEAD_FLOOR_SHARE * Math.max(0, startCash));

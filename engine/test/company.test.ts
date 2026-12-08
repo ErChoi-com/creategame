@@ -143,6 +143,16 @@ describe('the one company sale path', () => {
     expect(w.people.get('cash', 9)).toBeGreaterThan(100000);
   });
 
+  // Guards the split of gain from value: pricing the company once must pick the same buyer and bid as asking each buyer in turn.
+  it('the best buyer is the highest of every rival’s own bid', () => {
+    const w = world();
+    w.studios.set('cash', 0, 1e9);
+    const seed = seedWhereGain();
+    const bids = [0, 2].map((b) => ({ buyer: b, bid: companyBidFor(w, 1, 2041, b, seed) })).filter((x) => x.bid > 0);
+    const top = bids.reduce((a, b) => (b.bid > a.bid ? b : a));
+    expect(bestBuyerForStudio(w, 1, 2041, seed)).toEqual(top);
+  });
+
   it('a media group is a Company too: forRow returns the right subclass by kind', () => {
     const w = world();
     expect(Company.forRow(w, 1)).toBeInstanceOf(Studio);

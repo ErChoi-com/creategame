@@ -108,6 +108,13 @@ export function withTendencies(t: PlayerTendencies, patch: Partial<PlayerTendenc
   return { ...t, ...patch };
 }
 
+/** Add counts to a tendencies profile: every field is a running count or sum, so a new fact only ever adds. */
+export function addTendencies(t: PlayerTendencies, add: Partial<PlayerTendencies>): PlayerTendencies {
+  const out: Record<string, number> = { ...t };
+  for (const [k, v] of Object.entries(add)) out[k] = (out[k] ?? 0) + (v ?? 0);
+  return out as unknown as PlayerTendencies;
+}
+
 // ---- the feedback loops: each takes a tendency and returns a shift, never a verdict ------
 
 /**

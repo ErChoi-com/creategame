@@ -358,7 +358,7 @@ function mergeActions(rows: ActionRow[]): string[] {
   for (const r of rows) {
     const base = r.id.endsWith(':animated') ? r.id.slice(0, -':animated'.length) : r.id;
     const cut = base.lastIndexOf(':');
-    const key = cut === -1 ? base : `${base.slice(0, cut)}|${r.cost}`;
+    const key = `${cut === -1 ? base : base.slice(0, cut)}|${r.cost}`;
     (clusters.get(key) ?? clusters.set(key, []).get(key)!).push(r);
   }
   const lines: string[] = [];
@@ -370,7 +370,9 @@ function mergeActions(rows: ActionRow[]): string[] {
     const identical = members.every((r) => r.label === members[0]!.label);
     if (members.length < 2 || (!identical && members.length < 3) || head + tail < 2) { members.forEach((r) => lines.push(single(r))); continue; }
     const mids = words.map((w) => w.slice(head, w.length - tail).join(' '));
-    const prefix = members.map((r) => r.id).reduce((a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return a.slice(0, n); });
+    const common = members.map((r) => r.id).reduce((a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return a.slice(0, n); });
+    // Cut back to a ':' so each variant is whole id parts (`cast:{12|13}`, not `cast:1{2|3}`), unless the prefix is itself an id (`pitch{|:animated}`).
+    const prefix = members.some((r) => r.id === common) ? common : common.slice(0, common.lastIndexOf(':') + 1);
     const variants = members.map((r) => r.id.slice(prefix.length));
     const mid = mids.some((m) => m) ? ` {${mids.join('|')}}` : '';
     lines.push(`${prefix}{${variants.join('|')}} — ${words[0]!.slice(0, head).join(' ')}${mid} ${words[0]!.slice(words[0]!.length - tail).join(' ')} — ${members[0]!.cost}`.replace(/ {2,}/g, ' '));

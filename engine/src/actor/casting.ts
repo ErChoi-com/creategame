@@ -7,8 +7,11 @@
 import { clamp, positivePart, sigmoid } from '../core/util.ts';
 import { gatekeeperScore, GATEKEEPERS, type Gatekeeper, type Standing } from './standing.ts';
 
+/** Age-mismatch penalty scale for voice roles (part-09 §9 animation; Python ANIMATION_AGE_MISMATCH_MULT). */
+export const ANIMATION_AGE_MISMATCH_MULT = 0.15;
+
 /** Playing far from your age costs; playing younger costs 1.6× more (§4.4). A voice role
- * costs 0.15× that (animation.ts ANIMATION_AGE_MISMATCH_MULT): nobody sees the actor, so
+ * costs ANIMATION_AGE_MISMATCH_MULT of that: nobody sees the actor, so
  * the age on the page barely matters. There is no Look gate and no age cliff in TS at all
  * (casting.ts header: the hard gates were cut) — the scaled penalty is the whole effect. */
 export function ageMismatchPenalty(charAge: number, age: number, isAnimation = false): number {
@@ -16,7 +19,7 @@ export function ageMismatchPenalty(charAge: number, age: number, isAnimation = f
   if (d <= 4) return 0;
   let p = 2.2 * Math.pow(d - 4, 1.35);
   if (charAge < age) p *= 1.6;
-  if (isAnimation) p *= 0.15;
+  if (isAnimation) p *= ANIMATION_AGE_MISMATCH_MULT;
   return Math.min(p, 70);
 }
 

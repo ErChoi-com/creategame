@@ -10,7 +10,7 @@ import { GENRES } from '../actor/persona.ts';
 import { genreTrait } from '../genre/traits.ts';
 import { worldBooks } from '../studio/books.ts';
 import { clamp } from '../core/util.ts';
-import { postQuarters } from '../actor/animation.ts';
+import { partQuarters, postQuarters } from '../actor/animation.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
@@ -143,7 +143,8 @@ export function onBooked(d: WorldDraft, castRow: number, film: number, directing
   const f = d.films;
   const q = d.field('q');
   const booking: Booking = {
-    film, castRow, start: f.get('start', film), quarters: f.get('quarters', film), directing, momentsAsked: 0, prepAsked: false, events: [cause],
+    // A director holds the whole shoot; a part holds only its own quarters (a voice role, its voice sessions).
+    film, castRow, start: f.get('start', film), quarters: directing ? f.get('quarters', film) : partQuarters(f, film), directing, momentsAsked: 0, prepAsked: false, events: [cause],
   };
   setPlayer(d, (p) => ({ bookings: [...p.bookings, booking] }));
   const me = player(d).id;

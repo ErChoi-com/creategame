@@ -26,6 +26,7 @@
  * - Frequency: about 10% of fresh slate listings are animation, rolled separately from genre
  *   (Python ANIMATION_CHANCE 0.10).
  */
+import { KINDS } from './ambition.ts';
 import { quartersFor } from './casting.ts';
 import { GENRES, type Genre } from './persona.ts';
 
@@ -78,8 +79,8 @@ export function totalProductionQuarters(budget: number, isSeries: boolean, isAni
 /** A voice actor's own calendar cost: one quarter for a film, two for a series season. */
 export const VOICE_QUARTERS_FILM = 1;
 export const VOICE_QUARTERS_SERIES = 2;
-/** Age-mismatch penalty scale for voice roles (Python ANIMATION_AGE_MISMATCH_MULT). */
-export const ANIMATION_AGE_MISMATCH_MULT = 0.15;
+/** Age-mismatch penalty scale for voice roles: defined where it is applied (casting.ts ageMismatchPenalty). */
+export { ANIMATION_AGE_MISMATCH_MULT } from './casting.ts';
 /** Content-rating offset for animation (Python ANIMATION_RATING_OFFSET): friendlier bands. */
 export const ANIMATION_RATING_OFFSET = -18;
 
@@ -113,4 +114,9 @@ export function ratingBand(score: number): string {
 export function voiceQuarters(filmQuarters: number, isSeries: boolean, isAnimation: boolean): number {
   if (!isAnimation) return filmQuarters;
   return isSeries ? VOICE_QUARTERS_SERIES : VOICE_QUARTERS_FILM;
+}
+
+/** The quarters a part on this film holds on its actor's calendar (voiceQuarters, read off the film row). */
+export function partQuarters(films: { get(c: 'quarters' | 'kind' | 'animation', i: number): number }, film: number): number {
+  return voiceQuarters(films.get('quarters', film), KINDS[films.get('kind', film)] === 'tv', films.get('animation', film) === 1);
 }

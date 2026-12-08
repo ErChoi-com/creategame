@@ -624,6 +624,24 @@
        },
        "merch": {
         "type": "number"
+       },
+       "writer": {
+        "type": "integer"
+       },
+       "rating": {
+        "type": "string"
+       },
+       "animated": {
+        "type": "boolean"
+       },
+       "forecast": {
+        "type": "number"
+       },
+       "opening": {
+        "type": "number"
+       },
+       "selfFinanced": {
+        "type": "boolean"
        }
       }
      }
@@ -2136,12 +2154,15 @@
        },
        "paid": {
         "type": "number"
+       },
+       "playerOwned": {
+        "type": "integer"
        }
       }
      }
     }
    },
-   "description": "An owner pays off what a company it owns cannot borrow against (companies-plan §3)."
+   "description": "An owner pays off what a company it owns cannot borrow against (companies-plan §3). With playerOwned, the owner is the player's person id, not a studio id."
   },
   {
    "if": {
@@ -2269,6 +2290,9 @@
        },
        "franchisesLost": {
         "type": "integer"
+       },
+       "companiesLost": {
+        "type": "integer"
        }
       },
       "additionalProperties": false
@@ -2342,6 +2366,12 @@
        },
        "script": {
         "type": "integer"
+       },
+       "scriptDelta": {
+        "type": "number"
+       },
+       "momentumDelta": {
+        "type": "number"
        }
       },
       "additionalProperties": false
@@ -2887,6 +2917,9 @@
         "type": "integer"
        },
        "acquired": {
+        "type": "integer"
+       },
+       "subtree": {
         "type": "integer"
        }
       }
