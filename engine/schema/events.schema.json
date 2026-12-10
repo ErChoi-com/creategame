@@ -105,6 +105,7 @@
     "stance",
     "strategy_set",
     "studio_bankrupt",
+    "studio_insolvent",
     "studio_borrowed",
     "studio_expectation",
     "studio_year",
@@ -2122,7 +2123,48 @@
      }
     }
    },
-   "description": "Yearly audit fact per studio (design §16.3)."
+   "description": "A studio closed: it owed more than its library will earn and its owner did not pay the gap (companies-plan §4.5)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "studio_insolvent"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "year",
+       "debt",
+       "library",
+       "short"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "debt": {
+        "type": "number"
+       },
+       "library": {
+        "type": "number"
+       },
+       "short": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A studio the player owns owes more than its library will earn; the player is asked whether to pay the gap or let it close (companies-plan §3)."
   },
   {
    "if": {

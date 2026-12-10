@@ -6,24 +6,25 @@
  * year's summary fact for the player. Every outcome is a fact in the log; no prose.
  */
 import { payout, worldBooks } from '../studio/books.ts';
-import { ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_STEP, borrow, creditLimit, negotiateLoan, payToDebt, personProfile, serviceDebt, studioProfile, writeOffDebt } from './debt.ts';
+import { ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_STEP, borrow, creditLimit, negotiateLoan, payToDebt, personProfile, serviceDebt, studioProfile } from './debt.ts';
 import { awardsMemory, crowdOf, releaseMarket } from '../world/seasons.ts';
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
 import { legibility, topIndex } from '../actor/persona.ts';
-import { AFFECTION_DECAY, BANKRUPTCY_NOTORIETY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
+import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
 import { forcedCut, forcedSpendCut, npcMoneyYear, playerNet, spendingBonus, spendingPaid, spendYear } from '../life/money.ts';
 import { clashed } from '../contacts/edges.ts';
 import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world/genres.ts';
-import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../studio/studios.ts';
-import { ownerTake } from '../studio/companies.ts';
+import { DIRECTORS_PER_SLATE_FILM, makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
+import { foundCompany } from './company_sale.ts';
+import { isOpen, ownerTake } from '../studio/companies.ts';
 import { Company } from './company.ts';
-import { studioActors } from './company_sale.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
+import { closeStudio, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
 import { withTendencies } from './tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
@@ -328,7 +329,7 @@ export function population(d: WorldDraft, seed: number): void {
   // The town always has more directors than films, so studios can choose (world-sim-plan §2). The floor
   // follows the studios' slates, which also brings a world saved with fewer directors up to it.
   let slateFilms = 0;
-  for (let st = 0; st < d.studios.size; st++) slateFilms += STUDIO_KINDS[d.studios.get('kind', st)]?.filmsPerYear ?? 0;
+  for (let st = 0; st < d.studios.size; st++) if (isOpen(d.studios, st)) slateFilms += STUDIO_KINDS[d.studios.get('kind', st)]?.filmsPerYear ?? 0;
   let need = Math.max(t.directors, DIRECTORS_PER_SLATE_FILM * slateFilms) - directors;
   for (let i = 0; i < p.size && need > 0; i++) {
     if (!working(p, i) || (p.get('role', i) & ROLE.director) || !(p.get('role', i) & ROLE.actor) || i === player(d).id) continue;
@@ -357,7 +358,7 @@ function plannedCrowd(d: WorldDraft, crossGenre: number): number | undefined {
   let money = 0, films = 0;
   for (let st = 0; st < d.studios.size; st++) {
     const kind = STUDIO_KINDS[d.studios.get('kind', st)];
-    if (!kind) continue;
+    if (!kind || !isOpen(d.studios, st)) continue;
     money += (kind.filmsPerYear / 4) * Math.sqrt(kind.budget[0] * kind.budget[1]);
     films += kind.filmsPerYear / 4;
   }
@@ -472,6 +473,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const received = new Float64Array(s.size);
   const pid = player(d).id;
   for (const st of order) {
+    if (!isOpen(s, st)) continue;
     // A studio's trouble fades as a person's does (interactions-plan §3a).
     setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) * NOTORIETY_DECAY);
     // The Company class carries this row's books: its starting cash, its library year, and its
@@ -535,33 +537,26 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       }
     }
     // Borrowing is limited by what the library will still earn (studio-economy-plan §3, phase 2). A studio owing more
-    // than that is bankrupt: its creditors take the library and write off the rest, and it starts again with nothing,
-    // making fewer films until it earns its way back. Debt never compounds without end.
+    // than that cannot repay: unless its owner pays the gap, it closes (companies-plan §4.5, user 2026-12-09), and its
+    // lenders take what is left (market.ts closeStudio). Debt never compounds without end.
     // What it owes is one net figure: borrowed principal plus any overdraft, less cash in hand. One test, so a
-    // solvent studio whose cash covers its principal is never busted (and its cash wiped), and an overdraft and a
+    // solvent studio whose cash covers its principal is never closed, and an overdraft and a
     // principal that each fit under the library but not together are not missed.
-    const worth = company.libraryValue(seed);
-    const debt = Math.max(0, s.get('debt', st)) - s.get('cash', st);
-    // Before that, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has the
-    // cash and the library is worth more than what that costs it. Otherwise it lets it fall.
-    const short = debt - worth;
-    if (short > 0 && owner >= 0 && s.get('cash', owner) >= short && worth > short) {
-      addCash(d, 'studio', owner, -short);
-      addCash(d, 'studio', st, short);
-      d.emit('company_rescued', [...new Set([...studioActors(s, st, pid), ...studioActors(s, owner, pid)])], { studio: st, owner, year, paid: r1(short) });
-    } else if (short > 0 && playerOwned && pid >= 0 && p.get('cash', pid) >= short && worth > short) {
-      // A player-owned studio asks its owner the same question, and the owner is the player: they pay
-      // off what the library cannot cover, when they have the cash and the library is worth more than
-      // that costs them. The event's owner is the player's person id, not a studio id.
-      addCash(d, 'person', pid, -short);
-      addCash(d, 'studio', st, short);
-      d.emit('company_rescued', [pid], { studio: st, owner: pid, year, paid: r1(short), playerOwned: 1 });
-    } else if (short > 0) {
-      s.set('library', st, 0);
-      writeOffDebt(d, 'studio', st);
-      setCash(d, 'studio', st, 0);
-      setStudioMeter(d, st, 'notoriety', s.get('notoriety', st) + BANKRUPTCY_NOTORIETY);
-      d.emit('studio_bankrupt', studioActors(s, st, pid), { studio: st, year, debt: r1(debt), library: r1(worth) });
+    const { debt, worth, short } = studioShortfall(d, st, seed);
+    if (short > 0) {
+      if (playerOwned && pid >= 0) {
+        // Yours: you decide (§3 "Down" asks the owner, and the owner is you). The money comes from the company that
+        // owns it when it is one of yours, else from your own pocket. With nobody able to pay, there is nothing to ask.
+        const payer = owner >= 0 ? s.get('cash', owner) : p.get('cash', pid);
+        if (payer >= short && !player(d).inbox.some((x) => x.kind === 'studio_rescue' && x.about === String(st))) {
+          const ev = d.emit('studio_insolvent', [pid], { studio: st, year, debt: r1(debt), library: r1(worth), short: r1(short) });
+          pushItem(d, { kind: 'studio_rescue', film: -1, about: String(st), options: [new RescueStudio(st), new LetStudioClose(st)], defaultIndex: 1, deadline: d.field('q') }, [ev]);
+        } else if (payer < short) closeStudio(d, st, year, seed, debt, worth);
+      } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short) {
+        // Before closing, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has
+        // the cash and the library is worth more than what that costs it. Otherwise it lets it fall.
+        rescueStudio(d, st, owner, short, year);
+      } else closeStudio(d, st, year, seed, debt, worth);
     }
     studioCashTotal += s.get('cash', st);
     // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company
@@ -580,6 +575,24 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
+  }
+
+  // New companies (companies-plan §4.6): where a kind's films made money this year and it has fewer open studios than
+  // the world began with, new money opens one, into the room a closure left. A kind losing money gets none until it
+  // earns again. Media groups make no films, so only a player founds one.
+  const began = new Map<number, number>();
+  const open = new Map<number, number>();
+  const made = new Map<number, number>();
+  const rows = s.size;
+  for (let st = 0; st < rows; st++) {
+    const k = s.get('kind', st);
+    if (s.get('founded', st) === 0) began.set(k, (began.get(k) ?? 0) + 1);
+    if (!isOpen(s, st)) continue;
+    open.set(k, (open.get(k) ?? 0) + 1);
+    made.set(k, (made.get(k) ?? 0) + (studioProfits[st] ?? 0));
+  }
+  for (const [k, n] of began) {
+    if (makesFilms(k) && (open.get(k) ?? 0) < n && (made.get(k) ?? 0) > 0) foundCompany(d, k, year, { playerId: -1, cause: -1, seed });
   }
 
   let alive = 0;

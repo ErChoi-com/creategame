@@ -116,6 +116,9 @@ export const STUDIOS = {
    * saves. A bought studio that made money its first year under new ownership raises it by
    * 0.05; one that lost money lowers it by 0.05 (yearly.ts). */
   acqLearn: 'f32',
+  /** The year it closed, 0 = open, as in old saves (companies-plan §2, §4.5): a closed company's row stays so its
+   * films keep their studio, but it makes, buys, bids and borrows nothing. `founded`: the year it opened, 0 = there from the start. */
+  closed: 'u16', founded: 'u16',
 } as const satisfies Schema;
 
 export const FRANCHISES = {

@@ -4,12 +4,14 @@
  * trends.csv, then prints the health checks, which kinds of thing wax and wane, and a text line
  * graph of each measure in the middle world, with the 10th and 90th percentile worlds' last decade.
  *   npx vite-node scripts/trends.ts [worlds=6] [workers=6] [small|medium|full] [out=trend-report] [years]
+ *   npm run build && npm run trends:prod -- [same arguments]   the same on the built bundle, much faster
  * With `years`, each world keeps running on its own after the life ends, until that many years are recorded: the
  * world must hold together long after any one career (user 2026-12-04: 200-year runs).
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AMBITIONS, type Ambition } from '../src/actor/ambition.ts';
 import { Game } from '../src/game/index.ts';
 import { runYears } from '../src/game/loop.ts';
@@ -47,7 +49,11 @@ function inWorkers(worlds: number, workers: number, size: Size, years: number): 
   const one = (): Promise<void> => new Promise((done) => {
     if (next >= worlds) { done(); return; }
     const seed = 3 + 8 * next++;
-    const child = spawn('npx', ['vite-node', 'scripts/trends.ts', 'worker', String(seed), size, String(years)], { shell: true });
+    // Built (dist/trends.js): each worker runs the same bundle on node directly; from source, through vite-node.
+    const self = fileURLToPath(import.meta.url);
+    const child = self.endsWith('.js')
+      ? spawn(process.argv[0] as string, [self, 'worker', String(seed), size, String(years)])
+      : spawn('npx', ['vite-node', 'scripts/trends.ts', 'worker', String(seed), size, String(years)], { shell: true });
     let buf = '';
     let errors = '';
     child.stdout.on('data', (b) => (buf += b.toString()));

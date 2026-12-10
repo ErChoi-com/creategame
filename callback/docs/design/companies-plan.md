@@ -80,8 +80,9 @@ company's worth, less a discount for the trouble it is in.
   The seller closes. Its library, series and unmade films move to the buyer.
 - **Kept as a label.** If its name still means something, it keeps its name and its slate and
   becomes owned.
-- **No buyer.** Bankruptcy as today (the rule in `yearly.ts`). A company that goes bankrupt
-  twice within a span drawn per world closes instead (§4.5).
+- **No buyer.** It closes (§4.5) unless its owner pays the gap (§3, "Down"). Changed by the user
+  2026-12-09: a company that owes more than it can repay shuts down; it no longer starts again with
+  nothing. Not built yet: the buyer search above runs before the closure only once §4.2 is built.
 
 ### 4.3 Healthy buyouts
 
@@ -101,19 +102,31 @@ left with nothing closes.
 
 ### 4.5 Closures
 
-A company closes when it is absorbed, when it goes bankrupt again too soon, or when it is a group
-with nothing left. On closing:
+A company closes when it owes more than its library will earn and its owner does not pay the gap,
+when it is absorbed, or when it is a group with nothing left. When its owner is the player, the
+player is asked (pay the gap from the company of theirs that owns it, else from their own cash, or
+let it close; the default lets it close); with no money to pay, nothing is asked. On closing
+(`market.ts closeStudio`):
 
 - Unmade films fall through the existing `collapsed` path, with refunds.
 - Its series go to the best bidder through `transferFranchise`, or end.
 - Released films keep the studio that made them, so old credits stay true. Their library income
   goes to the buyer, if any.
 - Its owned companies become independent.
+- Films already shooting finish and come out. Its series are offered first, so the sale money goes to the
+  lenders with the library and cash; what is left is written off (a default and a bankruptcy).
+- The row stays with `closed` set to the year, so its old films keep their studio. Every loop over
+  studios that makes, buys, bids, borrows, pitches or keeps books skips it (`companies.ts isOpen`).
 
 ### 4.6 New companies
 
 A new studio opens when the industry has had profitable years against its own recent norm and
-there is room: fewer open studios of a kind than the films that kind's market wants. A founder is
+there is room: fewer open studios of a kind than the films that kind's market wants.
+Built so far (2026-12-09): room is fewer open studios of a kind than the world began with (rows with
+`founded` 0), and the year's profit is the kind's open studios' film profit that year. One opens per
+kind per year while both hold, founded by outside money at the kind's starting cash through the one
+founding path (`company_sale.ts foundCompany`). Not built yet: a founder person, their taste and
+wealth, founder names. A founder is
 a living producer or director with high standing and money. Their wealth is part of the start-up
 cash, and their taste sets the studio's taste. A rich studio can also launch a group above itself.
 New ids go at the end of the table and are never reused.
@@ -215,3 +228,8 @@ phases that use them. Also built:
   to land on any studio at random; it now goes, like a self-financed film, to one that makes films that size.
 
 Not yet: group names. A group is named like a studio until phase 4's word lists.
+
+**Closures and new studios, 2026-12-09.** Built: `closed` and `founded` columns; closure when a company
+cannot repay and its owner does not pay (§4.5, the player asked when it is theirs); new studios into the
+room closures leave (§4.6, without founders yet). Not yet: distressed sales (§4.2), healthy buyouts and
+break-ups (§4.3, §4.4).

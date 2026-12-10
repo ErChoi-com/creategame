@@ -22,7 +22,8 @@
     "mcp": "vite-node scripts/mcp-call.ts",
     "build": "node scripts/build.mjs",
     "bench:prod": "node dist/bench.js",
-    "play:prod": "node dist/play.js"
+    "play:prod": "node dist/play.js",
+    "trends:prod": "node dist/trends.js"
   },
   "devDependencies": {
     "typescript": "5.6.3",

@@ -275,6 +275,8 @@ describe('loan terms and scheduled repayment', () => {
     // so a loan held long enough now costs more than its principal, as it should.
     d.people.set('debt', pid, 11.7);
     d.people.set('borrowedTot', pid, 11.7);
+    // Cash for every year's interest: a borrower who pays it keeps the principal where it is (no compounding).
+    d.people.set('cash', pid, 1000);
     const prof = personProfile(d, pid, 2032, 7, pid);
     const rate = borrowRate({ ...prof, currentDebt: 11.7 }, 11.7, BASE_RATE);
     for (let y = 0; y < 65; y++) chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
@@ -282,6 +284,28 @@ describe('loan terms and scheduled repayment', () => {
     expect(d.people.get('interestPaid', pid)).toBeCloseTo(65 * 11.7 * rate, 2);
     expect(d.people.get('interestPaid', pid)).toBeGreaterThan(11.7);
     expect(d.people.get('debt', pid)).toBeCloseTo(11.7, 3);
+  });
+
+  // Guards user 2026-12-09: interest was simple. Unpaid interest went to an overdraft that earned
+  // nothing, so a borrower with no cash paid the same interest every year on the same principal.
+  it('interest the borrower cannot pay joins the loan and compounds', () => {
+    const g = richGame();
+    const pid = g.state.player.id;
+    const d = new WorldDraft(g.state);
+    d.people.set('cash', pid, 0);
+    d.people.set('debt', pid, 10);
+    d.people.set('borrowedTot', pid, 10);
+    const prof = personProfile(d, pid, 2032, 7, pid);
+    const rate = borrowRate({ ...prof, currentDebt: 10 }, 10, BASE_RATE);
+    for (let y = 0; y < 3; y++) chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
+    expect(d.people.get('debt', pid)).toBeCloseTo(10 * (1 + rate) ** 3, 3);
+    expect(d.people.get('cash', pid)).toBe(0);
+    expect(d.people.get('borrowedTot', pid)).toBeCloseTo(10 * (1 + rate) ** 3, 3);
+    // With cash on hand, the interest is paid and the loan stays where it was.
+    d.people.set('cash', pid, 100);
+    const before = d.people.get('debt', pid);
+    chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
+    expect(d.people.get('debt', pid)).toBeCloseTo(before, 5);
   });
 
   it('rate and term vary by borrower: a clean high-standing borrower pays less, for longer, than a defaulted low-standing one', () => {
@@ -350,7 +374,8 @@ describe('loan terms and scheduled repayment', () => {
     expect(first.renegotiated).toBe(true);
     expect(first.repossessed).toBe(false);
     expect(d.people.get('debtDue', pid)).toBe(year + 13);
-    expect(d.people.get('debt', pid)).toBeCloseTo(5, 9);
+    // No cash, so the year's interest joined the loan (compounding, 2026-12-09).
+    expect(d.people.get('debt', pid)).toBeCloseTo(5 + d.people.get('interestPaid', pid), 5);
     const second = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(second.missed).toBe(2);
     expect(second.repossessed).toBe(true);

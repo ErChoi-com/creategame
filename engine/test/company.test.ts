@@ -307,20 +307,63 @@ describe('running a company in a real game', () => {
     expect(after.people.get('cash', pid)).toBeGreaterThan(before);
   });
 
-  it('a player-owned studio that goes bust stays owned, with nothing, instead of vanishing', () => {
+  // Guards user 2026-12-09: a studio that owed more than it could repay used to start again with nothing, for ever.
+  // Now it closes unless its owner pays the gap, and when the owner is you, you are asked.
+  const insolventStudio = (playerCash: number) => {
     const g = Game.create({ seed: 7, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 });
     g.adminSetPlayer({ cash: 100 });
     g.perform('company:start:0');
+    g.adminSetPlayer({ cash: playerCash });
     const w0 = (g as any).w;
     const studio = (g.status() as any).companies[0].id as number;
     const d = new WorldDraft(w0);
     d.studios.set('cash', studio, -100);
     d.studios.set('library', studio, 0);
     worldTurn(d, w0.seed);
-    const after = d.seal();
-    expect(after.studios.get('playerOwned', studio)).toBe(1);
+    (g as any).w = d.seal();
+    return { g, studio, pid: w0.player.id as number };
+  };
+
+  it('a studio of yours that cannot repay, when you cannot pay the gap, closes and is no longer yours', () => {
+    const { g, studio } = insolventStudio(10);
+    const after = (g as any).w;
+    expect(after.studios.get('closed', studio)).toBeGreaterThan(0);
+    expect(after.studios.get('playerOwned', studio)).toBe(0);
     expect(after.studios.get('cash', studio)).toBe(0);
-    expect(after.log.toArray().some((e) => e.kind === 'studio_bankrupt' && e.data.studio === studio)).toBe(true);
+    expect(g.inbox().some((i) => i.kind === 'studio_rescue')).toBe(false);
+    expect(after.log.toArray().some((e: any) => e.kind === 'studio_bankrupt' && e.data.studio === studio)).toBe(true);
+  });
+
+  it('a studio of yours that cannot repay asks you; paying the gap keeps it open and yours', () => {
+    const { g, studio, pid } = insolventStudio(500);
+    const item = g.inbox().find((i) => i.kind === 'studio_rescue');
+    expect(item?.defaultOption).toBe(`company:close:${studio}`);
+    expect((g as any).w.studios.get('closed', studio)).toBe(0);
+    const before = (g as any).w.people.get('cash', pid);
+    g.answer(item!.id, `company:rescue:${studio}`);
+    const after = (g as any).w;
+    expect(after.studios.get('closed', studio)).toBe(0);
+    expect(after.studios.get('playerOwned', studio)).toBe(1);
+    expect(after.studios.get('cash', studio)).toBeGreaterThanOrEqual(0);
+    expect(before - after.people.get('cash', pid)).toBeGreaterThan(0);
+    expect(after.log.toArray().some((e: any) => e.kind === 'company_rescued' && e.data.studio === studio)).toBe(true);
+  });
+
+  it('letting a studio of yours close closes it: the lenders take it and its series end or sell', () => {
+    const { g, studio } = insolventStudio(500);
+    const item = g.inbox().find((i) => i.kind === 'studio_rescue');
+    g.answer(item!.id, `company:close:${studio}`);
+    const after = (g as any).w;
+    expect(after.studios.get('closed', studio)).toBeGreaterThan(0);
+    expect(after.studios.get('playerOwned', studio)).toBe(0);
+    for (let k = 0; k < after.franchises.count; k++) {
+      if (after.franchises.get('studio', k) === studio && !after.franchises.get('playerOwned', k)) expect(after.franchises.get('alive', k)).toBe(0);
+    }
+    // A closed studio makes nothing more: a year on, it has no new film.
+    const films = after.films.count;
+    g.advance(4);
+    const later = (g as any).w;
+    for (let f = films; f < later.films.count; f++) expect(later.films.get('studio', f)).not.toBe(studio);
   });
 
   it('greenlighting a film at your own studio spends the studio’s cash, not yours', () => {

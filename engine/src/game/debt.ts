@@ -50,8 +50,9 @@
  * when there was borrowed principal to write off, counts the default and the bankruptcy).
  *
  * No interest cap — a loan held long enough costs more in interest than the principal
- *   borrowed: chargeInterest charges rate × outstanding principal every year, with no
- *   ceiling on the total. The $34.3M of interest on an $11.7M loan in one playtest run was
+ *   borrowed: chargeInterest charges rate × outstanding balance every year, with no
+ *   ceiling on the total, and interest the borrower's cash cannot pay joins the balance,
+ *   so it compounds. The $34.3M of interest on an $11.7M loan in one playtest run was
  *   a problem because the loan was never repaid, not because interest was uncapped, so
  *   the fix is scheduled repayment, repossession and the pay-by term — not a cap. A
  *   borrower who pays on schedule amortises to zero by the pay-by year; one who misses
@@ -454,9 +455,14 @@ export function repay(d: DebtDraft, who: 'person' | 'studio', id: number, amount
 }
 
 /**
- * One year of interest on the outstanding principal, at the rate agreed when the loan
+ * One year of interest on the outstanding balance, at the rate agreed when the loan
  * was taken — the stored rate, not a rate re-derived from the borrower's later history.
- * Charged to cash (which may go negative — that is an overdraft, not new principal).
+ * Compounding (user 2026-12-09): the interest is paid from the cash the borrower has;
+ * whatever its cash cannot cover is added to the balance, as a lender capitalises unpaid
+ * interest, so next year's interest is charged on it too. A borrower who pays every year
+ * pays the same as before; one who cannot sees the balance grow by (1 + rate) a year.
+ * The capitalised interest counts as borrowed (borrowedTot), so a later repayment of it
+ * does not read as more than was lent.
  * No cap: a loan held long enough costs more in interest than the principal borrowed;
  * what stops the meter is the loan ending — repaid on schedule, or repossessed at the
  * second miss or the pay-by year — not a ceiling on the total.
@@ -472,7 +478,13 @@ export function chargeInterest(d: DebtDraft, who: 'person' | 'studio', id: numbe
   const rate = stored > 0 ? decodeRate(stored) : borrowRate({ ...profile(), currentDebt: debt }, debt, baseRate);
   const interest = debt * rate;
   if (!(interest > 0)) return 0;
-  addCash(d, who, id, -interest);
+  const fromCash = Math.min(interest, Math.max(0, t.get('cash', id)));
+  addCash(d, who, id, -fromCash);
+  const unpaid = interest - fromCash;
+  if (unpaid > 0) {
+    t.set('debt', id, debt + unpaid);
+    t.set('borrowedTot', id, t.get('borrowedTot', id) + unpaid);
+  }
   t.set('interestPaid', id, t.get('interestPaid', id) + interest);
   return interest;
 }
@@ -626,7 +638,7 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
   const due = t.get('debtDue', id);
   const sched = scheduledPayment(debt0, due, year, interest);
   const available = Math.max(0, t.get('cash', id) - reserve);
-  const paid = repay(d, who, id, Math.min(debt0, available));
+  const paid = repay(d, who, id, Math.min(t.get('debt', id), available));
   if (paid > 0 && (mine || nearPerson)) {
     d.emit('repaid', actors, { ...tag, amount: Math.round(paid * 1000) / 1000, debt: Math.round(t.get('debt', id) * 1000) / 1000 });
   }

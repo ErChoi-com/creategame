@@ -3,7 +3,7 @@
  * records what is being asked (kind, film, a short `about` fact); the story layer phrases it.
  */
 import { MOMENTS } from '../actor/onset.ts';
-import { personName } from '../core/names.ts';
+import { personName, studioName } from '../core/names.ts';
 
 export function itemText(seed: number, kind: string, about: string, title: string): { title: string; body: string } {
   switch (kind) {
@@ -55,6 +55,10 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       return ids.length > 1
         ? { title: 'Two agencies will take you on', body: 'It costs a cut of everything you earn.' }
         : { title: `${personName(seed, ids[0] ?? 0)} wants to represent you`, body: 'They saw your work. It costs a cut of everything you earn.' };
+    }
+    case 'studio_rescue': {
+      const name = studioName(seed, Number(about));
+      return { title: `${name} cannot pay its lenders`, body: `It owes more than its films will ever earn back. Pay the gap and it stays open, or let it close: the lenders take the library, and it is no longer yours.` };
     }
     default: return { title: kind, body: '' };
   }

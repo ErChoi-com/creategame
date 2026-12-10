@@ -5,7 +5,8 @@ import { createWorld, SMALL } from '../src/game/population.ts';
 import { worldTurn } from '../src/game/yearly.ts';
 import { runYears } from '../src/game/loop.ts';
 import { bidFor } from '../src/game/franchise_sale.ts';
-import { START_YEAR } from '../src/game/world.ts';
+import { STAGE, START_YEAR, yearOf } from '../src/game/world.ts';
+import { closeStudio } from '../src/game/insolvency.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { payout, worldBooks } from '../src/studio/books.ts';
 import { depthOf, isAbove, ownerOf, ownerTake, studioTaste, topOwner } from '../src/studio/companies.ts';
@@ -138,4 +139,44 @@ describe('a world of companies', () => {
     }
     for (let k = 0; k < w.franchises.count; k++) expect(makesFilms(w.studios.get('kind', w.franchises.get('studio', k)))).toBe(true);
   }, 120000);
+});
+
+// Guards user 2026-12-09: once studios can close, a world with no way to open new ones would empty out over a career.
+describe('new studios after a closure (companies-plan §4.6)', () => {
+  const afterClosure = (profit: number) => {
+    const w = runYears(createWorld(3, SMALL), 1);
+    const d = new WorldDraft(w);
+    const s = d.studios;
+    const year = yearOf(w.q);
+    const indie = STUDIO_KINDS.findIndex((k) => k.key === 'indie');
+    const ofKind = Array.from({ length: s.size }, (_, i) => i).filter((i) => s.get('kind', i) === indie);
+    const [gone, alive] = ofKind as [number, number];
+    closeStudio(d, gone, year, w.seed, 10, 0);
+    // This year's only release is one of the kind's open studios', at the given profit.
+    for (let f = 0; f < d.films.size; f++) if (d.films.get('stage', f) === STAGE.released && yearOf(d.films.get('release', f)) === year) d.films.set('release', f, 0);
+    const film = Array.from({ length: d.films.size }, (_, f) => f).find((f) => d.films.get('stage', f) === STAGE.released) as number;
+    d.films.set('release', film, w.q);
+    d.films.set('studio', film, alive);
+    d.films.set('profit', film, profit);
+    d.films.set('honours', film, 0);
+    const before = s.size;
+    worldTurn(d, w.seed);
+    const out = d.seal();
+    const opened = Array.from({ length: out.studios.count - before }, (_, i) => before + i);
+    return { out, opened, indie, year };
+  };
+
+  it('opens one of the kind when its films made money and a closure left room', () => {
+    const { out, opened, indie, year } = afterClosure(50);
+    expect(opened.filter((i) => out.studios.get('kind', i) === indie)).toHaveLength(1);
+    const fresh = opened[0] as number;
+    expect(out.studios.get('founded', fresh)).toBe(year);
+    expect(out.studios.get('playerOwned', fresh)).toBe(0);
+    expect(out.studios.get('cash', fresh)).toBe(STUDIO_KINDS[indie]!.startCash);
+  });
+
+  it('opens none of the kind while its films lose money', () => {
+    const { out, opened, indie } = afterClosure(-50);
+    expect(opened.filter((i) => out.studios.get('kind', i) === indie)).toHaveLength(0);
+  });
 });

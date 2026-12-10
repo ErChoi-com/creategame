@@ -204,6 +204,10 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
   debt is written off, and it starts again with no money, so its slate is cut until it earns its way back. A trade
   story says so (`studio_bankrupt`). Before, an indie house reached −$192,000M as interest compounded. Not built yet:
   asset sales of series, buyouts by a richer studio, closures and new studios (phases 2–3).
+- 2026-12-09 (user): **closure instead of a fresh start.** A studio owing more than its library will earn closes
+  unless its owner pays the gap; new studios open into the room (companies-plan §4.5, §4.6). **Interest compounds:**
+  interest a borrower's cash cannot pay joins the loan and is charged interest the next year (`debt.ts
+  chargeInterest`), as a lender capitalises unpaid interest. A borrower who pays each year owes the same as before.
 
 ### Phase 0 result
 

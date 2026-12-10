@@ -30,7 +30,7 @@ import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTe
 import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
-import { studioTaste } from '../studio/companies.ts';
+import { isOpen, studioTaste } from '../studio/companies.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -822,7 +822,7 @@ export function slate(d: WorldDraft, seed: number): void {
   const heat = d.field('genreHeat');
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
-    if (!kind) continue;
+    if (!kind || !isOpen(s, st)) continue;
     const taste = studioTaste(seed, s, st, yearOf(q));
     // A studio the player owns slates what its owner likes (game/tendencies.ts): its genre
     // weights tilt toward the player's affinities, its animation share follows how much
@@ -908,7 +908,7 @@ export function slate(d: WorldDraft, seed: number): void {
       if (fr.get('parent', k) || fr.get('playerOwned', k) || !universeAlive(d, k)) continue;
       let best = -1, bestBid = 0;
       for (let s = 0; s < d.studios.size; s++) {
-        if (s === fr.get('studio', k)) continue;
+        if (s === fr.get('studio', k) || !isOpen(d.studios, s)) continue;
         const bid = bidFor(d, k, year, s, seed);
         if (bid > bestBid) { best = s; bestBid = bid; }
       }

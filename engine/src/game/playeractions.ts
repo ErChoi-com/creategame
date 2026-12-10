@@ -16,7 +16,7 @@ import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, nudge, slotsOf, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { makesFilms, sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
-import { isAbove } from '../studio/companies.ts';
+import { isAbove, isOpen } from '../studio/companies.ts';
 import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
 import { buyoutRefusalChance } from '../genre/franchise.ts';
 import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
@@ -1360,7 +1360,7 @@ function outletFor(d: WorldDraft, r: Rng, budget: number): number {
   const outlets: [string, number][] = [];
   for (let s = 0; s < d.studios.size; s++) {
     const info = STUDIO_KINDS[d.studios.get('kind', s)];
-    if (!info) continue;
+    if (!info || !isOpen(d.studios, s)) continue;
     const sizes = studioSizes(info, d.studios.get('sizeShift', s));
     outlets.push([String(s), sizeStretch(sizes, budget) * sizeInterest(sizes, budget)]);
   }

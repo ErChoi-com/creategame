@@ -8,7 +8,8 @@
  * already in node_modules via Vite.
  *
  *   npm run build            bundles dist/index.js, dist/bench.js, dist/play.js,
- *                            dist/query.js and dist/mcp-server.js
+ *                            dist/query.js, dist/trends.js and dist/mcp-server.js
+ *   npm run trends:prod -- 12 12 full   many worlds in parallel from the built output
  *   npm run bench:prod -- 10 runs the bench from the built output
  *   npm run play:prod -- 7 10 runs a playthrough from the built output
  *
@@ -26,6 +27,7 @@ const entries = {
   index: join(engineDir, 'src/game/index.ts'),
   bench: join(engineDir, 'scripts/bench.ts'),
   play: join(engineDir, 'scripts/play.ts'),
+  trends: join(engineDir, 'scripts/trends.ts'),
   query: join(engineDir, 'scripts/query.ts'),
   'mcp-server': join(engineDir, 'mcp/play/server.ts'),
 };

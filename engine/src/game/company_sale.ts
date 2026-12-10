@@ -36,7 +36,7 @@
  * assigns studios under it for free as normal.
  */
 import type { Rng } from '../core/rng.ts';
-import { isAbove, ownerOf } from '../studio/companies.ts';
+import { isAbove, isOpen, ownerOf } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { Company, saleChance } from './company.ts';
 import type { CompanyReads } from './company.ts';
@@ -155,7 +155,7 @@ export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, see
   const value = company.value(year, seed);
   let best: { buyer: number; bid: number } | null = null;
   for (let b = 0; b < r.studios.count; b++) {
-    if (b === s || isPlayerOwned(r.studios, b)) continue;
+    if (b === s || isPlayerOwned(r.studios, b) || !isOpen(r.studios, b)) continue;
     if (isAbove(r.studios, b, s) || isAbove(r.studios, s, b)) continue;
     const bid = company.bidAt(b, value, seed);
     if (bid > 0 && (!best || bid > best.bid)) best = { buyer: b, bid };
@@ -268,28 +268,32 @@ export function companyStartCost(kind: number): number {
 }
 
 /**
- * Found a new company. The player pays the founding cost, and the company starts with that
- * cash as its capital: the money moves from the player to the company, it is not spent twice.
+ * Found a new company. The founder pays the founding cost, and the company starts with that
+ * cash as its capital: the money moves from the founder to the company, it is not spent twice.
  * A media group founds as an empty company: no films, no library, films per year 0, and it
  * lives on what the studios assigned under it pay up (a media group has no operating
  * floor: it pays out of what it actually holds, with no reserve and no overhead).
  */
 export function foundCompany(d: CompanyWrites, kind: number, year: number, ctx: CompanySaleContext): number {
   const cost = companyStartCost(kind);
+  // With no player (ctx.playerId < 0) the founders are outside investors (companies-plan §4.6): the same capital,
+  // from outside the simulated economy, and the company is independent.
+  const mine = ctx.playerId >= 0;
   const s = d.studios.add();
   d.studios.set('kind', s, kind);
   d.studios.set('owner', s, 0);
   d.studios.set('since', s, year);
-  d.studios.set('playerOwned', s, 1);
+  d.studios.set('founded', s, year);
+  d.studios.set('playerOwned', s, mine ? 1 : 0);
   d.studios.set('library', s, 0);
   setCash(d, 'studio', s, cost);
-  addCash(d, 'person', ctx.playerId, -cost);
-  d.emit('company_founded', [ctx.playerId], { studio: s, kind, cost }, ctx.cause >= 0 ? [ctx.cause] : []);
+  if (mine) addCash(d, 'person', ctx.playerId, -cost);
+  d.emit('company_founded', mine ? [ctx.playerId] : [], { studio: s, kind, cost }, ctx.cause >= 0 ? [ctx.cause] : []);
   return s;
 }
 
 /** A company the player can buy: any company, including a media group. Buying a group buys its
  * whole subtree at the subtree price (Company.value), so there is no film-making gate here. */
 export function buyableStudio(r: CompanyReads, s: number): boolean {
-  return s >= 0 && s < r.studios.count;
+  return s >= 0 && s < r.studios.count && isOpen(r.studios, s);
 }

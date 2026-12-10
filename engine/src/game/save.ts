@@ -13,6 +13,7 @@ import { ChooseCreativeInput, ChooseEditCut, ChoosePrep, ChooseScriptNote, Count
 import { AcceptDirecting, CounterDirectingDeal, DeclineDirecting, NameCast, NegotiateFinalCut, OpenCasting, PassRole, RewriteScript, TakeRole } from './market.ts';
 import { DateRelease, LeaveOnSchedule, StayToFinish } from './production.ts';
 import { Campaign, FirePublicist, HirePublicist, NoAgent, SignAgent, standardAgentTerms } from './playeractions.ts';
+import { LetStudioClose, RescueStudio } from './insolvency.ts';
 import { NO_TEAM, type TeamState } from '../life/team.ts';
 import { agencyKind } from '../leverage/agents.ts';
 import { standingScore } from '../actor/standing.ts';
@@ -36,6 +37,7 @@ export const REVIVE: Record<string, object> = {
   accept_directing: AcceptDirecting.prototype, counter_directing: CounterDirectingDeal.prototype,
   negotiate_final_cut: NegotiateFinalCut.prototype, decline_directing: DeclineDirecting.prototype,
   name_cast: NameCast.prototype, open_casting: OpenCasting.prototype,
+  rescue_studio: RescueStudio.prototype, let_studio_close: LetStudioClose.prototype,
 };
 
 export const SAVE_FORMAT = 'callback-save';

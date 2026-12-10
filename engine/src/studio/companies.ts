@@ -24,6 +24,11 @@ export interface OwnerReads {
   get(name: 'owner' | 'since' | 'kind', row: number): number;
 }
 
+/** Whether a company is still in business (§4.5): a closed one makes, buys, bids, borrows and pays nothing. */
+export function isOpen(t: { get(name: 'closed', row: number): number }, id: number): boolean {
+  return t.get('closed', id) === 0;
+}
+
 /** The company that owns this one, or -1. */
 export function ownerOf(t: OwnerReads, id: number): number {
   return t.get('owner', id) - 1;

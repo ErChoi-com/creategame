@@ -1,0 +1,159 @@
+/**
+ * design/companies-plan.md §3 ("Down") and §4.5, studio-economy-plan §3 (user 2026-12-09): a company that owes more
+ * than it can repay closes unless its owner pays the gap. One module for the whole rule: the shortfall test, the
+ * owner's rescue, the closure, and the two answers a player who owns the company is asked to choose between.
+ * The yearly books (yearly.ts) apply it; an NPC owner pays when it has the cash and the library is worth more.
+ */
+import { studioName } from '../core/names.ts';
+import { Purpose, stream } from '../core/rng.ts';
+import type { ActionView, Cost } from '../core/interfaces.ts';
+import { isOpen, ownerOf } from '../studio/companies.ts';
+import { money } from '../story/money.ts';
+import { WorldAction, costWords } from './actions.ts';
+import { addCash, setCash } from './cash.ts';
+import { Company } from './company.ts';
+import { isPlayerOwned, studioActors } from './company_sale.ts';
+import { writeOffDebt } from './debt.ts';
+import type { WorldDraft } from './draft.ts';
+import { bidFor, transferFranchise } from './franchise_sale.ts';
+import { player } from './inbox.ts';
+import { killProject } from './market.ts';
+import { STAGE, yearOf, type World } from './world.ts';
+
+/**
+ * What a company owes past what it can repay (studio-economy-plan §3): its net debt (borrowed principal plus any
+ * overdraft, less cash in hand) against what its library will still earn. `short` above 0 means it cannot repay.
+ */
+export function studioShortfall(d: World | WorldDraft, st: number, seed: number): { debt: number; worth: number; short: number } {
+  const worth = Company.forRow(d, st).libraryValue(seed);
+  const debt = Math.max(0, d.studios.get('debt', st)) - d.studios.get('cash', st);
+  return { debt, worth, short: debt - worth };
+}
+
+/**
+ * The one way an owner keeps a company out of bankruptcy (companies-plan §3, "Down"): it pays the gap its library
+ * cannot cover into the company's cash. `payer` is the owning company, or -1 for the player paying from their own
+ * pocket. Whether the owner is willing is the caller's question (an NPC owner's rule in yearly.ts, the player's answer).
+ */
+export function rescueStudio(d: WorldDraft, st: number, payer: number, short: number, year: number): void {
+  const s = d.studios;
+  const pid = player(d).id;
+  if (payer >= 0) addCash(d, 'studio', payer, -short);
+  else addCash(d, 'person', pid, -short);
+  addCash(d, 'studio', st, short);
+  const r1 = Math.round(short * 10) / 10;
+  if (payer >= 0) d.emit('company_rescued', [...new Set([...studioActors(s, st, pid), ...studioActors(s, payer, pid)])], { studio: st, owner: payer, year, paid: r1 });
+  // The event's owner is the player's person id, not a studio id.
+  else d.emit('company_rescued', [pid], { studio: st, owner: pid, year, paid: r1, playerOwned: 1 });
+}
+
+/**
+ * The one way a company closes (companies-plan §4.5; user 2026-12-09: a studio that owes more than it can repay
+ * shuts down unless its owner pays to keep it). Its lenders take the library and write off the rest, a default and
+ * a bankruptcy on its record. Its films not yet shooting collapse through the usual path (killProject, then
+ * release() frees the cast and refunds any money you put in); films already shooting finish and come out. Its series
+ * go to the best bidder through the one sale path, or end. The companies it owned go free. The row stays, so its
+ * films keep the studio that made them.
+ */
+export function closeStudio(d: WorldDraft, st: number, year: number, seed: number, debt: number, worth: number): void {
+  const s = d.studios;
+  // The event names the player while they still own it: after this, nobody does.
+  const actors = studioActors(s, st, player(d).id);
+  collapseUnmade(d, st);
+  s.set('closed', st, year);
+  s.set('owner', st, 0);
+  s.set('playerOwned', st, 0);
+  for (let t = 0; t < s.size; t++) if (ownerOf(s, t) === st) { s.set('owner', t, 0); s.set('since', t, year); }
+  sellSeries(d, st, year, seed);
+  // Then the lenders take what is left: the library, and the cash the sales brought in; the rest is written off.
+  s.set('library', st, 0);
+  writeOffDebt(d, 'studio', st);
+  setCash(d, 'studio', st, 0);
+  d.emit('studio_bankrupt', actors, { studio: st, year, debt: Math.round(debt * 10) / 10, library: Math.round(worth * 10) / 10 });
+}
+
+/** Its films not yet shooting collapse; films already shooting finish and come out. */
+function collapseUnmade(d: WorldDraft, st: number): void {
+  const f = d.films;
+  for (const film of d.field('live')) {
+    const stage = f.get('stage', film);
+    if (f.get('studio', film) === st && (stage === STAGE.development || stage === STAGE.casting || stage === STAGE.booked)) killProject(d, film, 'studio_closed');
+  }
+}
+
+/** Its series go to the best open bidder through the one sale path; what finds no buyer ends with it. */
+function sellSeries(d: WorldDraft, st: number, year: number, seed: number): void {
+  const fr = d.franchises;
+  const ctx = { playerId: -1, cause: -1, seed };
+  for (let k = 0; k < fr.size; k++) {
+    // A series you own stays yours wherever it was made; a universe is sold whole, at its head (§9.6).
+    if (fr.get('studio', k) !== st || fr.get('playerOwned', k) || fr.get('parent', k) || !fr.get('alive', k)) continue;
+    const best = bestBidder(d, k, st, year, seed);
+    if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 200000, year), ctx);
+  }
+  for (let k = 0; k < fr.size; k++) if (fr.get('studio', k) === st && !fr.get('playerOwned', k)) fr.set('alive', k, 0);
+}
+
+/** The open company that bids most for a series, or -1. */
+function bestBidder(d: WorldDraft, k: number, seller: number, year: number, seed: number): number {
+  let best = -1, bestBid = 0;
+  for (let b = 0; b < d.studios.size; b++) {
+    if (b === seller || !isOpen(d.studios, b)) continue;
+    const bid = bidFor(d, k, year, b, seed);
+    if (bid > bestBid) { best = b; bestBid = bid; }
+  }
+  return best;
+}
+
+/**
+ * A studio of yours owes more than it can repay (companies-plan §3 "Down", user 2026-12-09): pay the gap its library
+ * cannot cover and keep it open. The money comes from the company of yours that owns it, else from your own cash.
+ */
+export class RescueStudio extends WorldAction {
+  readonly key = 'rescue_studio';
+  readonly id: string;
+  constructor(readonly studio: number) { super(); this.id = `company:rescue:${studio}`; }
+  private payer(w: World | WorldDraft): number {
+    const up = w.studios.get('owner', this.studio) - 1;
+    return up >= 0 && isPlayerOwned(w.studios, up) ? up : -1;
+  }
+  private gap(w: World): number { return Math.max(0, studioShortfall(w, this.studio, w.seed).short); }
+  override cost(w: World): Cost { return { quarters: 0, money: this.payer(w) < 0 ? this.gap(w) : 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio) || !isOpen(w.studios, this.studio)) return 'It is no longer yours.';
+    const up = this.payer(w);
+    const cash = up >= 0 ? w.studios.get('cash', up) : w.people.get('cash', w.player.id);
+    return cash < this.gap(w) ? `Requires ${money(this.gap(w))}${up >= 0 ? ` in ${studioName(w.seed, up)}’s cash` : ' in personal cash'}.` : null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
+    const up = this.payer(w);
+    return {
+      id: this.id, group: 'company', label: `Pay ${money(this.gap(w))} to keep ${name} open`,
+      detail: `${name} owes ${money(debt)} and its films will only earn about ${money(worth)} more. Its lenders will close it unless the gap is paid${up >= 0 ? `, from ${studioName(w.seed, up)}’s cash` : ', from your own pocket'}.`,
+      cost: up >= 0 ? 'free' : costWords(this.cost(w)),
+    };
+  }
+  apply(d: WorldDraft): void {
+    const year = yearOf(d.field('q'));
+    const { short } = studioShortfall(d, this.studio, d.field('seed'));
+    if (short > 0) rescueStudio(d, this.studio, this.payer(d), short, year);
+  }
+}
+
+/** Let a studio of yours that cannot repay close: its lenders take the library, and it is no longer yours. */
+export class LetStudioClose extends WorldAction {
+  readonly key = 'let_studio_close';
+  readonly id: string;
+  constructor(readonly studio: number) { super(); this.id = `company:close:${studio}`; }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    return { id: this.id, group: 'company', label: `Let ${name} close`, detail: `Its lenders take the film library and write off the rest. Its unmade films fall through, its series are sold or end, and it is no longer yours.`, cost: 'free' };
+  }
+  apply(d: WorldDraft): void {
+    const { debt, worth, short } = studioShortfall(d, this.studio, d.field('seed'));
+    // Paid off in the meantime (a sale, a hit): there is nothing to close for.
+    if (short > 0 && isOpen(d.studios, this.studio)) closeStudio(d, this.studio, yearOf(d.field('q')), d.field('seed'), debt, worth);
+  }
+}

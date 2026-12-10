@@ -5,6 +5,8 @@
  */
 import { standingScore } from '../actor/standing.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
+import { isOpen } from '../studio/companies.ts';
+import { Company } from './company.ts';
 import { FLAG, ROLE, yearOf, type World } from './world.ts';
 
 export type Sample = Readonly<Record<string, number>>;
@@ -25,6 +27,8 @@ export const SCORE_LINES: readonly string[] = [
 ];
 /** How far, in points of 100, a score may drift one way before the drift is creep. Swings are free. */
 const CREEP_LIMIT = 5;
+/** How studios fail and are saved (part-08 §8.2): counted per year, so a world that bleeds studios shows. */
+const STUDIO_FATE_EVENTS: ReadonlySet<string> = new Set(['studio_borrowed', 'debt_renegotiated', 'debt_repossessed', 'company_rescued', 'studio_bankrupt', 'studio_insolvent', 'company_founded']);
 /** A thing counts as watched after this many yearly samples. */
 const WATCH_YEARS = 10;
 
@@ -41,6 +45,8 @@ export class TrendRecorder {
   private year: number;
   private releases: { roi: number; profit: number; gross: number; budget: number; studio: number; script: number; quality: number; critic: number; audience: number; sequel: boolean; parts: number }[] = [];
   private lastTop: ReadonlySet<number> | null = null;
+  /** This year's count of each studio-fate event (STUDIO_FATE_EVENTS). */
+  private readonly fates = new Map<string, number>();
 
   constructor(start: World) {
     this.year = yearOf(start.q);
@@ -54,6 +60,7 @@ export class TrendRecorder {
 
   observe(w: World): void {
     for (const e of w.log.since(this.seen)) {
+      if (STUDIO_FATE_EVENTS.has(e.kind)) this.fates.set(e.kind, (this.fates.get(e.kind) ?? 0) + 1);
       if (e.kind !== 'released' || e.data.selfFinanced) continue;
       const film = e.data.film as number;
       this.releases.push({
@@ -68,6 +75,7 @@ export class TrendRecorder {
     this.years.push({ year: this.year, values: this.sample(w) });
     this.year = now;
     this.releases = [];
+    this.fates.clear();
   }
 
   result(): Trend {
@@ -118,7 +126,7 @@ export class TrendRecorder {
     const profit = new Array<number>(s.count).fill(0);
     for (const x of r) if (x.studio >= 0) { gross[x.studio] = (gross[x.studio] as number) + x.gross; profit[x.studio] = (profit[x.studio] as number) + x.profit; }
     STUDIO_KINDS.forEach((kind, k) => {
-      const ids = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.get('kind', i) === k);
+      const ids = Array.from({ length: s.count }, (_, i) => i).filter((i) => s.get('kind', i) === k && isOpen(s, i));
       v[`${kind.key}_profit_per_studio`] = mean(ids.map((i) => profit[i] as number));
       v[`${kind.key}_cash_per_studio`] = mean(ids.map((i) => s.get('cash', i)));
     });
@@ -127,10 +135,27 @@ export class TrendRecorder {
     const top = new Set(order.slice(0, 5).map((x) => x[1]));
     v.top5_gross_share = total > 0 ? order.slice(0, 5).reduce((a, x) => a + x[0], 0) / total : 0;
     v.gross_hhi = total > 0 ? gross.reduce((a, g) => a + (g / total) ** 2, 0) : 0;
+    for (const kind of STUDIO_FATE_EVENTS) v[kind] = this.fates.get(kind) ?? 0;
     v.top5_newcomers = this.lastTop ? [...top].filter((i) => !(this.lastTop as ReadonlySet<number>).has(i)).length : 0;
     this.lastTop = top;
     // A studio's size is its money, not one year's ticket sales, which jump about by chance. A step is half its kind's starting cash.
-    for (let i = 0; i < s.count; i++) this.track('studios (cash)', i, s.get('cash', i), 0.5 * (STUDIO_KINDS[s.get('kind', i)]?.startCash ?? 100));
+    for (let i = 0; i < s.count; i++) if (isOpen(s, i)) this.track('studios (cash)', i, s.get('cash', i), 0.5 * (STUDIO_KINDS[s.get('kind', i)]?.startCash ?? 100));
+    // The industry's balance sheet (studio-economy-plan §5), to read against real studios: assets are cash in hand and
+    // what the libraries will still earn; liabilities are borrowed principal and overdrafts. A real mini-major
+    // (Lionsgate, 2023) held about 39% of its assets in films and owed about 31% of them as long-term debt.
+    let assets = 0, library = 0, owed = 0, openStudios = 0;
+    for (let i = 0; i < s.count; i++) {
+      if (!isOpen(s, i)) continue;
+      openStudios++;
+      const lib = Company.forRow(w, i).libraryValue(w.seed);
+      const cash = s.get('cash', i);
+      assets += Math.max(0, cash) + lib;
+      library += lib;
+      owed += Math.max(0, s.get('debt', i)) + Math.max(0, -cash);
+    }
+    v.open_studios = openStudios;
+    v.studio_debt_to_assets = assets > 0 ? owed / assets : 0;
+    v.studio_library_share_of_assets = assets > 0 ? library / assets : 0;
 
     const p = w.people;
     const standings: number[] = [];
