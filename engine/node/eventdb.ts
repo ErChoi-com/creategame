@@ -21,25 +21,31 @@ interface Detail {
   readonly keys: readonly (readonly [string, Type | 'film'])[];
 }
 
-/** Film columns set only when the film is made (market.ts). `film` keys are read back from them. */
-const FROM_FILM = ['genre', 'kind', 'studio', 'quarters'] as const;
+/** Film columns set only when the film is made (market.ts). `film` keys are read back from them. Not its studio:
+ * a finished film can be sold (game/film_sale.ts), so each event keeps the studio it had then. */
+const FROM_FILM = ['genre', 'kind', 'quarters'] as const;
+/** Keys an older database read back from the film row: a database from before film sales has no column for them,
+ * and the film's row is right for it, since no film had changed hands then. */
+const ONCE_FROM_FILM = ['studio'] as const;
 
 const SALE: Detail = { table: 'franchise_sales', keys: [['franchise', 'n'], ['buyer', 'n'], ['seller', 'n'], ['price', 'n']] };
 // shortcut: debug_patch can rewrite a film's fixed columns, which then rewrites them in old events on load.
 const OFFER: Detail = {
   table: 'offers',
   keys: [['film', 'n'], ['row', 'n'], ['billing', 'n'], ['fee', 'n'], ['start', 'n'], ['quarters', 'film'], ['kind', 'film'], ['genre', 'film'],
-    ['budget', 'n'], ['studio', 'film'], ['director', 'n'], ['installment', 'n'], ['via', 's']],
+    ['budget', 'n'], ['studio', 'n'], ['director', 'n'], ['installment', 'n'], ['via', 's']],
 };
 // franchise and installment stay: the film row gains them after the release that starts a series.
 const RELEASE: Detail = {
   table: 'releases',
-  keys: [['writer', 'n'], ['film', 'n'], ['studio', 'film'], ['kind', 'film'], ['genre', 'film'], ['budget', 'n'], ['director', 'n'],
+  keys: [['writer', 'n'], ['film', 'n'], ['studio', 'n'], ['kind', 'film'], ['genre', 'film'], ['budget', 'n'], ['director', 'n'],
     ['franchise', 'n'], ['installment', 'n'], ['quality', 'n'], ['critic', 'n'], ['audience', 'n'], ['gross', 'n'], ['roi', 'n'], ['rating', 's'], ['animated', 'b'], ['edit', 'n'],
     ['demand', 'n'], ['cast', 'cast'], ['forecast', 'n'], ['window', 'n'], ['rivals', 'n'], ['opening', 'n'], ['marketing', 'n'], ['profit', 'n'], ['merch', 'n'], ['selfFinanced', 'b']],
 };
-const DETAILS: Readonly<Record<string, Detail>> = { franchise_sold: SALE, buyout_declined: SALE, buyout_refused: SALE, offer: OFFER, released: RELEASE };
-const ALL = [SALE, OFFER, RELEASE];
+/** A finished film sold before release (game/film_sale.ts): seller -1 is the player; worth is the seller's own read. */
+const FILM_SALE: Detail = { table: 'film_sales', keys: [['film', 'n'], ['seller', 'n'], ['buyer', 'n'], ['price', 'n'], ['worth', 'n']] };
+const DETAILS: Readonly<Record<string, Detail>> = { franchise_sold: SALE, buyout_declined: SALE, buyout_refused: SALE, film_sold: FILM_SALE, offer: OFFER, released: RELEASE };
+const ALL = [SALE, FILM_SALE, OFFER, RELEASE];
 
 /** The cast entry of a `released` event, by position (production.ts). Older releases stop before `bonus`. */
 const CAST_COLS = ['person', 'billing', 'part_type', 'notices', 'performance', 'fee', 'flags', 'heat_delta', 'bonus'] as const;
@@ -56,6 +62,7 @@ export function createEventTables(db: Db): void {
     CREATE TABLE event_actors (person INTEGER, event INTEGER, PRIMARY KEY (person, event)) WITHOUT ROWID;
     CREATE TABLE event_links (event INTEGER, kind TEXT, id INTEGER, role TEXT, PRIMARY KEY (event, role)) WITHOUT ROWID;
     ${detail(SALE, ', buyer_kind TEXT')};
+    ${detail(FILM_SALE)};
     ${detail(OFFER)};
     ${detail(RELEASE)};
     CREATE TABLE release_cast (event INTEGER, pos INTEGER, ${CAST_COLS.map((c) => `${c} NUMERIC`).join(', ')}, PRIMARY KEY (event, pos)) WITHOUT ROWID`);
@@ -67,6 +74,7 @@ export function indexEventTables(db: Db): void {
     CREATE INDEX IF NOT EXISTS event_links_id ON event_links (kind, id);
     CREATE INDEX IF NOT EXISTS franchise_sales_franchise ON franchise_sales (franchise);
     CREATE INDEX IF NOT EXISTS offers_film ON offers (film);
+    CREATE INDEX IF NOT EXISTS film_sales_film ON film_sales (film);
     CREATE INDEX IF NOT EXISTS releases_film ON releases (film);
     CREATE INDEX IF NOT EXISTS release_cast_person ON release_cast (person)`);
 }
@@ -94,7 +102,7 @@ function split(d: Detail, data: Data, w: World): Split | null {
   const order = [...known.filter((k) => k in data), ...keys.filter((k) => !known.includes(k))];
   if (order.join() !== keys.join()) return null;
   const film = Number(data.film);
-  const fixed = d.keys.filter(([, t]) => t === 'film').map(([k]) => k);
+  const fixed = [...d.keys.filter(([, t]) => t === 'film').map(([k]) => k), ...ONCE_FROM_FILM.filter((k) => d.keys.some(([n]) => n === k))];
   if (fixed.length && !(Number.isInteger(data.film) && film >= 0 && film < w.films.count && fixed.every((k) => k in data))) return null;
   const rest: Record<string, EventValue> = {};
   const values = new Map<string, number | string>();
@@ -147,6 +155,10 @@ export function writeEvents(db: Db, w: World, base: World | null): number {
       if (buyerKind(e) === 'studio') linked(e, 'studio', e.data.buyer, 'buyer');
       linked(e, 'studio', e.data.seller, 'seller');
     }
+    if (detail === FILM_SALE) {
+      linked(e, 'studio', e.data.buyer, 'buyer');
+      linked(e, 'studio', e.data.seller, 'seller');
+    }
     n++;
   }
   return n;
@@ -154,6 +166,8 @@ export function writeEvents(db: Db, w: World, base: World | null): number {
 
 /** The detail rows of one table, by event id, with the film values that stayed on the film row. */
 function detailRows(db: Db, d: Detail): Map<number, Record<string, unknown>> {
+  // A database from before a detail table existed has none of its events either.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(d.table)) return new Map();
   const fixed = d.keys.filter(([, t]) => t === 'film').map(([k]) => k);
   const sql = fixed.length
     ? `SELECT d.*, ${fixed.map((k) => `f.${q(k)} AS ${q(`film_${k}`)}`).join(', ')} FROM ${d.table} d LEFT JOIN films f ON f.id = d.film`
@@ -180,6 +194,7 @@ function join(d: Detail, row: Record<string, unknown>, rest: Record<string, Even
     // lacks that detail, it does not gain it as true (a boolean column) or undefined.
     if (type !== 'film' && row[k] !== null && row[k] !== undefined) data[k] = type === 'cast' ? cast ?? [] : type === 'b' ? row[k] !== 0 : row[k] as number | string;
     else if (k in rest) data[k] = rest[k]!;
+    else if ((ONCE_FROM_FILM as readonly string[]).includes(k) && row[`film_${k}`] != null) data[k] = Number(row[`film_${k}`]);
     else if (type === 'film') {
       if (row[`film_${k}`] == null) throw new Error(`game database: event ${row.event} names film ${row.film}, which has no row`);
       data[k] = Number(row[`film_${k}`]);
@@ -210,16 +225,19 @@ export function readEvents(db: Db, typed: boolean): WorldEvent[] {
 export function writeEventViews(db: Db): void {
   const name = (kind: string, col: string) => `(SELECT name FROM names WHERE kind = '${kind}' AND id = ${col})`;
   const series = (col: string) => `(SELECT ${name('film', 'fr.first')} FROM franchises fr WHERE fr.id = ${col})`;
-  const views = ['franchise_sales_v', 'offers_v', 'releases_v', 'release_cast_v', 'events_v'];
+  const views = ['franchise_sales_v', 'film_sales_v', 'offers_v', 'releases_v', 'release_cast_v', 'events_v'];
   db.exec(`${views.map((v) => `DROP VIEW IF EXISTS ${v}`).join('; ')};
     CREATE VIEW franchise_sales_v AS SELECT s.event, e.year,
       CASE e.kind WHEN 'franchise_sold' THEN 'sold' WHEN 'buyout_declined' THEN 'declined' ELSE 'refused' END AS outcome,
       s.franchise, ${series('s.franchise')} AS franchise_title, s.buyer, s.buyer_kind,
       CASE s.buyer_kind WHEN 'person' THEN ${name('person', 's.buyer')} ELSE ${name('studio', 's.buyer')} END AS buyer_name,
       s.seller, ${name('studio', 's.seller')} AS seller_name, s.price FROM franchise_sales s JOIN events e ON e.id = s.event;
-    CREATE VIEW offers_v AS SELECT o.*, e.year, ${name('film', 'o.film')} AS title, f.genre, f.kind, f.studio, ${name('studio', 'f.studio')} AS studio_name
+    CREATE VIEW film_sales_v AS SELECT s.*, e.year, ${name('film', 's.film')} AS title,
+      CASE WHEN s.seller < 0 THEN 'you' ELSE ${name('studio', 's.seller')} END AS seller_name, ${name('studio', 's.buyer')} AS buyer_name
+      FROM film_sales s JOIN events e ON e.id = s.event;
+    CREATE VIEW offers_v AS SELECT o.*, e.year, ${name('film', 'o.film')} AS title, f.genre, f.kind, ${name('studio', 'o.studio')} AS studio_name
       FROM offers o JOIN events e ON e.id = o.event JOIN films f ON f.id = o.film;
-    CREATE VIEW releases_v AS SELECT r.*, e.year, ${name('film', 'r.film')} AS title, f.genre, f.kind, f.studio, ${name('studio', 'f.studio')} AS studio_name
+    CREATE VIEW releases_v AS SELECT r.*, e.year, ${name('film', 'r.film')} AS title, f.genre, f.kind, ${name('studio', 'r.studio')} AS studio_name
       FROM releases r JOIN events e ON e.id = r.event JOIN films f ON f.id = r.film;
     CREATE VIEW release_cast_v AS SELECT c.*, ${name('person', 'c.person')} AS name, r.film, ${name('film', 'r.film')} AS title
       FROM release_cast c JOIN releases r ON r.event = c.event;

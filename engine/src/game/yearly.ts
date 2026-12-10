@@ -425,7 +425,12 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         studioFilms[st] = (studioFilms[st] as number) + 1;
         // One profit formula: the one the film's release paid the studio (production.ts).
         studioProfits[st] = (studioProfits[st] as number) + f.get('profit', film);
-        studioSpend[st] = (studioSpend[st] as number) + budget;
+        // A film sold finished (film_sale.ts): its maker spent the making and made the price; its buyer, the rest.
+        const maker = f.get('soldBy', film) - 1;
+        if (maker >= 0 && maker < s.size) {
+          studioProfits[maker] = (studioProfits[maker] as number) + f.get('salePrice', film) - budget;
+          studioSpend[maker] = (studioSpend[maker] as number) + budget;
+        } else studioSpend[st] = (studioSpend[st] as number) + budget;
         studioReleases.push({ studio: st, kind: f.get('kind', film), roi: f.get('roi', film) });
       }
     }

@@ -60,6 +60,7 @@ export function itemText(seed: number, kind: string, about: string, title: strin
       const name = studioName(seed, Number(about));
       return { title: `${name} cannot pay its lenders`, body: `It owes more than its films will ever earn back. Pay the gap and it stays open, or let it close: the lenders take the library, and it is no longer yours.` };
     }
+    case 'film_bids': return { title: 'Studios want to buy your film', body: 'Your film is finished and other studios are bidding for it. Sell it for money now, or keep it and take what it earns: more if it hits, less if it flops.' };
     default: return { title: kind, body: '' };
   }
 }

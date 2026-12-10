@@ -31,7 +31,7 @@ import { runYears, step } from './loop.ts';
 import { payWords, playerActions, BudgetAction, HireWriter } from './playeractions.ts';
 import { checkBudget } from './pitching.ts';
 import { NameCast } from './market.ts';
-import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where, saleRows, type SaleRow } from './search.ts';
+import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where, saleRows, type SaleRow, filmSaleRows, type FilmSaleRow } from './search.ts';
 import { addPerson, createWorld, FULL, MEDIUM, SMALL } from './population.ts';
 import { newPlayerState, STANCES, type Stance } from './player.ts';
 import { fromSave, toSave, type SaveFile } from './save.ts';
@@ -614,6 +614,12 @@ export class Game {
   franchiseSales(franchise?: number): SaleRow[] {
     if (franchise !== undefined && !(franchise >= 0 && franchise < this.w.franchises.count)) throw new Error(`no such franchise: ${franchise}`);
     return saleRows(this.w, franchise);
+  }
+
+  /** Finished films sold before release (or one film's sale): who sold, who bought, for how much. */
+  filmSales(film?: number): FilmSaleRow[] {
+    if (film !== undefined && !(film >= 0 && film < this.w.films.count)) throw new Error(`no such film: ${film}`);
+    return filmSaleRows(this.w, film);
   }
 
   /** What each kind can be searched by. */

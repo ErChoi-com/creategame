@@ -6,7 +6,7 @@
  * number a reveal, a filmography row or an obituary needs, citing its causes (§12.2).
  */
 import { clamp } from '../core/util.ts';
-import { Purpose, stream } from '../core/rng.ts';
+import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { againstType, fitScore } from '../actor/casting.ts';
 import { notices, resolvePerformance } from '../actor/performance.ts';
@@ -20,7 +20,7 @@ import { genreTrait } from '../genre/traits.ts';
 import { condition } from '../life/mortality.ts';
 import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
-import { kindBooks, libraryStaying, merchShare, worldBooks } from '../studio/books.ts';
+import { kindBooks, libraryDecayFor, libraryStaying, merchShare, worldBooks } from '../studio/books.ts';
 import { ANIMATION_MERCH_MULT, ratingBand, ratingScore } from '../actor/animation.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
@@ -556,6 +556,116 @@ function chemistryOf(d: WorldDraft, i: number, dir: number, leads: readonly numb
 }
 
 /** Release: reception, Standing, Persona, credits, relationships, franchises; one fact in the log. */
+/** How far a studio's own screening of a cut can be off, in quality points (§9.5): one screening rule for every reader. */
+export const SCREENING_SPREAD = 6;
+
+/**
+ * What a film brings its distributor (§8.3, mogul-features step 4): its share of the gross, less the marketing, plus
+ * merchandise from the genre's toy appeal on a curve of how much people care about the story.
+ */
+export function filmRentals(d: WorldDraft, seed: number, film: number, rec: { readonly gross: number; readonly audience: number; readonly rightsShare: number; readonly marketing: number }): { merch: number; theatrical: number; rentals: number } {
+  const f = d.films;
+  const pull = (rec.audience / 100) * (f.get('franchise', film) >= 0 ? Math.max(1, f.get('installment', film)) : 1);
+  const merch = rec.gross * merchShare(worldBooks(seed).merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (f.get('animation', film) === 1 ? ANIMATION_MERCH_MULT : 1);
+  const theatrical = rec.rightsShare * rec.gross;
+  return { merch, theatrical, rentals: theatrical - rec.marketing + merch };
+}
+
+/** What a studio of kind `kind` adds to its library from a film's first run, and how long it stays (studio-economy phase 1). */
+export function libraryGain(seed: number, kind: number, theatrical: number, quality: number, audience: number, critic: number, franchise: number): { add: number; stay: number } {
+  const stay = libraryStaying(quality, audience, critic, franchise);
+  return { add: kindBooks(seed, kind).libraryShare * theatrical * stay, stay };
+}
+
+/** What one cast member's points pay out of a film's gross (§7.10, leverage/deals.ts): on the gross, or on its merchandise. */
+export function rowBackEnd(d: WorldDraft, row: number, gross: number, spent: number, merch: number): number {
+  const c = d.cast;
+  const points = c.get('points', row);
+  if (points <= 0) return 0;
+  if (c.get('flags', row) & CAST_FLAGS.merchPoints) return points * merch;
+  return calculateBackendBonus(gross, spent, points, (c.get('flags', row) & CAST_FLAGS.grossPoints) !== 0 ? 'first_dollar_gross' : 'net_points');
+}
+
+/** What the director's points pay out of a film's gross. */
+export function dirBackEnd(d: WorldDraft, film: number, gross: number, spent: number): number {
+  const points = d.films.get('dirPoints', film);
+  if (points <= 0) return 0;
+  return calculateBackendBonus(gross, spent, points, (d.films.get('honours', film) & FILM_FLAGS.grossPoints) !== 0 ? 'first_dollar_gross' : 'net_points');
+}
+
+/** Everything a film's distributor pays its people's points (a disowned film's director gives up theirs). */
+export function backEndOf(d: WorldDraft, film: number, gross: number, merch: number): number {
+  const f = d.films;
+  const spent = f.get('budget', film);
+  let sum = (f.get('honours', film) & FILM_FLAGS.disowned) !== 0 ? 0 : dirBackEnd(d, film, gross, spent);
+  for (let k = 0; k < f.get('castN', film); k++) if (d.cast.get('person', f.get('cast0', film) + k) >= 0) sum += rowBackEnd(d, f.get('cast0', film) + k, gross, spent, merch);
+  return sum;
+}
+
+/** What a finished film brings to its opening, before any studio's terms: the same for whoever releases it. */
+export interface ReceptionBasis {
+  readonly kind: FilmKind; readonly genre: string; readonly spent: number; readonly extraPay: number; readonly budget: number;
+  readonly lead: number; readonly dir: number; readonly craft: number; readonly dirSkill: number; readonly draw: number;
+  readonly z: [number, number, number, number]; readonly demand: number; readonly isAnimation: boolean; readonly known: ReceptionInputs;
+  readonly c0: number; readonly n: number; readonly share: readonly number[];
+}
+
+/**
+ * The film as shot (§8.3, §9.5): its people, script, size, series and date. `r` is the film's release stream
+ * (Purpose.release): its first four draws are the film's luck, so a sale read and the release see the same film.
+ */
+export function receptionBasis(d: WorldDraft, seed: number, film: number, window: number, r: Rng = stream(seed, Purpose.release, film)): ReceptionBasis {
+  const f = d.films;
+  const c = d.cast;
+  const p = d.people;
+  const q = d.field('q');
+  const kind = KINDS[f.get('kind', film)] as FilmKind;
+  const genre = GENRES[f.get('genre', film)] ?? 'drama';
+  // `spent` is the money. `budget` is what of it reaches the screen: the film's scale.
+  const spent = f.get('budget', film);
+  const extraPay = f.get('extraPay', film);
+  const budget = spent - extraPay;
+  const c0 = f.get('cast0', film);
+  const n = f.get('castN', film);
+  const share = billingShares(kind, filledBillings(d, film));
+  let wsum = 0;
+  let craft = 0;
+  let lead = -1;
+  for (let k = 0; k < n; k++) {
+    const i = c.get('person', c0 + k);
+    if (i < 0) continue;
+    const bw = share[c.get('billing', c0 + k)] as number;
+    wsum += bw;
+    craft += bw * c.get('perf', c0 + k);
+    // A visitor to a team-up never becomes the face of the series they visit.
+    if (lead < 0 && c.get('billing', c0 + k) === 0 && !(c.get('flags', c0 + k) & CAST_FLAGS.crossover)) lead = i;
+  }
+  const dir = f.get('director', film);
+  craft = ensembleCraft(d, film, wsum > 0 ? craft / wsum : 45, d.field('norms')?.perf,
+    dir >= 0 ? commandOf(p, dir) : 45);
+  const dirSkill = dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45;
+  const draw = filmDraw(d, film);
+  const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
+  const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
+  // A sequel opens on what its series has shown as well as on its own budget (§9.5).
+  const k0 = f.get('franchise', film);
+  const series = k0 < 0 ? undefined : seriesPull(seriesReads(d), k0, {
+    installment: f.get('installment', film), release: f.get('release', film) > q ? f.get('release', film) : q, budget, lead,
+    spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
+  });
+  const isAnimation = f.get('animation', film) === 1;
+  const known: ReceptionInputs = {
+    script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
+    staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window, isAnimation,
+  };
+  return { kind, genre, spent, extraPay, budget, lead, dir, craft, dirSkill, draw, z, demand, isAnimation, known, c0, n, share };
+}
+
+/** The release date's share of the audience for a film already on the calendar (§8.6). */
+export function datedWindow(d: WorldDraft, seed: number, film: number): number {
+  return windowFor(d, seed, datedFilms(d), film, d.films.get('release', film), true);
+}
+
 export function release(d: WorldDraft, seed: number): void {
   const q = d.field('q');
   const year = yearOf(q);
@@ -584,38 +694,11 @@ export function release(d: WorldDraft, seed: number): void {
     }
     if (stage !== STAGE.post || f.get('release', film) > q) { keep.push(film); continue; }
     const r = stream(seed, Purpose.release, film);
-    const kind = KINDS[f.get('kind', film)] as FilmKind;
-    const genre = GENRES[f.get('genre', film)] ?? 'drama';
-    // `spent` is the money. `budget` is what of it reaches the screen: the film's scale.
-    const spent = f.get('budget', film);
-    const extraPay = f.get('extraPay', film);
-    const budget = spent - extraPay;
-    const c0 = f.get('cast0', film);
-    const n = f.get('castN', film);
-    const share = billingShares(kind, filledBillings(d, film));
-    let wsum = 0;
-    let craft = 0;
-    let lead = -1;
-    for (let k = 0; k < n; k++) {
-      const i = c.get('person', c0 + k);
-      if (i < 0) continue;
-      const bw = share[c.get('billing', c0 + k)] as number;
-      wsum += bw;
-      craft += bw * c.get('perf', c0 + k);
-      // A visitor to a team-up never becomes the face of the series they visit.
-      if (lead < 0 && c.get('billing', c0 + k) === 0 && !(c.get('flags', c0 + k) & CAST_FLAGS.crossover)) lead = i;
-    }
-    const dir = f.get('director', film);
-    craft = ensembleCraft(d, film, wsum > 0 ? craft / wsum : 45, d.field('norms')?.perf,
-      dir >= 0 ? commandOf(p, dir) : 45);
-    const dirSkill = dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45;
-    const draw = filmDraw(d, film);
-    const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
-    const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
     // The date: the season, and the films out with it (§8.6).
     cal ??= datedFilms(d);
     const window = windowFor(d, seed, cal, film, q, true);
     const rivals = (cal.count.get(calKey(q, f.get('genre', film))) ?? 1) - 1;
+    const { kind, genre, spent, budget, lead, dir, draw, z, demand, isAnimation, known, c0, n, share } = receptionBasis(d, seed, film, window, r);
     const studio = f.get('studio', film);
     const studioKind = studio >= 0 ? d.studios.get('kind', studio) : 0;
     const tend = studio >= 0 ? studioTendencies(seed, studio, studioKind) : null;
@@ -627,26 +710,14 @@ export function release(d: WorldDraft, seed: number): void {
     rSplit.gauss();
     const rightsNoise = rSplit.gauss(0, 0.025);
     const mktNoise = rSplit.gauss(0, 0.025);
-
-    // A sequel opens on what its series has shown as well as on its own budget (§9.5).
-    const k0 = f.get('franchise', film);
-    const series = k0 < 0 ? undefined : seriesPull(seriesReads(d), k0, {
-      installment: f.get('installment', film), release: q, budget, lead,
-      spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
-    });
-    const isAnimation = f.get('animation', film) === 1;
     const countMade = (): void => setPlayer(d, (x) => ({ tendencies: withTendencies(x.tendencies, {
       filmsTaken: x.tendencies.filmsTaken + 1,
       animTaken: x.tendencies.animTaken + (isAnimation ? 1 : 0),
     }) }));
-    const known: ReceptionInputs = {
-      script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
-      staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window, isAnimation,
-    };
     // Quality and legs do not depend on the shares or the opening's luck. The studio judges the film from its
     // own screening, which can be wrong.
     const cut = resolveReception(known, z);
-    const screened = clamp(cut.quality + 6 * stream(seed, Purpose.screening, film).gauss(), 0, 100);
+    const screened = clamp(cut.quality + SCREENING_SPREAD * stream(seed, Purpose.screening, film).gauss(), 0, 100);
 
     // Calculate studio favorability toward this specific project (§15.5, §16.3):
     // Studios allocate more marketing to films they love and pull back on films they don't believe in.
@@ -683,11 +754,7 @@ export function release(d: WorldDraft, seed: number): void {
     // the rentals first, the rest is yours, and the most you can lose is what you put in.
     const yours = paidYourself(f.get('honours', film));
     // Merchandise (step 4): the genre's toy appeal in this world, on a curve of how much people care about the story.
-    const books = worldBooks(seed);
-    const pull = (rec.audience / 100) * (f.get('franchise', film) >= 0 ? Math.max(1, f.get('installment', film)) : 1);
-    const merch = rec.gross * merchShare(books.merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (isAnimation ? ANIMATION_MERCH_MULT : 1);
-    const theatrical = rec.rightsShare * rec.gross;
-    const rentals = theatrical - rec.marketing + merch;
+    const { merch, theatrical, rentals } = filmRentals(d, seed, film, rec);
     const proceeds = Math.max(0, rentals);
     if (yours) {
       const me = player(d).id;
@@ -765,10 +832,7 @@ export function release(d: WorldDraft, seed: number): void {
       }
       // On your own film the profit is already yours: there is no back end to pay on top (§7.10).
       const points = yours ? 0 : c.get('points', row);
-      const isGross = (c.get('flags', row) & CAST_FLAGS.grossPoints) !== 0;
-      const pointsKind = isGross ? 'first_dollar_gross' : 'net_points';
-      const merchDeal = (c.get('flags', row) & CAST_FLAGS.merchPoints) !== 0;
-      const backend = points <= 0 ? 0 : merchDeal ? points * merch : calculateBackendBonus(rec.gross, spent, points, pointsKind);
+      const backend = yours ? 0 : rowBackEnd(d, row, rec.gross, spent, merch);
       if (backend > 0) earn(d, i, backend);
       backendPaid += backend;
       if (counts) {
@@ -829,12 +893,7 @@ export function release(d: WorldDraft, seed: number): void {
       p.set('yFlags', dir, p.get('yFlags', dir) | 4 | 1);
       const dirFee = f.get('dirFee', film);
       const dirBase = dirFee > 0 ? dirFee : 0.03 * budget;
-      const dirPoints = f.get('dirPoints', film);
-      const isDirGross = (f.get('honours', film) & FILM_FLAGS.grossPoints) !== 0;
-      const dirPointsKind = isDirGross ? 'first_dollar_gross' : 'net_points';
-      const dirBackend = (!yours && !isDisowned && dirPoints > 0)
-        ? calculateBackendBonus(rec.gross, spent, dirPoints, dirPointsKind)
-        : 0;
+      const dirBackend = !yours && !isDisowned ? dirBackEnd(d, film, rec.gross, spent) : 0;
       if (!yours) earn(d, dir, dirBase + dirBackend);
       backendPaid += dirBackend;
       p.set('lastCredit', dir, year);
@@ -872,7 +931,9 @@ export function release(d: WorldDraft, seed: number): void {
         d.emit('studio_expectation', [dir], { film, expectation, met, deltaTrust, inJail });
       }
     }
-    const profit = (yours ? proceeds : rentals) - spent - backendPaid;
+    // A film bought finished cost its buyer the price, not the making (game/film_sale.ts).
+    const cost = f.get('salePrice', film) > 0 ? f.get('salePrice', film) : spent;
+    const profit = (yours ? proceeds : rentals) - cost - backendPaid;
     f.set('profit', film, profit);
     if (!yours) {
       const studio = f.get('studio', film);
@@ -881,12 +942,17 @@ export function release(d: WorldDraft, seed: number): void {
       // How much it adds, and how slowly it then decays, depend on the film: an excellent franchise
       // film stays (libraryStaying ~1.8), a mediocre standalone fades (~0.8). The studio's libraryStay
       // is the library-weighted mean of the staying factors of the films that built it.
-      const stay = libraryStaying(rec.quality, rec.audience, rec.critic, f.get('franchise', film));
-      const libAdd = kindBooks(seed, d.studios.get('kind', studio)).libraryShare * theatrical * stay;
+      const { add: libAdd, stay } = libraryGain(seed, d.studios.get('kind', studio), theatrical, rec.quality, rec.audience, rec.critic, f.get('franchise', film));
       const oldLib = d.studios.get('library', studio);
       const oldStay = d.studios.get('libraryStay', studio);
       d.studios.set('library', studio, oldLib + libAdd);
       d.studios.set('libraryStay', studio, oldLib + libAdd > 0 ? (oldLib * (oldStay > 0 ? oldStay : 1) + libAdd * stay) / (oldLib + libAdd) : stay);
+      // A buyer learns from what a film it bought finished earned against its price, library included (film_sale.ts).
+      const price = f.get('salePrice', film);
+      if (price > 0) {
+        const decay = libraryDecayFor(worldBooks(seed).libraryDecay, stay);
+        blendUsual(d, studio, 'buyRecord', (profit + price + (decay > 0 ? libAdd / decay : 0)) / price);
+      }
       blendUsual(d, studio, 'usualRoi', rec.roi);
       blendUsual(d, studio, 'usualResult', Math.abs(profit));
       // Its Prestige: what its films' reviews usually are against a typical film, by the same blend (interactions-plan §3a).
@@ -937,7 +1003,7 @@ export function release(d: WorldDraft, seed: number): void {
 /** How much one release moves what a studio's films usually show: its usual leans on about its last twenty. */
 export const USUAL_BLEND = 0.1;
 
-function blendUsual(d: WorldDraft, studio: number, column: 'usualRoi' | 'usualResult', value: number): void {
+function blendUsual(d: WorldDraft, studio: number, column: 'usualRoi' | 'usualResult' | 'buyRecord', value: number): void {
   const usual = d.studios.get(column, studio);
   d.studios.set(column, studio, usual === 0 ? value : usual + USUAL_BLEND * (value - usual));
 }

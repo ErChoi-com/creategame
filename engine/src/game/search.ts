@@ -196,6 +196,9 @@ function films(w: World): Source {
       spinoff: yes(flag(FILM_FLAGS.spinoff)),
       teamup: yes(flag(FILM_FLAGS.teamup)),
       animated: yes((i) => f.get('animation', i) === 1, 'made in animation, whatever its genre'),
+      sold: yes((i) => f.get('soldBy', i) !== 0, 'sold finished to another studio before it came out'),
+      soldBy: named((i) => (f.get('soldBy', i) > 0 ? f.get('soldBy', i) - 1 : -1), (s) => studioName(w.seed, s)),
+      salePrice: num((i) => (f.get('soldBy', i) !== 0 ? round(f.get('salePrice', i), 2) : undefined), '$M, what its buyer paid'),
       // The content rating is a read off the released film (animation.ts): friendlier when animated.
       rating: text((i) => (f.get('stage', i) === STAGE.released ? ratingBand(ratingScore(GENRES[f.get('genre', i)] ?? 'drama', f.get('critic', i), f.get('animation', i) === 1)) : undefined), ['G', 'PG', 'PG-13', 'R', 'NC-17']),
       selfFinanced: yes(flag(FILM_FLAGS.selfFinanced)),
@@ -305,6 +308,37 @@ export function saleRows(w: World, only?: number): SaleRow[] {
       franchise, title: titleOf(w, w.franchises.get('first', franchise)), year: yearOf(e.t), outcome,
       ...(buyer === undefined ? {} : yours ? { buyer: w.player.name } : { buyer: studioName(w.seed, buyer), buyerStudioId: buyer }),
       ...(seller === undefined ? {} : { seller: studioName(w.seed, seller), sellerStudioId: seller }),
+      price: round(Number(e.data.price), 2),
+    });
+  }
+  return out;
+}
+
+/** One finished film sold before release (game/film_sale.ts). */
+export interface FilmSaleRow {
+  readonly film: number;
+  readonly title: string;
+  readonly year: number;
+  readonly buyer: string;
+  readonly buyerStudioId: number;
+  readonly seller: string;
+  /** The studio that sold it; absent when you did. */
+  readonly sellerStudioId?: number;
+  readonly price: number;
+}
+
+/** Every finished film sold (or one film's sale), oldest first. */
+export function filmSaleRows(w: World, only?: number): FilmSaleRow[] {
+  const out: FilmSaleRow[] = [];
+  for (const e of w.log.since(0)) {
+    if (e.kind !== 'film_sold') continue;
+    const film = Number(e.data.film);
+    if (only !== undefined && film !== only) continue;
+    const seller = Number(e.data.seller);
+    const buyer = Number(e.data.buyer);
+    out.push({
+      film, title: titleOf(w, film), year: yearOf(e.t), buyer: studioName(w.seed, buyer), buyerStudioId: buyer,
+      ...(seller < 0 ? { seller: w.player.name } : { seller: studioName(w.seed, seller), sellerStudioId: seller }),
       price: round(Number(e.data.price), 2),
     });
   }

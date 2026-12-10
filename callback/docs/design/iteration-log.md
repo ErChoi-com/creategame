@@ -229,3 +229,10 @@ Rules: part-09 §9.5. Research: `franchise-events-research.md`, the MCU notes.
 - Benchmark: full scale misses the budget (median 3.8 s a year over 60 years; 649 ms was recorded
   on 2026-11-22). Over 15 years the committed code takes 1778 ms a year and the working tree
   1832 ms, so today's uncommitted work is not the cause. The cause is not found.
+
+## 2026-12-10 — finished films for sale; event budget 500 → 550
+
+- Every sale of a finished film is logged (`film_sold`, user 2026-12-10: "as with all other sales"),
+  as company and franchise sales are, with its own `film_sales` detail table in the save. A
+  ten-year medium world then logged 519 events a year against the 500 budget, so the budget is
+  550. Nothing else grew: the sales are the difference.

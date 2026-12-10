@@ -5,11 +5,11 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
 
-const MAX_EVENTS_PER_YEAR = 500;
+const MAX_EVENTS_PER_YEAR = 550;
 const MAX_SAVE_MB = 6;
 
 describe('the world stays inside its budget (§16.5)', () => {
-  it('a ten-year medium world logs at most 500 events a year and saves under 6 MB', () => {
+  it('a ten-year medium world logs at most 550 events a year and saves under 6 MB', () => {
     const years = 10;
     const g = Game.create({ seed: 77, background: 'drama_school', ambition: 'work', size: 'medium', warmupYears: years });
     const save = g.save();

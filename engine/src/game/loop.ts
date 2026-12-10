@@ -9,6 +9,7 @@ import { WorldDraft } from './draft.ts';
 import { beats } from './beats.ts';
 import { casting, slate } from './market.ts';
 import { release, shoot } from './production.ts';
+import { filmMarket } from './film_sale.ts';
 import { stanceQuarter } from './playeractions.ts';
 import { agentsTurn, ambitions, awards, contention, life, population, summary, worldTurn } from './yearly.ts';
 import { quarterOf, yearOf, type World } from './world.ts';
@@ -28,7 +29,8 @@ export const SYSTEMS: readonly System<World>[] = [
   new Step('slate', 2, 'quarterly', slate),
   new Step('casting', 3, 'quarterly', casting),
   new Step('shoot', 4, 'quarterly', shoot),
-  new Step('release', 5, 'quarterly', release),
+  new Step('sales', 5, 'quarterly', filmMarket),
+  new Step('release', 6, 'quarterly', release),
   new Step('contention', 1, 'yearly', contention),
   new Step('awards', 2, 'yearly', awards),
   new Step('life', 3, 'yearly', life),

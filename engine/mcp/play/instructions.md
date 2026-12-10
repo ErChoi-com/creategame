@@ -15,7 +15,7 @@ How a turn works:
      from 0 up (0.5 is $500K, 120 is $120M). preview:true shows the action and its odds at that budget without doing it.
   4. advance moves time forward. It stops early when someone asks you something.
   5. history looks things up: your films, a film's reviews, timeline, roads not taken, people, ambition scores,
-     trade news (format "articles" for full pieces), franchise sales (view "sales": who bought, from whom, for how much). find searches the world: any person, film, studio or franchise, by any mix of criteria.
+     trade news (format "articles" for full pieces), sales of series and finished films (view "sales": who bought, from whom, for how much). find searches the world: any person, film, studio or franchise, by any mix of criteria.
      Call it with fields:true to see what a kind can be searched by (links too: castId, filmId, workedWith).
      obituary at the end.
 Play it as a story: describe what happens in plain words, and ask the player before every choice.

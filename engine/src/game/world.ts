@@ -69,6 +69,10 @@ export const FILMS = {
   opening: 'f32',
   /** 1 when the film is animated (actor/animation.ts): orthogonal to genre, not a genre. 0 on old saves. */
   animation: 'u8',
+  /** Who sold it finished (game/film_sale.ts): its studio + 1, -1 for the player, 0 when nobody did. */
+  soldBy: 'i16',
+  /** What its buyer paid for it finished, in $M; 0 when it was never sold. */
+  salePrice: 'f32',
 } as const satisfies Schema;
 
 export const CAST = {
@@ -85,6 +89,8 @@ export const STUDIOS = {
   debtRate: 'u8',
   /** The return, and the size of a profit or loss, that its films usually show (§9.5). 0 = no release yet. */
   usualRoi: 'f32', usualResult: 'f32',
+  /** What the finished films it bought earned it against their price (game/film_sale.ts), blended like usualRoi; 0 = it has bought none. */
+  buyRecord: 'f32',
   /** How far the sizes of its films have moved from where its kind started, as a log (§8.2). 0 = the start, as in old saves. */
   sizeShift: 'f32',
   /** What its older films will earn it this year (studio-economy-plan phase 1): one value, decaying yearly. 0 in old saves. */

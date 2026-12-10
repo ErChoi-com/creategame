@@ -95,7 +95,10 @@ describe('a whole game', () => {
     // is a correct fix: a studio that busts on an overdraft alone now has the bankruptcy on its credit
     // record (debt.ts writeOffDebt), so it borrows less afterwards and makes fewer films. The same
     // aggregate drift as above, not a new mechanism.
-    expect(failed).toEqual(['no runaway: stars', 'no collapse: stars', 'no creep: actor_heat_mean', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
+    // 2026-12-10 (finished films for sale, game/film_sale.ts, with two self-casting calendar fixes): the stars runaway and collapse and the heat-mean
+    // creep cleared. Nothing was tuned: studios that make films well now buy the finished films others make, so
+    // the money and the films people are seen in spread differently. Prestige and Affection falls stay, as above.
+    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

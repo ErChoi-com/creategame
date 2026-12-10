@@ -208,6 +208,18 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
   unless its owner pays the gap; new studios open into the room (companies-plan §4.5, §4.6). **Interest compounds:**
   interest a borrower's cash cannot pay joins the loan and is charged interest the next year (`debt.ts
   chargeInterest`), as a lender capitalises unpaid interest. A borrower who pays each year owes the same as before.
+- 2026-12-10 (user): **finished films for sale** (`game/film_sale.ts`; part-08 §8.3 and part-10 §10.3, ported from
+  the Python engine's competing streaming and festival bids). When a film finishes shooting, every open studio that
+  makes films of about that size (half its smallest to half again its largest, as Python's `_can_credibly_bid`)
+  values it from its own screening (off by `SCREENING_SPREAD`) on its own terms: marketing, rights share, the
+  people's points, merchandise, and what its library keeps earning. It bids that, shaded by the expected top read
+  among its rivals (√(2 ln n) screening errors), scaled by how its past buys came out (`buyRecord`), over the
+  better of what money earns waiting and what its own films usually return. The owner sells to the best bid when
+  it beats its own read, valued at its loan's rate while it owes; you are asked about a film you paid for. A
+  buyer pays the price instead of the making. Series films and TV seasons are not offered (a series is sold whole;
+  a season is already sold to its network). First run (small world, 15 years): about 19% of films sold; a bought
+  film earned a mean 0.89 and a median 0.76 of its price, from 0.32 (bottom tenth) to 1.57 (top tenth), most 3.0.
+  Not built: you bidding for other studios' films.
 
 ### Phase 0 result
 

@@ -530,7 +530,7 @@ const TOOLS: Tool[] = [
       properties: {
         game_id: { type: 'string' },
         view: str('Which view.', { enum: ['films', 'reviews', 'timeline', 'road', 'people', 'eras', 'trades', 'milestones', 'ambitions', 'sales', 'events'] }),
-        film: { type: 'integer', description: 'Reviews, events: one film id.' },
+        film: { type: 'integer', description: 'A film: reviews, events, sales' },
         kind: str('Events: kinds, comma-separated.'),
         franchise: { type: 'integer' },
         year: { type: 'integer', description: 'Trades or films: one calendar year.' },
@@ -562,7 +562,12 @@ const TOOLS: Tool[] = [
         case 'trades': return a.format === 'articles' ? g.tradeArticles(a.year) : pageItems(g.trades(a.year) as unknown[], a, 20);
         case 'milestones': return pageItems(trim(g.milestones()) as unknown[], a, 20);
         case 'ambitions': return g.ambitionScores();
-        case 'sales': return pageItems(g.franchiseSales(a.franchise === undefined ? undefined : Number(a.franchise)).reverse() as unknown[], a, 20);
+        case 'sales': {
+          // A series' bids, one film's sale, or every sale of either, newest first.
+          const series = a.film === undefined ? g.franchiseSales(a.franchise === undefined ? undefined : Number(a.franchise)) : [];
+          const films = a.franchise === undefined ? g.filmSales(a.film === undefined ? undefined : Number(a.film)) : [];
+          return pageItems(([...series, ...films] as { year: number }[]).sort((x, y) => x.year - y.year).reverse() as unknown[], a, 20);
+        }
         case 'reviews': {
           const summary = g.filmReviews(Number(a.film));
           if (!summary) throw new Error(`no reviews for film ${JSON.stringify(a.film)}: pass a released film's id (history view films lists them)`);

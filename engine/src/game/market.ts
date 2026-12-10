@@ -1163,7 +1163,8 @@ export class NameCast extends WorldAction {
     if (held) return held;
     if (this.salary !== undefined && !(this.salary >= 0)) return 'A salary cannot be negative.';
     if (!(this.person >= 0 && this.person < w.people.count)) return 'No such person.';
-    const mine = this.person === w.player.id ? filmClash(w, this.film) : null;
+    // Your part books you for as long as the part runs (a voice part outlasts a short shoot), not the film's own quarters.
+    const mine = this.person === w.player.id ? playerClash(w, w.films.get('start', this.film), partQuarters(w.films, this.film), this.film) : null;
     if (mine) return mine;
     // The backers pay a person's usual fee; more comes from you (§14.11), so you must have it.
     if (this.salary !== undefined && this.person !== w.player.id) {
@@ -1747,7 +1748,7 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
   }
   const named = namedIdx >= 0 ? player(d).named[namedIdx] : undefined;
   // You can book something else after naming yourself: check your calendar again when casting runs.
-  const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), f.get('quarters', film), film) !== null;
+  const selfBusy = named?.person === playerId && clashAt(q, p.get('booked', playerId), player(d).bookings, f.get('start', film), partQuarters(f, film), film) !== null;
   // Why a name you gave did not take the part; null while it still might. A name may play several parts (part-07).
   let why: 'booked' | 'gone' | 'busy' | 'declined' | null = !named ? null : selfBusy ? 'booked' : !living(p, named.person) ? 'gone' : null;
   if (named && !why) {

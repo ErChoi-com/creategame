@@ -28,7 +28,7 @@ export const SCORE_LINES: readonly string[] = [
 /** How far, in points of 100, a score may drift one way before the drift is creep. Swings are free. */
 const CREEP_LIMIT = 5;
 /** How studios fail and are saved (part-08 §8.2): counted per year, so a world that bleeds studios shows. */
-const STUDIO_FATE_EVENTS: ReadonlySet<string> = new Set(['studio_borrowed', 'debt_renegotiated', 'debt_repossessed', 'company_rescued', 'studio_bankrupt', 'studio_insolvent', 'company_founded']);
+const STUDIO_FATE_EVENTS: ReadonlySet<string> = new Set(['studio_borrowed', 'debt_renegotiated', 'debt_repossessed', 'company_rescued', 'studio_bankrupt', 'studio_insolvent', 'company_founded', 'film_sold']);
 /** A thing counts as watched after this many yearly samples. */
 const WATCH_YEARS = 10;
 

@@ -99,7 +99,9 @@ describe('audience fatigue', () => {
       const faceGone = face < 0 || (world.people.get('flags', face) & (FLAG.alive | FLAG.retired)) !== FLAG.alive;
       // A show the studio does not renew is cancelled (part-05 §5.18).
       const show = KINDS[world.films.get('kind', f.get('first', k))] === 'tv';
-      if (!f.get('alive', k)) expect(show || faceGone || later.some((film) => world.films.get('roi', film) < 1)).toBe(true);
+      // A series nobody bought when its studio closed ends with it (companies-plan §4.5).
+      const closed = world.studios.get('closed', f.get('studio', k)) > 0;
+      if (!f.get('alive', k)) expect(show || faceGone || closed || later.some((film) => world.films.get('roi', film) < 1)).toBe(true);
       if (!later.length) { expect(f.get('affection', k)).toBe(0); untouched++; }
       else if (later.every((film) => world.films.get('honours', film) & FILM_FLAGS.spinoff)) { expect(f.get('affection', k)).not.toBe(0); spun++; }
     }
