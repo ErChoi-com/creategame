@@ -232,14 +232,9 @@ export function extendHistory(prev: History & { seen: number }, log: EventLog): 
 
 // ---- checks: readings, not events (§12.3) ----------------------------------------------------
 
-/** A Heat jump of 10 or more on one film, from a small film or a small part. */
-function isBreakout(c: CreditFact): boolean {
-  return c.acting && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1);
-}
-
-/** The breakout: the first film that made the town notice you. A later jump of that size is a step up, not a breakout. */
+/** The breakout: the first film whose Heat jumped 10 or more, from a small film or a small part. A later jump is a step up. */
 export function breakout(h: History): CreditFact | undefined {
-  return h.credits.find(isBreakout);
+  return h.credits.find((c) => c.acting && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1));
 }
 
 /** The film after which the town only saw one thing in you (legibility crossed 70 that year). */
