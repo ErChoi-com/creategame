@@ -87,6 +87,7 @@ export const ANIMATION_RATING_OFFSET = -18;
 const RATING_BASELINE: Readonly<Record<Genre, number>> = {
   drama: 4, comedy: -4, action: 8, horror: 18, thriller: 6,
   romance: -2, scifi: 2, period: 0, family: -22, crime: 10,
+  fantasy: 2, western: 10, musical: -12, war: 16, sports: -6, superhero: 4,
 };
 export const RATING_BANDS: readonly (readonly [number, string])[] = [
   [-25, 'G'], [0, 'PG'], [25, 'PG-13'], [50, 'R'], [Infinity, 'NC-17'],

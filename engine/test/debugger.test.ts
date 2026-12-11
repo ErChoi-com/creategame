@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
 import { handle } from '../mcp/server.ts';
+import { GENRES } from '../src/actor/persona.ts';
 
 describe('Engine Debugger & Introspection Suite', () => {
   it('debug_inspect inspects player, film, studio, world, and contacts', () => {
@@ -18,7 +19,7 @@ describe('Engine Debugger & Introspection Suite', () => {
     const wData: any = dbg.inspect('world');
     expect(wData.census.totalPeople).toBeGreaterThan(0);
     expect(wData.productionPipeline.totalLiveFilms).toBeGreaterThanOrEqual(0);
-    expect(wData.genreHeatLeaderboard.length).toBe(10);
+    expect(wData.genreHeatLeaderboard.length).toBe(GENRES.length);
 
     // 3. Inspect studio 0
     const sData: any = dbg.inspect('studio', 0);

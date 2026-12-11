@@ -1,4 +1,5 @@
 /** design/part-09-genres-franchises-and-tie-ins.md §9.5 — the margin trend: what a series' last result changes. */
+import { isOpen } from '../src/studio/companies.ts';
 import { describe, expect, it } from 'vitest';
 import { trendBacking } from '../src/genre/franchise.ts';
 import { Game } from '../src/game/game.ts';
@@ -30,7 +31,8 @@ describe('the margin trend (§9.5)', () => {
     let signed = 0;
     for (let k = 0; k < world.franchises.count && signed < 3; k++) {
       const last = world.franchises.get('last', k) - 1;
-      if (last < 0 || world.franchises.get('lead', k) < 0) continue;
+      // A closed studio's row takes no writes (core/store.ts freeze), so the setup below needs an open one.
+      if (last < 0 || world.franchises.get('lead', k) < 0 || !isOpen(world.studios, world.franchises.get('studio', k))) continue;
       const d = new WorldDraft(world);
       const studio = d.franchises.get('studio', k);
       setSeriesLead(d, k, d.franchises.get('lead', k), 100);

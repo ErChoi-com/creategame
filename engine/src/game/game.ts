@@ -136,7 +136,7 @@ export class Game {
     const year = yearOf(w.q);
     const r = stream(o.seed, Purpose.player, 0, 0);
     const b = resolveStart(o.background, o.custom, r);
-    const genreLane = b.lane ? GENRES.indexOf(b.lane[0] as never) : r.int(0, 9);
+    const genreLane = b.lane ? GENRES.indexOf(b.lane[0] as never) : r.int(0, GENRES.length - 1);
     const typeLane = b.lane ? TYPES.indexOf(b.lane[1] as never) : 3;
     const id = addPerson(d, {
       role: ROLE.actor, born: year - b.age, weights: playerWeights(o.ambition, b.lean ?? o.ambition), craft: b.craft, gift: b.gift,
@@ -238,7 +238,7 @@ export class Game {
     const pl = w.player;
     const i = pl.id;
     const st = { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
-    const g = Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i));
+    const g = Array.from(GENRES, (_, k) => p.get(`g${k}` as Col, i));
     const t = Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as Col, i));
     const kv = Array.from({ length: 6 }, (_, k) => p.get(`k${k}` as Col, i));
     const h = this.hist();

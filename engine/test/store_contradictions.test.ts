@@ -62,7 +62,7 @@ describe('store_contradictions', () => {
     });
 
     it('every genre has distinct name, valid length, and matches GENRES tuple', () => {
-      expect(GENRES.length).toBe(10);
+      expect(GENRES.length).toBe(16);
       const names = new Set<string>();
       for (const g of GENRES) {
         expect(typeof g).toBe('string');
@@ -157,7 +157,7 @@ describe('store_contradictions', () => {
         expect(t1.starReliance).toBe(t2.starReliance);
         expect(t1.riskAppetite).toBeGreaterThan(0.2);
         expect(t1.riskAppetite).toBeLessThan(2.5);
-        expect(t1.genreTaste.length).toBe(10);
+        expect(t1.genreTaste.length).toBe(GENRES.length);
       }
     });
   });

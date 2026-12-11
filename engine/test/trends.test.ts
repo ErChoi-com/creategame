@@ -171,7 +171,9 @@ describe('a whole game', () => {
     // and more series (86.7 to 138) on this seed; across six worlds stars pass (1.22x) and series fail in 2 of 6.
     // Director craft dilutes as before. Recorded, not fixed: a profitable industry with no way for money to leave the
     // top of a chain still banks its profit, only slower.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (sixteen genres): stars and director craft pass here; actor Prestige falls past the creep limit again,
+    // as it does in 5 of 6 trend worlds with ten genres or sixteen (prestige spread over more lanes, same drift).
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

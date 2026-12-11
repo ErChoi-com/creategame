@@ -25,6 +25,8 @@ export const PEOPLE = {
   craft: 'f32', gift: 'f32',
   heat: 'f32', prestige: 'f32', affection: 'f32', notoriety: 'f32', heatLast: 'f32', recognition: 'f32',
   g0: 'f32', g1: 'f32', g2: 'f32', g3: 'f32', g4: 'f32', g5: 'f32', g6: 'f32', g7: 'f32', g8: 'f32', g9: 'f32',
+  /** Genre affinities for the genres added 2026-12-11 (actor/persona.ts GENRES): 0 on old saves. */
+  g10: 'f32', g11: 'f32', g12: 'f32', g13: 'f32', g14: 'f32', g15: 'f32',
   t0: 'f32', t1: 'f32', t2: 'f32', t3: 'f32', t4: 'f32', t5: 'f32',
   k0: 'f32', k1: 'f32', k2: 'f32', k3: 'f32', k4: 'f32', k5: 'f32', sameLane: 'u8',
   cash: 'f64', floor: 'f32', peak: 'f32',

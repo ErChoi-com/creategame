@@ -1,3 +1,4 @@
+import { GENRES } from '../src/actor/persona.ts';
 import { describe, expect, it } from 'vitest';
 import { calculateStudioFavorability, evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
 import { greenlightProbability, projectDifficulty } from '../src/director/development.ts';
@@ -73,7 +74,7 @@ describe('studio tendencies (§15.5)', () => {
       expect(t.marketingPush).toBeLessThanOrEqual(1.45);
       expect(t.distributionLeverage).toBeGreaterThanOrEqual(0.48);
       expect(t.distributionLeverage).toBeLessThanOrEqual(0.72);
-      expect(t.genreTaste.length).toBe(10);
+      expect(t.genreTaste.length).toBe(GENRES.length);
       for (const gt of t.genreTaste) {
         expect(gt).toBeGreaterThanOrEqual(0.3);
         expect(gt).toBeLessThanOrEqual(2.0);
@@ -490,7 +491,7 @@ describe('slate coordination under one parent', () => {
     expect(free.collisions).toBeGreaterThan(0);
     expect(coord.collisions).toBeLessThan(free.collisions);
     expect(coord.films).toBeGreaterThanOrEqual(free.films * 0.8);
-    expect(coord.genres.size).toBe(10);
+    expect(coord.genres.size).toBe(GENRES.length);
   }, 180000);
 });
 

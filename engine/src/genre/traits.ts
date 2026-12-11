@@ -16,6 +16,9 @@ export type TraitRange = readonly [number, number];
 export const SETBACK_RISK: Readonly<Record<Genre, TraitRange>> = {
   drama: [0, 0.02], comedy: [0, 0.03], action: [0.04, 0.12], horror: [0.01, 0.05], thriller: [0.01, 0.04],
   romance: [0, 0.02], scifi: [0.03, 0.1], period: [0.01, 0.04], family: [0, 0.03], crime: [0.01, 0.04],
+  // Added 2026-12-11: effects and creature work (fantasy, superhero), horses and remote locations (western), battle
+  // scenes (war), big dance numbers (musical), staged games and injuries (sports).
+  fantasy: [0.03, 0.09], western: [0.02, 0.06], musical: [0.01, 0.05], war: [0.04, 0.11], sports: [0.01, 0.05], superhero: [0.05, 0.12],
 };
 
 /**
@@ -25,6 +28,9 @@ export const SETBACK_RISK: Readonly<Record<Genre, TraitRange>> = {
 export const MERCH_APPEAL: Readonly<Record<Genre, TraitRange>> = {
   drama: [0, 0.05], comedy: [0.05, 0.25], action: [0.35, 0.7], horror: [0.1, 0.3], thriller: [0, 0.1],
   romance: [0, 0.08], scifi: [0.45, 0.85], period: [0, 0.08], family: [0.6, 1], crime: [0, 0.1],
+  // Added 2026-12-11: superhero and fantasy sell toys and games like science fiction; a musical sells its soundtrack;
+  // sports sells jerseys and games a little; westerns and war films sell almost nothing.
+  fantasy: [0.4, 0.8], western: [0, 0.06], musical: [0.1, 0.35], war: [0, 0.08], sports: [0.05, 0.25], superhero: [0.55, 0.95],
 };
 
 /** Every trait: its own stream number (so draws never share one) and its ranges. A new trait is one line here. */

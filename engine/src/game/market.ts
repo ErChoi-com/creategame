@@ -164,7 +164,7 @@ function sampleBand(b: Band, r: Rng, marquee = false): number {
  * against your own usual, felt as far as your Persona is sharp. 1 for an open actor; more in your lane, less outside.
  */
 function pictured(p: Reader, i: number, genre: number, type: number): number {
-  const gen = Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i));
+  const gen = Array.from(GENRES, (_, k) => p.get(`g${k}` as Col, i));
   const typ = Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as Col, i));
   const against = (v: number[], k: number): number => (v[k] as number) / Math.max(1, v.reduce((s, x) => s + x, 0) / v.length);
   return 1 + (legibility(gen, typ) / 100) * ((against(gen, genre) + against(typ, type)) / 2 - 1);
@@ -1075,7 +1075,7 @@ export function slate(d: WorldDraft, seed: number): void {
         : studioWeights;
       const genre = Number(pickWeighted(r, pickFrom));
       if (parent >= 0) {
-        const counts = pickedByParent.get(parent) ?? new Array<number>(10).fill(0);
+        const counts = pickedByParent.get(parent) ?? new Array<number>(GENRES.length).fill(0);
         counts[genre] = (counts[genre] ?? 0) + 1;
         pickedByParent.set(parent, counts);
       }
@@ -1285,7 +1285,7 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   const sd = Math.max(4, 20 - 0.15 * craft - (knows ? 6 : 0));
   const read = w.films.get('script', film) + sd * stream(w.seed, Purpose.player, film, castRow).gauss();
   const scriptWords = `${read >= 72 ? 'The script is strong' : read >= 58 ? 'The script is decent' : read >= 45 ? 'The script is thin' : 'The script is a mess'}${sd > 12 ? ', you think' : ''}`;
-  const gv = Array.from({ length: 10 }, (_, k) => w.people.get(`g${k}` as Col, pid));
+  const gv = Array.from(GENRES, (_, k) => w.people.get(`g${k}` as Col, pid));
   const tv = Array.from({ length: 6 }, (_, k) => w.people.get(`t${k}` as Col, pid));
   return {
     castRow, film, title: titleOf(w, film), billing: BILLING[w.cast.get('billing', castRow)] ?? 'bit', kind,
@@ -2001,7 +2001,7 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
     const a = age(p, cand, q);
     const gen: number[] = [];
     const typ: number[] = [];
-    for (let k = 0; k < 10; k++) gen.push(p.get(`g${k}` as Col, cand));
+    for (let k = 0; k < GENRES.length; k++) gen.push(p.get(`g${k}` as Col, cand));
     for (let k = 0; k < 6; k++) typ.push(p.get(`t${k}` as Col, cand));
     const fit = fitScore(charAge, a, gen[f.get('genre', film)] as number, typ[type] as number, strictness, gatekeeper, legibility(gen, typ), f.get('animation', film) === 1);
     const st = standing(p, cand);

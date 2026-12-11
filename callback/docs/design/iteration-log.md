@@ -1276,3 +1276,15 @@ the run, inside the runaway limit); stars 1.01× → 1.22×; series alive 1.22×
 **Not fixed:** group, streamer and mid cash still rise, about half as fast. An industry that makes a profit
 and has no way for money to leave the top of a chain still banks it. The group running cost (§3) is still
 unbuilt.
+
+## 2026-12-11 — sixteen genres
+
+User: expand the genres. Added fantasy, western, musical, war, sports and superhero (actor/persona.ts GENRES).
+Each has its own world-drawn ranges like the first ten: setback risk on set (effects, horses and locations,
+battle scenes), merchandise appeal (superhero and fantasy like science fiction; a musical sells its soundtrack;
+westerns and war films almost nothing), a content-rating baseline, how much stays at home (sports and westerns
+travel least, superhero films most), and their own title nouns. Every place that assumed ten genres now reads
+`GENRES.length` (people's affinity columns g10–g15, the demand vector, studio tastes, the slate, casting,
+population). Old saves load the new genres at an even market (save.ts) with no affinity for them.
+Six medium worlds: all 96 genre-world lines rise and fall (79% both); demand mean holds at 50; films 1.19×;
+concentration passes. Actor Prestige still falls past the creep limit in 5 of 6 worlds, as with ten genres.

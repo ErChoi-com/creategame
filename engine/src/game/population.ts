@@ -18,6 +18,7 @@ import { newPlayerState } from './player.ts';
 import { setCash } from './cash.ts';
 import { setStat } from './stats.ts';
 import { bringToLife, livingOf, setRole, setAgent } from './identity.ts';
+import { GENRES } from '../actor/persona.ts';
 
 export interface PersonSpec {
   readonly role: number;
@@ -61,7 +62,7 @@ export function addPerson(d: WorldDraft, s: PersonSpec, year: number): number {
   setStat(d, i, 'affection', s.affection);
   setStat(d, i, 'notoriety', s.notoriety);
   setStat(d, i, 'recognition', s.recognition);
-  for (let g = 0; g < 10; g++) p.set(`g${g}` as Col, i, g === s.genreLane ? 20 + s.laneStrength : 20);
+  for (let g = 0; g < GENRES.length; g++) p.set(`g${g}` as Col, i, g === s.genreLane ? 20 + s.laneStrength : 20);
   for (let t = 0; t < 6; t++) p.set(`t${t}` as Col, i, t === s.typeLane ? 20 + s.laneStrength : 20);
   for (let k = 0; k < 6; k++) p.set(`k${k}` as Col, i, 20);
   setCash(d, 'person', i, s.cash);
@@ -95,7 +96,7 @@ export function actorSpec(r: Rng, year: number, age: number, established: boolea
     heat, prestige, affection: established ? tailMeter(r, 9, 0.9) : r.uniform(1, 6), notoriety: tailMeter(r, 4, 0.9),
     recognition: established ? clamp(heat * 0.6 + r.uniform(0, 10), 0, 60) : r.uniform(0, 4),
     cash: established ? Math.exp(r.gauss(Math.log(0.05 + heat * 0.08), 0.8)) : r.uniform(0.005, 0.04), credits,
-    genreLane: r.int(0, 9), typeLane: typeForAge(age, r), laneStrength: Math.min(60, credits * 3), drive: clamp(r.gauss(58, 12), 10, 95),
+    genreLane: r.int(0, GENRES.length - 1), typeLane: typeForAge(age, r), laneStrength: Math.min(60, credits * 3), drive: clamp(r.gauss(58, 12), 10, 95),
   };
 }
 
@@ -109,7 +110,7 @@ export function directorSpec(r: Rng, year: number, age: number, established: boo
     craft: r.gauss(52, 14) + (established ? Math.min(age - 30, 20) * 0.5 : 0), gift: r.gauss(50, 15),
     heat: established ? tailMeter(r, 12, 0.8) : r.uniform(2, 8), prestige, affection: r.uniform(5, 30), notoriety: tailMeter(r, 4, 0.8),
     recognition: 10, cash: r.uniform(0.1, 3), credits: established ? r.int(0, 15) : 0,
-    genreLane: r.int(0, 9), typeLane: 0, laneStrength: 20, drive: clamp(r.gauss(60, 10), 10, 95),
+    genreLane: r.int(0, GENRES.length - 1), typeLane: 0, laneStrength: 20, drive: clamp(r.gauss(60, 10), 10, 95),
   };
 }
 
@@ -117,7 +118,7 @@ export function otherSpec(r: Rng, year: number, role: number, age = r.int(28, 70
   return {
     role, born: year - age, weights: r.dirichlet(6, 0.6), craft: r.gauss(50, 12), gift: r.gauss(50, 12),
     heat: tailMeter(r, 15, 0.8), prestige: tailMeter(r, 20, 0.7), affection: r.uniform(5, 30), notoriety: tailMeter(r, 3, 0.7),
-    recognition: 0, cash: r.uniform(0.2, 4), credits: 0, genreLane: r.int(0, 9), typeLane: 0, laneStrength: 0, drive: clamp(r.gauss(60, 10), 10, 95),
+    recognition: 0, cash: r.uniform(0.2, 4), credits: 0, genreLane: r.int(0, GENRES.length - 1), typeLane: 0, laneStrength: 0, drive: clamp(r.gauss(60, 10), 10, 95),
   };
 }
 
@@ -126,7 +127,7 @@ export function writerSpec(r: Rng, year: number, age: number, established: boole
   return {
     role: ROLE.writer, born: year - age, weights: r.dirichlet(6, 0.6), craft: r.gauss(60, 12), gift: r.gauss(50, 15),
     heat: tailMeter(r, 6, 0.8), prestige: established ? tailMeter(r, 14, 0.8) : r.uniform(2, 10), affection: r.uniform(5, 30), notoriety: tailMeter(r, 3, 0.7),
-    recognition: 0, cash: r.uniform(0.05, 1.5), credits: established ? r.int(0, 12) : 0, genreLane: r.int(0, 9), typeLane: 0, laneStrength: 20, drive: clamp(r.gauss(60, 10), 10, 95),
+    recognition: 0, cash: r.uniform(0.05, 1.5), credits: established ? r.int(0, 12) : 0, genreLane: r.int(0, GENRES.length - 1), typeLane: 0, laneStrength: 20, drive: clamp(r.gauss(60, 10), 10, 95),
   };
 }
 
@@ -156,7 +157,7 @@ export function createWorld(seed: number, size: WorldSize): World {
   const r = stream(seed, Purpose.world);
   const tables = emptyTables();
   const base: World = {
-    seed, q: 0, ...tables, living: livingOf(tables.people), live: [], genreHeat: initialHeat(r, 10), norms: null, era: 0, nextEraYear: START_YEAR + eraYears(r),
+    seed, q: 0, ...tables, living: livingOf(tables.people), live: [], genreHeat: initialHeat(r, GENRES.length), norms: null, era: 0, nextEraYear: START_YEAR + eraYears(r),
     log: EventLog.empty(), player: newPlayerState(-1, '', '', 'work'), cursor: null, targets: { actors: size.actors, directors: size.directors, writers: size.writers, agents: size.agents, producers: size.producers + size.execs, critics: size.critics },
   };
   const d = new WorldDraft(base);

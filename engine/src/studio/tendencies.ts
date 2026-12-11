@@ -6,6 +6,7 @@
 import { hashKey } from '../core/rng.ts';
 import { clamp } from '../core/util.ts';
 import { STUDIO_KINDS, type StudioKind } from './studios.ts';
+import { GENRES } from '../actor/persona.ts';
 
 export interface StudioTendencies {
   /** Multiplier (approx 0.3 to 2.0) on each genre (0..9) */
@@ -125,14 +126,16 @@ function buildTendencies(seed: number, studio: number, kindIndex: number): Studi
   const marketingPush = clamp(baseMarketing + (uMkt - 0.5) * 0.25, 0.65, 1.45);
   const distributionLeverage = clamp(baseLeverage + (uLev - 0.5) * 0.08, 0.48, 0.72);
 
-  // Genre tastes: 10 genres. Each studio has 1-2 favoured genres and 1 disfavoured.
-  const fav1 = Math.floor(hashFloat(seed, studio, 201) * 10);
-  let fav2 = Math.floor(hashFloat(seed, studio, 202) * 10);
-  if (fav2 === fav1) fav2 = (fav2 + 1) % 10;
-  let disfav = Math.floor(hashFloat(seed, studio, 203) * 10);
-  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 2) % 10;
+  // Genre tastes: each studio has 1-2 favoured genres and 1 disfavoured, among every genre there is.
+  const n = GENRES.length;
+  const fav1 = Math.floor(hashFloat(seed, studio, 201) * n);
+  let fav2 = Math.floor(hashFloat(seed, studio, 202) * n);
+  if (fav2 === fav1) fav2 = (fav2 + 1) % n;
+  let disfav = Math.floor(hashFloat(seed, studio, 203) * n);
+  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 2) % n;
+  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 1) % n;
 
-  const genreTaste = Array.from({ length: 10 }, (_, g) => {
+  const genreTaste = Array.from({ length: n }, (_, g) => {
     let t = 1.0;
     if (g === fav1) t += 0.5 + hashFloat(seed, studio, 300 + g) * 0.3;
     else if (g === fav2) t += 0.3 + hashFloat(seed, studio, 300 + g) * 0.2;

@@ -38,7 +38,8 @@ export const SPLIT = {
   domesticBase: { indie: 0.55, studio: 0.5, tentpole: 0.45, sequel: 0.5, prestige: 0.55 } as Readonly<Record<string, number>>,
   domesticTilt: {
     comedy: 0.04, family: 0.03, romance: 0.03, period: 0.02, drama: 0, crime: 0,
-    horror: -0.02, thriller: -0.02, scifi: -0.03, action: -0.04,
+    horror: -0.02, thriller: -0.02, scifi: -0.03, action: -0.04, // 2026-12-11: home sports travels least, superhero most
+    sports: 0.07, western: 0.05, musical: 0.02, war: 0.01, fantasy: -0.04, superhero: -0.05,
   } as Readonly<Record<string, number>>,
   domesticSpread: 0.1,
   domesticFloor: 0.2,

@@ -1,13 +1,14 @@
 /**
  * design/part-04-the-actor.md §4.2 — the Persona (the typecasting engine): what the industry
  * thinks you are. Two affinity vectors plus a derived Legibility. Ported from
- * callback/engine/actor/persona.py; the vectors are shorter (10 genres, 6 types, DESIGN.md) but
+ * callback/engine/actor/persona.py; the vectors are shorter (16 genres, 6 types, DESIGN.md; six added 2026-12-11) but
  * every function works on any vector length, so the parity test runs Python's own lengths.
  */
 import { clamp } from '../core/util.ts';
 import { BILLING_WEIGHT, type Billing } from './standing.ts';
 
-export const GENRES = ['drama', 'comedy', 'action', 'horror', 'thriller', 'romance', 'scifi', 'period', 'family', 'crime'] as const;
+export const GENRES = ['drama', 'comedy', 'action', 'horror', 'thriller', 'romance', 'scifi', 'period', 'family', 'crime',
+  'fantasy', 'western', 'musical', 'war', 'sports', 'superhero'] as const;
 export type Genre = (typeof GENRES)[number];
 export const TYPES = ['hero', 'romantic', 'villain', 'everyman', 'character', 'authority'] as const;
 export type RoleType = (typeof TYPES)[number];
@@ -15,6 +16,7 @@ export type RoleType = (typeof TYPES)[number];
 export const GENRE_WORDS: Record<Genre, string> = {
   drama: 'drama', comedy: 'comedy', action: 'action', horror: 'horror', thriller: 'thriller',
   romance: 'romance', scifi: 'science fiction', period: 'period piece', family: 'family film', crime: 'crime',
+  fantasy: 'fantasy', western: 'western', musical: 'musical', war: 'war film', sports: 'sports film', superhero: 'superhero film',
 };
 export const TYPE_WORDS: Record<RoleType, string> = {
   hero: 'the hero', romantic: 'the love interest', villain: 'the villain', everyman: 'the everyman',

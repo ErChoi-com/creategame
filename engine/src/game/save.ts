@@ -23,6 +23,7 @@ import type { InboxItem, PlayerState } from './player.ts';
 import { NO_TENDENCIES } from './tendencies.ts';
 import { setCash, setFloor } from './cash.ts';
 import { livingOf } from './identity.ts';
+import { GENRES } from '../actor/persona.ts';
 
 /** Every action that can sit in an inbox, by its `key` (test/game.test.ts checks these match). */
 export const REVIVE: Record<string, object> = {
@@ -67,6 +68,11 @@ function reviveAction(o: Record<string, unknown>): WorldAction {
  * What a save contains, before it is encoded: the one list of it. `toSave` encodes this to JSON;
  * a host with a database (engine/node/gamedb.ts) writes the same parts row by row.
  */
+/** A save from before the 2026-12-11 genres has demand for the first ten only: the new ones load at an even market (50). */
+function withEveryGenre(heat: readonly number[]): number[] {
+  return Array.from(GENRES, (_, g) => heat[g] ?? 50);
+}
+
 export function saveParts(w: World) {
   const player = { ...w.player, inbox: w.player.inbox.map((i) => ({ ...i, options: i.options.map(plainAction) })) };
   return {
@@ -159,7 +165,7 @@ export function fromSave(s: SaveFile): World {
     inbox: saved.inbox.map((i) => Object.freeze({ ...i, options: i.options.map(reviveAction) })),
   });
   return Object.freeze({
-    seed: s.seed, q: x.q as number, living: livingOf(people), live: x.live as number[], genreHeat: x.genreHeat as number[], norms: (x.norms as World['norms'] | undefined) ?? null, era: x.era as number, nextEraYear: x.nextEraYear as number,
+    seed: s.seed, q: x.q as number, living: livingOf(people), live: x.live as number[], genreHeat: withEveryGenre(x.genreHeat as number[]), norms: (x.norms as World['norms'] | undefined) ?? null, era: x.era as number, nextEraYear: x.nextEraYear as number,
     cursor: x.cursor as World['cursor'], targets: { ...(x.targets as World['targets']), writers: (x.targets as Partial<World['targets']>).writers ?? Math.round((x.targets as World['targets']).directors * 4 / 3) }, player, log: EventLog.from(s.log),
     people, edges: Table.restore(EDGES, x.edges as Snap), films: filmsFor(x.films as Snap),
     cast: castFor(x.cast as Snap), studios: studiosFor(x.studios as Snap), franchises: Table.restore(FRANCHISES, x.franchises as Snap),

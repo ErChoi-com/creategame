@@ -11,7 +11,7 @@ import { awardsMemory, crowdOf, releaseMarket } from '../world/seasons.ts';
 import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
-import { legibility, topIndex } from '../actor/persona.ts';
+import { GENRES, legibility, topIndex } from '../actor/persona.ts';
 import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
@@ -395,8 +395,8 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const f = d.films;
   const s = d.studios;
   const p = d.people;
-  const sums = Array(10).fill(0) as number[];
-  const counts = Array(10).fill(0) as number[];
+  const sums = Array(GENRES.length).fill(0) as number[];
+  const counts = Array(GENRES.length).fill(0) as number[];
   const studioFilms = Array(s.size).fill(0) as number[];
   const studioProfits = Array(s.size).fill(0) as number[];
   const studioSpend = Array(s.size).fill(0) as number[];
@@ -789,7 +789,7 @@ export function summary(d: WorldDraft): void {
   const pl = player(d);
   if (pl.id >= 0 && pl.endedAt === null) {
     const i = pl.id;
-    const g = Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i));
+    const g = Array.from(GENRES, (_, k) => p.get(`g${k}` as Col, i));
     const t = Array.from({ length: 6 }, (_, k) => p.get(`t${k}` as Col, i));
     const kv = Array.from({ length: 6 }, (_, k) => p.get(`k${k}` as Col, i));
     const r1 = (x: number): number => Math.round(x * 10) / 10;

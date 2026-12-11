@@ -71,7 +71,11 @@ describe('bids', () => {
 describe('the one sale path', () => {
   it('a bid below the reservation price is declined and nothing moves', () => {
     const w = world({ trailing: 0.1 });
-    const res = transferFranchise(w, 0, 2, 2041, new Rng(1), { playerId: 9, cause: -1 });
+    // A world where studio 2 would not run the series clearly better, so it bids nothing (tastes are drawn per
+    // world and genre; with sixteen genres, 2026-12-11, seed 0 no longer reads that way).
+    let seed = 0;
+    while (studioFit(seed, w.studios, 2, 0, 2041) / studioFit(seed, w.studios, 1, 0, 2041) >= 1.1) seed++;
+    const res = transferFranchise(w, 0, 2, 2041, new Rng(1), { playerId: 9, cause: -1, seed });
     expect(res).toBe('declined');
     expect(w.franchises.get('studio', 0)).toBe(1);
   });

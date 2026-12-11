@@ -9,7 +9,7 @@ import type { ActionView, Cost } from '../core/interfaces.ts';
 import type { Rng } from '../core/rng.ts';
 import { AMBITIONS, AMBITION_NAMES, normalise, type Ambition } from '../actor/ambition.ts';
 import { quote, standingScore, type Standing, BANKRUPTCY_NOTORIETY } from '../actor/standing.ts';
-import { topIndex } from '../actor/persona.ts';
+import { GENRES, topIndex } from '../actor/persona.ts';
 import { chanceWords } from '../director/director.ts';
 import { AGENCY_WORDS, agencyKind, agentCut, signUtility, type AgencyKind } from '../leverage/agents.ts';
 import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
@@ -446,7 +446,7 @@ function chooseBacker(r: Rng, backers: readonly Backer[]): Backer {
 }
 
 function favouriteGenre(p: Reader, i: number): number {
-  return topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, i)));
+  return topIndex(Array.from(GENRES, (_, k) => p.get(`g${k}` as Col, i)));
 }
 
 /** The fee and points a backer offers its director, colder when it trusts you less (§14.8). */
@@ -1581,7 +1581,7 @@ export class CallInFavour extends WorldAction {
     }
     const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
     changeOwed(d.edges, row, -1);
-    const film = newFilm(d, r, outlet, r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), budget);
+    const film = newFilm(d, r, outlet, r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from(GENRES, (_, k) => p.get(`g${k}` as Col, this.from))), budget);
     d.films.set('director', film, this.from);
     bookQuarters(d, this.from, bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     d.films.set('reserved', film, i);
