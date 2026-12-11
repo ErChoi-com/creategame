@@ -137,17 +137,35 @@ does it close. When its owner is the player, the player is asked (pay the gap fr
 let it close; the default lets it close); with no money to pay, nothing is asked. The player can also
 close a studio of theirs at any time, with no shortfall needed (playeractions.ts CloseCompany, built
 2026-12-10), through the same close below. On closing
-(`market.ts closeStudio`):
+(`insolvency.ts closeStudio`):
 
 - Unmade films fall through the existing `collapsed` path, with refunds.
 - Its series go to the best bidder through `transferFranchise`, or end.
 - Released films keep the studio that made them, so old credits stay true. Their library income
   goes to the buyer, if any.
-- Its owned companies become independent.
-- Films already shooting finish and come out. Its series are offered first, so the sale money goes to the
-  lenders with the library and cash; what is left is written off (a default and a bankruptcy).
+- Its owned companies go up for sale first, one at a time through the one company-sale path
+  (`bestBuyerForStudio` + `transferStudio`), while they still belong to it; what finds no buyer
+  becomes independent. The price goes to the lenders offstage — the sale suppresses the seller
+  credit, including the branch that would have paid the player for a player-owned subsidiary.
+- Films already shooting finish and come out. Their profit and library growth never land on the
+  dead row: a closed row is frozen (below), so the money goes to the lenders offstage.
+- Its library has no standalone sale path, so it is discarded: zeroed, with the cash, to the
+  lenders; what is left is written off (a default and a bankruptcy).
 - The row stays with `closed` set to the year, so its old films keep their studio. Every loop over
   studios that makes, buys, bids, borrows, pitches or keeps books skips it (`companies.ts isOpen`).
+
+**The freeze (built 2026-12-10).** Once `closed` is stamped, no write lands on the row at all:
+no new films (including franchise sequels — `newFilm` refuses a closed studio, and the slate's
+sequel loop skips a series whose studio is closed), no new borrowing, no acquisitions, no series
+born from a film finishing after closure (`startSeries` refuses; `franchiseAfter` skips the
+updates for a series whose studio is closed and is not yours). A series you own on a studio that
+has since closed is still yours: you can make its sequel yourself, with no studio behind it, and
+its updates still count. The freeze is enforced in one place — `core/store.ts TableDraft.set()`,
+the guarded path every studio-row write goes through (the raw `write()` accessor is used
+only for people-table columns, which have no `closed` column) — so release money, library
+growth, prestige blends, size shifts, borrowing and interest are all caught, not just the
+sites anyone remembered. Reads are unaffected, so pricing at a collapse still reads the row. `closeStudio` does its own
+zeroing before stamping `closed` last, so its writes still land.
 
 ### 4.6 New companies
 
@@ -267,7 +285,7 @@ break-ups (§4.3, §4.4).
 
 **Serial-defaulter and owner loss-cutting, 2026-12-10.** Built, as small extensions of what existed:
 the credit floor is gone (debt.ts historyFactor, no 0.1 clamp); a broke studio with no credit cuts its
-slate (market.ts slateHealthFloor, floor falls with the overdraft left after borrowing); an owner's rescue
+slate (market.ts greenlightExpected: cash, debt use and financing cost tilt the count down on a smooth slope); an owner's rescue
 is a chance shifted by its own rescue/let-close counts (STUDIOS ownerRescues / ownerLetClose, 0 on old
 saves; tendencies.ts rescueChance); a distressed seller holds a company less hard (tendencies.ts
 distressSaleShift, on the already-tracked debtDefaults); at insolvency the best NPC buyer gets a

@@ -17,12 +17,19 @@ function setTech(d: WorldDraft, studio: number, v: number): void {
 }
 
 describe('tech levels', () => {
-  it('effective spend factor is 0.67 at zero investment and 1.0 at full', () => {
-    expect(techFactor(0)).toBeCloseTo(0.67, 10);
-    expect(techFactor(0.5)).toBeCloseTo(0.835, 10);
-    expect(techFactor(1)).toBe(1);
-    expect(techFactor(2)).toBe(1);
-    expect(techFactor(-1)).toBeCloseTo(0.67, 10);
+  it('effective spend factor follows the budget-scaled curve: near full for a cheap film, far below for a tentpole, 1.0 at full tech', () => {
+    // The table in studio/tech.ts techFactor.
+    expect(techFactor(0, 5)).toBeCloseTo(0.95, 10);
+    expect(techFactor(0, 180)).toBeCloseTo(0.55, 10);
+    expect(techFactor(0.5, 180)).toBeCloseTo(0.6625, 10);
+    expect(techFactor(0.8, 180)).toBeCloseTo(0.838, 10);
+    expect(techFactor(0, 50)).toBeGreaterThan(techFactor(0, 180));
+    expect(techFactor(0, 50)).toBeLessThan(techFactor(0, 5));
+    for (const b of [1, 5, 50, 180, 400]) {
+      expect(techFactor(1, b)).toBe(1);
+      expect(techFactor(2, b)).toBe(1);
+      expect(techFactor(-1, b)).toBe(techFactor(0, b));
+    }
   });
 
   it('distribution bonus grows with the budget level and caps at +0.10', () => {
@@ -68,25 +75,24 @@ describe('distribution tech at release', () => {
 });
 
 describe('production and marketing tech at release', () => {
-  it('a $180M film with $100M marketing at zero tech performs like $120M/$70M, and full at full tech', () => {
+  it('a $180M film with $100M marketing at zero tech performs like a $99M film, and full at full tech', () => {
     const z: [number, number, number, number] = [0, 0, 0, 0];
     const base = { script: 60, directorSkill: 60, craft: 60, genre: 'drama', directorPrestige: 50, staleness: 0, starPower: 50, demand: 50 };
-    // Ernest's example, at the effective values zero tech gives (180 × 0.67 = 120.6, 100 × 0.67 = 67):
-    // it performs exactly like a $120.6M film with $67M marketing, and approximately like $120M/$70M.
-    const zero = resolveReception({ ...base, budget: 180, effBudget: 180 * techFactor(0), effMarketingShare: (100 / 180) * techFactor(0) / techFactor(0) }, z, 0.62, 100 / 180);
-    const twin = resolveReception({ ...base, budget: 180 * techFactor(0) }, z, 0.62, 67 / (180 * techFactor(0)));
+    // At zero tech a $180M film performs at 180 × 0.55 = $99M of budget and 55% of its marketing.
+    const zero = resolveReception({ ...base, budget: 180, effBudget: 180 * techFactor(0, 180), effMarketingShare: (100 / 180) * techFactor(0, 180) / techFactor(0, 180) }, z, 0.62, 100 / 180);
+    const twin = resolveReception({ ...base, budget: 180 * techFactor(0, 180) }, z, 0.62, (100 * techFactor(0, 180)) / (180 * techFactor(0, 180)));
     expect(zero.quality).toBe(twin.quality);
     expect(zero.opening).toBeCloseTo(twin.opening, 10);
     expect(zero.gross).toBeCloseTo(twin.gross, 10);
     expect(zero.marketing).toBeCloseTo(100, 6);
-    expect(twin.marketing).toBeCloseTo(67, 6);
-    const small = resolveReception({ ...base, budget: 120 }, z, 0.62, 70 / 120);
+    expect(twin.marketing).toBeCloseTo(100 * techFactor(0, 180), 6);
+    const small = resolveReception({ ...base, budget: 99 }, z, 0.62, 55 / 99);
     expect(zero.opening).toBeCloseTo(small.opening, -1);
     expect(zero.gross).toBeCloseTo(small.gross, -1);
     // Same performance, but the zero-tech film paid the full $180M + $100M, so its ROI is far worse.
     expect(zero.roi).toBeLessThan(small.roi);
     // At full tech the same $180M film performs at its actual budget and marketing.
-    const full = resolveReception({ ...base, budget: 180, effBudget: 180 * techFactor(1), effMarketingShare: (100 / 180) * techFactor(1) / techFactor(1) }, z, 0.62, 100 / 180);
+    const full = resolveReception({ ...base, budget: 180, effBudget: 180 * techFactor(1, 180), effMarketingShare: (100 / 180) * techFactor(1, 180) / techFactor(1, 180) }, z, 0.62, 100 / 180);
     expect(full.quality).toBeGreaterThan(zero.quality);
     expect(full.opening).toBeGreaterThan(zero.opening);
     expect(full.gross).toBeGreaterThan(zero.gross);
@@ -95,8 +101,8 @@ describe('production and marketing tech at release', () => {
   it('marketing tech matters when it lags production tech', () => {
     const z: [number, number, number, number] = [0, 0, 0, 0];
     const base = { script: 60, directorSkill: 60, craft: 60, genre: 'drama', directorPrestige: 50, staleness: 0, starPower: 50, demand: 50 };
-    const even = resolveReception({ ...base, budget: 180, effBudget: 180, effMarketingShare: (100 / 180) * techFactor(1) / techFactor(1) }, z, 0.62, 100 / 180);
-    const lagging = resolveReception({ ...base, budget: 180, effBudget: 180, effMarketingShare: (100 / 180) * techFactor(0) / techFactor(1) }, z, 0.62, 100 / 180);
+    const even = resolveReception({ ...base, budget: 180, effBudget: 180, effMarketingShare: (100 / 180) * techFactor(1, 180) / techFactor(1, 180) }, z, 0.62, 100 / 180);
+    const lagging = resolveReception({ ...base, budget: 180, effBudget: 180, effMarketingShare: (100 / 180) * techFactor(0, 180) / techFactor(1, 180) }, z, 0.62, 100 / 180);
     expect(lagging.opening).toBeLessThan(even.opening);
     expect(lagging.quality).toBe(even.quality);
   });
@@ -110,13 +116,13 @@ describe('decay and investment', () => {
     // A studio with no spare cash: decays only.
     setTech(d, 0, 0.8);
     s.set('cash', 0, 0);
-    expect(techYearStep(d, 0, 10)).toBe(0);
+    expect(techYearStep(d, 0, 10, 3)).toBe(0);
     // f32 storage: the stored level is 0.768 to float precision, not to double.
     for (const t of TECH_TRACKS) expect(s.get(t, 0)).toBeCloseTo(0.8 * TECH_DECAY, 6);
     // A studio with spare cash: decays, then reinvests.
     setTech(d, 1, 0.2);
     s.set('cash', 1, 5000);
-    const spent = techYearStep(d, 1, 10);
+    const spent = techYearStep(d, 1, 10, 3);
     expect(spent).toBeGreaterThan(0);
     for (const t of TECH_TRACKS) expect(s.get(t, 1)).toBeGreaterThan(0.2 * TECH_DECAY);
     expect(s.get('cash', 1)).toBeCloseTo(5000 - spent, 6);

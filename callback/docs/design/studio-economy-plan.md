@@ -71,16 +71,21 @@ A studio is a company with money coming in, money going out, and an end if it ru
 **Trouble, in order**
 1. Cuts its slate. A studio short of cash borrows to make its films, up to its history-based credit
    limit — and a serial defaulter's limit shrinks toward zero as defaults accumulate (game/debt.ts
-   historyFactor has no floor), so a broke studio that cannot borrow sees its slate health floor fall
-   with the overdraft left after borrowing (game/market.ts slateHealthFloor) instead of greenlighting
+   historyFactor has no floor), so a broke studio that cannot borrow sees its greenlight count fall
+   with its cash, debt use and financing cost (game/market.ts greenlightExpected) instead of greenlighting
    30% for ever: can't borrow → overdraft grows → the yearly shortfall test → the owner pays or it
    closes. A studio that earns again recovers the same way back.
-2. Sells series and library.
+2. Sells series. Its library has no standalone sale path: at closure it is discarded (zeroed to
+   the lenders), not sold (companies-plan §4.5).
 3. Is bought by a richer studio, which takes its films, series and library. At insolvency the best
    NPC buyer gets a distressed-sale chance before the closure (companies-plan §4.2, in the yearly
    shortfall block), and a seller deep in its own defaults holds the company less hard
    (game/tendencies.ts distressSaleShift).
 4. With no buyer, closes. Unmade films fall through the existing `collapsed` path, with refunds.
+   Its subsidiaries go up for sale first through the one company-sale path and what finds no buyer
+   goes free, the price to the lenders offstage; and once closed the row is frozen — no new films,
+   no series, no borrowing, nothing writes to it (companies-plan §4.5) — while films already
+   shooting still finish and come out.
 
 **New studios** start when the industry has had profitable years. A well-regarded producer can
 found one. Their ids are added at the end and never reused.

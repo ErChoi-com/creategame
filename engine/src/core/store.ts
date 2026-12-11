@@ -156,11 +156,6 @@ export class TableDraft<S extends Schema> {
     return this.cols[name][row] as number;
   }
 
-  bump(name: keyof S, row: number, delta: number): void {
-    const c = this.write(name);
-    c[row] = (c[row] as number) + delta;
-  }
-
   /** A writable column. Cloned from the base on first write, so the base table never changes.
    * Raw column access: it does NOT apply the freeze in set() — only use it for tables with no
    * `closed` column (today: people-table bulk writes in calendar.ts / yearly.ts). */

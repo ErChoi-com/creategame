@@ -11,7 +11,7 @@ import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { creditLimit, historyFactor, type DebtProfile } from '../src/game/debt.ts';
-import { slate, slateHealthFloor } from '../src/game/market.ts';
+import { greenlightExpected, slate, type GreenlightInputs } from '../src/game/market.ts';
 import { closeStudio, rescueStudio } from '../src/game/insolvency.ts';
 import { distressSaleShift, rescueChance, rescueLean } from '../src/game/tendencies.ts';
 import { worldTurn } from '../src/game/yearly.ts';
@@ -47,13 +47,20 @@ describe('a serial defaulter loses its credit (game/debt.ts historyFactor)', () 
   });
 });
 
-describe('a broke studio with no credit cuts its slate (game/market.ts slateHealthFloor)', () => {
-  it('the floor falls smoothly with the overdraft against the studio\u2019s own scale', () => {
-    expect(slateHealthFloor(0, 20)).toBeCloseTo(0.3, 9);
-    expect(slateHealthFloor(10, 20)).toBeCloseTo(0.15, 9);
-    expect(slateHealthFloor(20, 20)).toBeCloseTo(0, 9);
-    expect(slateHealthFloor(100, 20)).toBeCloseTo(0, 9);
-    expect(slateHealthFloor(10, 20)).toBeGreaterThan(slateHealthFloor(15, 20));
+describe('a broke studio with no credit cuts its slate (game/market.ts greenlightExpected)', () => {
+  // Guards the bankruptcy-cleanout retrenchment, now carried by the greenlight decision:
+  // a studio that is broke and cannot borrow cuts its slate on a smooth slope, never to a
+  // flat 30% floor it borrows to fill, and never by a gate.
+  const healthy: GreenlightInputs = { filmsPerYear: 8, startCash: 20, riskAppetite: 1, cash: 20, usualRoi: 1, libraryValue: 20, debt: 0, creditLimitRemaining: 20, borrowingRate: 0.065, baseRate: 0.065, heatAlignment: 1, prestige: 0 };
+  const broke = (overdraft: number): number => greenlightExpected({ ...healthy, cash: -overdraft, debt: 20, creditLimitRemaining: 0, borrowingRate: 0.2, libraryValue: 2 });
+  it('the count falls smoothly with the overdraft against the studio\u2019s own scale', () => {
+    expect(broke(0)).toBeLessThan(greenlightExpected(healthy));
+    expect(broke(10)).toBeLessThan(broke(0));
+    expect(broke(20)).toBeLessThan(broke(10));
+    expect(broke(100)).toBeLessThan(broke(20));
+    // A slope, not a gate: even deep in the red it is never forbidden a film outright.
+    expect(broke(100)).toBeGreaterThan(0);
+    expect(broke(20)).toBeLessThan(0.25 * greenlightExpected(healthy));
   });
 
   it('a serial defaulter deep in overdraft borrows almost nothing and slates no films', () => {
@@ -79,7 +86,7 @@ describe('a broke studio with no credit cuts its slate (game/market.ts slateHeal
     slate(d, 7);
     // The limit is near zero, so the slate's borrow is dust, not a loan.
     expect(d.studios.get('borrowedTot', st) - borrowedBefore).toBeLessThan(1);
-    // And with no cash and no credit, the health floor is 0: no new films for it.
+    // And with no cash and no credit, its greenlight count is near zero: no new films for it this call.
     let added = 0;
     for (let f = filmsBefore; f < d.films.size; f++) if (d.films.get('studio', f) === st) added++;
     expect(added).toBe(0);

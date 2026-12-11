@@ -13,7 +13,7 @@ import { bidFor } from '../src/game/franchise_sale.ts';
 import { STAGE, START_YEAR, yearOf } from '../src/game/world.ts';
 import { closeStudio } from '../src/game/insolvency.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
-import { payout, worldBooks } from '../src/studio/books.ts';
+import { worldBooks } from '../src/studio/books.ts';
 import { depthOf, isAbove, ownerOf, ownerTake, studioTaste, topOwner } from '../src/studio/companies.ts';
 import { studioTendencies, umbrellaBlend } from '../src/studio/tendencies.ts';
 
@@ -69,8 +69,6 @@ describe('money along the link', () => {
     s.set('owner', 0, g + 1);
     s.set('library', 0, 0);
     s.set('cash', 0, 5000);
-    const floor = STUDIO_KINDS[s.get('kind', 0)]!.startCash;
-    const books = worldBooks(w.seed);
     worldTurn(d, w.seed);
     // The group's own payout comes after what it was paid, so read what it received from the log —
     // and what studio 0 paid out, from its own year line: the payout is smaller than the
@@ -79,7 +77,7 @@ describe('money along the link', () => {
     const year0 = log.find((e) => e.kind === 'studio_year' && e.data.studio === 0);
     const year = log.find((e) => e.kind === 'studio_year' && e.data.studio === g);
     expect(year0?.data.payout).toBeGreaterThan(0);
-    expect(year?.data.received).toBeCloseTo((year0?.data.payout ?? 0) * ownerTake(w.seed, g), 0);
+    expect(year?.data.received).toBeCloseTo(Number(year0?.data.payout ?? 0) * ownerTake(w.seed, g), 0);
   });
 
   it('saves an owned studio from bankruptcy when its library is worth more than the gap, and not otherwise', () => {

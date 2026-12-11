@@ -1150,3 +1150,56 @@ player from the sharp run (Mabel Thackeray), warmup diverged, this world has
 - NPC points intact: 736 cast rows with points > 0 (sharp 617). Covers:
   group_covered 118 (sharp 348), parent_covered 261 (sharp 41) — more
   non-group parents covering subsidiaries this run.
+
+
+## 2026-12-10 — bankruptcy cleanout: dead means frozen, assets sold off or discarded
+
+User 2026-12-10, from the seed 42 evidence: 39 closed studios ended holding $3,523.5M cash +
+$990.8M library, and 197 films started after their studio closed, all franchise installments.
+The rule: a dead studio is frozen, and at collapse everything it has is sold off or discarded.
+No new systems, no new sale market, no static chances — every sale reuses the existing
+price-scaled chance.
+
+- The freeze (core/store.ts TableDraft.set): every studio-row write goes through set(), the
+  guarded path, so the guard lives there — a write to a row whose `closed` is stamped is dropped, except the
+  stamp itself. Reads are unaffected, so pricing at a collapse still reads the row. What this
+  catches in one place: release profit and library growth from in-flight films finishing after
+  closure, prestige/usual blends, sizeShift, acqLearn, borrowing and interest. The money simply
+  never lands — it goes to the lenders offstage by vanishing, with no event recording the
+  diversion. closeStudio does its own zeroing before stamping `closed` last, so its writes
+  still land. The one other row writer, bump(), was dead code (no callers) and is deleted, so no
+  row-level bypass remains; the raw write() accessor is used only for people-table bulk columns,
+  which have no `closed` column.
+- No new films (game/market.ts newFilm): the single funnel for every film creation returns -1
+  for a closed studio. The slate's sequel loop also skips a series whose studio is closed, and
+  only sets lastYear when a film was actually made. Player actions were already guarded
+  (backersFor/outletFor filter open studios; StudioFilm is blocked because closeStudio clears
+  playerOwned) — except one edge: a series you own on a studio that has since closed is still
+  yours to continue, so newSequel makes its sequel with no studio behind it (studio -1) instead
+  of refusing.
+- No series born after closure (game/production.ts): startSeries refuses when the series' studio
+  is closed and the series is not yours; franchiseAfter skips the existing-series updates
+  (installments, trailing, last) for a series whose studio is closed and is not yours. A series
+  sold to a living buyer at closure keeps updating under its new studio.
+- Sale-off at collapse (game/insolvency.ts closeStudio, game/company_sale.ts): subsidiaries go
+  up for sale first, one at a time through bestBuyerForStudio + transferStudio, while they still
+  belong to the dead studio — each sale re-stamps that company's owner to the buyer and its
+  subtree rides with it; what finds no buyer falls through to the existing free loop. The price
+  goes to the lenders offstage: a collapse context on the sale suppresses the seller credit
+  outright, including the branch that would have paid the player for a player-owned subsidiary.
+  Series still go through sellSeries as before, and their sale proceeds land on the closing
+  studio's cash and are then zeroed to the lenders. The library has no standalone sale path, so
+  it stays zeroed as the discarded outcome; cash already zeroed; unmade films already collapsed.
+- Tests: new engine/test/bankruptcy.test.ts (7): newFilm refuses a closed studio; a leftover
+  series on a closed studio gets no sequel from the slate or directly; closeStudio sells a series
+  or ends it; a TV film finishing after closure starts no series (a TV film with a lead always
+  would — the control proves it) and the dead row stays at zero; a subsidiary with a buyer is
+  sold, the buyer pays, and no proceeds reach the player; a worthless subsidiary goes free; a
+  film shooting when its studio closes still releases in a real game with the dead row at zero.
+  Full suite green: 1541/1541 (77 files), typecheck clean (both projects).
+- Follow-ups from the first full-suite run (2 failures, both traced): the change cleared the
+  actor heat-mean creep in trends.test.ts (25.66 to 21.32, direction -0.28, against 26.24 to
+  19.61, direction -0.58 before), so the known-fault list lost that line — recorded in the
+  test's dated comment, with stars runaway/collapse and Prestige/Affection creep still standing;
+  and the new bankruptcy.test.ts needed a `bankruptcy` testWord in mcp/dev/repo_map.ts, or
+  mcp_dev_map.test.ts fails it as an orphan.
