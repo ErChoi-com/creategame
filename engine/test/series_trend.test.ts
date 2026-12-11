@@ -8,7 +8,7 @@ import { buildPool, castFilm, newSequel } from '../src/game/market.ts';
 import { leadAsk, seriesBacking, setSeriesLead } from '../src/game/series.ts';
 import { toSave, fromSave } from '../src/game/save.ts';
 import { stream, Purpose } from '../src/core/rng.ts';
-import { FILM_FLAGS, FLAG, ROLE } from '../src/game/world.ts';
+import { CAST_FLAGS, FILM_FLAGS, FLAG, ROLE } from '../src/game/world.ts';
 
 describe('the margin trend (§9.5)', () => {
   it('backs a rise and cuts a fall, more when the result is big for the studio', () => {
@@ -54,7 +54,11 @@ describe('the margin trend (§9.5)', () => {
       const lead = d.cast.get('person', row);
       d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced);
       expect(leadAsk(d, row, lead, lead)).toBe(1);
-      expect(d.films.get('extraPay', film)).toBeCloseTo(d.cast.get('fee', row) * (1 - 1 / ask), 2);
+      // Besides the ask, the studio may have added parts (market.ts studioAddsParts): their fees, and the rewrite they bring.
+      let added = 0;
+      for (let r = row; r < row + d.films.get('castN', film); r++) if (d.cast.get('flags', r) & CAST_FLAGS.added && d.cast.get('person', r) >= 0) added += d.cast.get('fee', r);
+      const rewrite = d.seal().log.toArray().filter((e) => e.kind === 'script_rewrite' && e.data.film === film).reduce((s, e) => s + (e.data.fee as number), 0);
+      expect(d.films.get('extraPay', film)).toBeCloseTo(d.cast.get('fee', row) * (1 - 1 / ask) + added + rewrite, 2);
       expect(d.films.get('budget', film) - d.films.get('extraPay', film)).toBeCloseTo(screen, 2);
     }
     expect(signed).toBeGreaterThan(0);

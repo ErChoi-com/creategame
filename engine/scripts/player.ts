@@ -11,7 +11,7 @@ import { buyableStudio, companyBidUncapped, companyStartCost, isPlayerOwned } fr
 import { PLAYER } from '../src/game/franchise_sale.ts';
 import { isOpen } from '../src/studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
-import { rewriteTerms } from '../src/game/market.ts';
+import { rewriteTerms } from '../src/game/rewrite.ts';
 
 function offerScore(o: ChoiceView, ambition: Ambition): number {
   const t = `${o.label} ${o.detail}`;

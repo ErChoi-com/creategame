@@ -9,7 +9,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { KINDS, type FilmKind } from '../actor/ambition.ts';
 import { againstType, fitScore } from '../actor/casting.ts';
-import { notices, resolvePerformance } from '../actor/performance.ts';
+import { notices, resolvePerformance, type PerformanceInputs } from '../actor/performance.ts';
 import { GENRES, legibility, resetTowardMiddle, staleness, updatePersona } from '../actor/persona.ts';
 import { calculateMarketingShare, calculateRightsShare, expectedOpening, openingMiss, openingSpread, resolveReception, type ReceptionInputs } from '../actor/reception.ts';
 import { BILLING_WEIGHT, DOC_NORMS, FEUD_NOTORIETY, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, drawWithMoreNames, starPower, type Billing } from '../actor/standing.ts';
@@ -66,30 +66,29 @@ export function billingShares(kind: FilmKind, billings: readonly number[]): numb
 }
 
 /**
- * What sells a film (§7.4, open-calendar §14.11): its biggest lead name. Each part added past the usual cast that
- * someone signed brings one more name, taken from the other leads and the added parts, strongest first.
+ * What sells a film (§7.4, open-calendar §14.11): its biggest lead name, and every other name billed on it, usual
+ * part or added, strongest first. Each sells as far as it beats the world's typical billed name (`typical`,
+ * Norms.star; standing.ts drawWithMoreNames), so a cast of typical names sells on its lead alone, and a known face in a small
+ * part sells the same whether the part was always there or added for them.
  */
-export function filmDraw(w: { readonly people: DrawReader; readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number }; readonly cast: { get(c: 'person' | 'billing', i: number): number } }, film: number): number {
+export function filmDraw(w: { readonly people: DrawReader; readonly films: { get(c: 'cast0' | 'castN', i: number): number }; readonly cast: { get(c: 'person' | 'billing', i: number): number } }, film: number, typical: number | undefined): number {
   const power = (i: number): number => starPower({ heat: w.people.get('heat', i), prestige: w.people.get('prestige', i), affection: w.people.get('affection', i), notoriety: w.people.get('notoriety', i) });
-  const usual = KIND_SLOTS[KINDS[w.films.get('kind', film)] as FilmKind].reduce((s, x) => s + x, 0);
   const from = w.films.get('cast0', film);
   const names: { star: number; weight: number }[] = [];
   let top: { star: number; weight: number } | undefined;
-  let added = 0;
   for (let k = 0; k < w.films.get('castN', film); k++) {
     const i = w.cast.get('person', from + k);
+    if (i < 0) continue;
     const billing = w.cast.get('billing', from + k);
-    if (i < 0 || (billing !== 0 && k < usual)) continue;
-    if (k >= usual) added++;
     const name = { star: power(i), weight: BW[billing] ?? 0 };
     names.push(name);
     if (billing === 0 && (!top || name.star > top.star)) top = name;
   }
   const draw = top ? top.star : starPower({ heat: 10, prestige: 10, affection: 10, notoriety: 5 });
-  if (!added) return draw;
-  const others = names.filter((x) => x !== top).sort((a, b) => b.star * b.weight - a.star * a.weight);
-  return drawWithMoreNames(draw, others.slice(0, added));
+  return drawWithMoreNames(draw, names.filter((x) => x !== top), typical);
 }
+
+type CraftView = { readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number }; readonly cast: { get(c: 'person' | 'billing' | 'perf', i: number): number } };
 
 /**
  * open-calendar §14.11: what added parts can do for a film's acting. The cast average cannot rise above its best
@@ -98,17 +97,14 @@ export function filmDraw(w: { readonly people: DrawReader; readonly films: { get
  * the set. The best counts most and each next one half as much. A weak one adds nothing here (it already drags the
  * average). With no typical performance measured yet there is no lift.
  */
-export function ensembleCraft(w: { readonly films: { get(c: 'cast0' | 'castN' | 'kind', i: number): number }; readonly cast: { get(c: 'person' | 'billing' | 'perf', i: number): number } }, film: number, craft: number, typical: number | undefined, command: number): number {
-  if (typical === undefined || typical >= 100) return craft;
+export function ensembleCraft(w: CraftView, film: number, craft: number, typical: number | undefined, command: number): number {
   const usual = KIND_SLOTS[KINDS[w.films.get('kind', film)] as FilmKind].reduce((s, x) => s + x, 0);
   const from = w.films.get('cast0', film);
   const added: { star: number; weight: number }[] = [];
   for (let k = usual; k < w.films.get('castN', film); k++) {
-    if (w.cast.get('person', from + k) < 0) continue;
-    const beats = clamp((w.cast.get('perf', from + k) - typical) / (100 - typical), 0, 1);
-    added.push({ star: 100 * beats, weight: BW[w.cast.get('billing', from + k)]! * clamp(command / 100, 0, 1) });
+    if (w.cast.get('person', from + k) >= 0) added.push({ star: w.cast.get('perf', from + k), weight: BW[w.cast.get('billing', from + k)]! * clamp(command / 100, 0, 1) });
   }
-  return added.length ? drawWithMoreNames(craft, added) : craft;
+  return drawWithMoreNames(craft, added, typical);
 }
 
 type DrawReader = { get(c: 'heat' | 'prestige' | 'affection' | 'notoriety', i: number): number };
@@ -122,6 +118,40 @@ export function filledBillings(w: { readonly films: { get(c: 'cast0' | 'castN', 
 
 function vec(d: WorldDraft, i: number, prefix: 'g' | 't', n: number): number[] {
   return Array.from({ length: n }, (_, k) => d.people.get(`${prefix}${k}` as Col, i));
+}
+
+/** A part as its row states it: the character's type and age, and how its player prepared (0 for not yet). */
+/** A part as its row states it: the character's type and age, and how its player prepared (0 for not yet). */
+interface PartRead { readonly type: number; readonly charAge: number; readonly prep: number }
+
+/** What the film's way of shooting adds to every performance on it (§7.6). */
+function shootPerfBonus(d: WorldDraft, film: number): number {
+  const style = (['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'] as ShootStyleKey[])[d.films.get('shootStyle', film) - 1];
+  return (style ? SHOOT_STYLES[style].perfMod : undefined) ?? 0;
+}
+
+/**
+ * What a performance is made of (§4.10): the person, how they fit the part as written, how they prepared, how they
+ * get on with the director and leads (`chemNoise` is that read's luck), and who directs.
+ */
+function performanceInputs(d: WorldDraft, film: number, i: number, part: PartRead, leads: readonly number[], chemNoise: number): PerformanceInputs {
+  const p = d.people;
+  const f = d.films;
+  const dir = f.get('director', film);
+  const kind = KINDS[f.get('kind', film)] as FilmKind;
+  const age = yearOf(d.field('q')) - p.get('born', i);
+  const g = p.get(`g${f.get('genre', film)}` as Col, i);
+  const t = p.get(`t${part.type}` as Col, i);
+  const fit = fitScore(part.charAge, age, g, t, 0.4, KIND_GATEKEEPER[kind], legibility(vec(d, i, 'g', 10), vec(d, i, 't', 6)), f.get('animation', film) === 1);
+  const prep = part.prep > 0 ? part.prep : clamp(40 + 30 * p.get('w0', i) + 0.1 * p.get('craft', i), 0, 100);
+  return { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: chemistryOf(d, i, dir, leads, chemNoise),
+    command: dir >= 0 ? commandOf(p, dir) : 45, skill: dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45, condition: condition(p.get('drive', i)) };
+}
+
+/** A performance as a studio can read it before the shoot (§4.10, §14.11): its inputs as cast, no luck, no breakthrough. */
+export function expectedPerformance(d: WorldDraft, film: number, i: number, part: PartRead, mod = 0): number {
+  const res = resolvePerformance(performanceInputs(d, film, i, part, billedLeads(d, film), 0), { z: 0, uTranscend: 1, uAmount: 0 });
+  return clamp(res.performance + mod + shootPerfBonus(d, film), 0, 100);
 }
 
 /** Shooting starts; at the last shooting quarter, everyone's Performance is rolled. */
@@ -149,26 +179,15 @@ export function shoot(d: WorldDraft, seed: number): void {
     }
     if (q >= start && q < start + f.get('quarters', film)) setback(d, seed, film, q);
     if (q !== start + f.get('quarters', film) - 1) continue;
-    const skill = dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45;
-    const command = dir >= 0 ? commandOf(p, dir) : 45;
-    const kind = KINDS[f.get('kind', film)] as FilmKind;
     const c0 = f.get('cast0', film);
-    const STYLES_LIST: ShootStyleKey[] = ['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'];
-    const styleCode = f.get('shootStyle', film);
-    const shootDef = styleCode > 0 ? SHOOT_STYLES[STYLES_LIST[styleCode - 1]!] : undefined;
-    const perfBonus = shootDef?.perfMod ?? 0;
+    const perfBonus = shootPerfBonus(d, film);
     for (let k = 0; k < f.get('castN', film); k++) {
       const row = c0 + k;
       const i = c.get('person', row);
       if (i < 0) continue;
       const r = stream(seed, Purpose.shoot, row, q);
-      const age = yearOf(q) - p.get('born', i);
-      const g = p.get(`g${f.get('genre', film)}` as Col, i);
-      const t = p.get(`t${c.get('type', row)}` as Col, i);
-      const fit = fitScore(c.get('charAge', row), age, g, t, 0.4, KIND_GATEKEEPER[kind], legibility(vec(d, i, 'g', 10), vec(d, i, 't', 6)), f.get('animation', film) === 1);
-      const prep = c.get('prep', row) > 0 ? c.get('prep', row) : clamp(40 + 30 * p.get('w0', i) + 0.1 * p.get('craft', i), 0, 100);
       const res = resolvePerformance(
-        { craft: p.get('craft', i), instinct: p.get('gift', i), presence: p.get('gift', i), fit, prep, chemistry: chemistryOf(d, i, dir, leads, r.gauss(0, 6)), command, skill, condition: condition(p.get('drive', i)) },
+        performanceInputs(d, film, i, { type: c.get('type', row), charAge: c.get('charAge', row), prep: c.get('prep', row) }, leads, r.gauss(0, 6)),
         { z: r.gauss(), uTranscend: r.float(), uAmount: r.float() },
       );
       c.set('perf', row, clamp(res.performance + c.get('mod', row) + perfBonus, 0, 100));
@@ -617,6 +636,25 @@ export function backEndOf(d: WorldDraft, film: number, gross: number, merch: num
   return sum;
 }
 
+/**
+ * A film's acting (§4.10, open-calendar §14.11): its performances weighed by billing, each billing's weight shared
+ * by however many hold it, then what the added performances lift. `typical` is this world's typical performance.
+ */
+export function castCraft(w: CraftView, film: number, typical: number | undefined, command: number): number {
+  const kind = KINDS[w.films.get('kind', film)] as FilmKind;
+  const share = billingShares(kind, filledBillings(w, film));
+  const c0 = w.films.get('cast0', film);
+  let wsum = 0;
+  let craft = 0;
+  for (let k = 0; k < w.films.get('castN', film); k++) {
+    if (w.cast.get('person', c0 + k) < 0) continue;
+    const bw = share[w.cast.get('billing', c0 + k)] as number;
+    wsum += bw;
+    craft += bw * w.cast.get('perf', c0 + k);
+  }
+  return ensembleCraft(w, film, wsum > 0 ? craft / wsum : 45, typical, command);
+}
+
 /** What a finished film brings to its opening, before any studio's terms: the same for whoever releases it. */
 export interface ReceptionBasis {
   readonly kind: FilmKind; readonly genre: string; readonly spent: number; readonly extraPay: number; readonly budget: number;
@@ -643,23 +681,15 @@ export function receptionBasis(d: WorldDraft, seed: number, film: number, window
   const c0 = f.get('cast0', film);
   const n = f.get('castN', film);
   const share = billingShares(kind, filledBillings(d, film));
-  let wsum = 0;
-  let craft = 0;
   let lead = -1;
-  for (let k = 0; k < n; k++) {
-    const i = c.get('person', c0 + k);
-    if (i < 0) continue;
-    const bw = share[c.get('billing', c0 + k)] as number;
-    wsum += bw;
-    craft += bw * c.get('perf', c0 + k);
+  for (let k = 0; k < n && lead < 0; k++) {
     // A visitor to a team-up never becomes the face of the series they visit.
-    if (lead < 0 && c.get('billing', c0 + k) === 0 && !(c.get('flags', c0 + k) & CAST_FLAGS.crossover)) lead = i;
+    if (c.get('person', c0 + k) >= 0 && c.get('billing', c0 + k) === 0 && !(c.get('flags', c0 + k) & CAST_FLAGS.crossover)) lead = c.get('person', c0 + k);
   }
   const dir = f.get('director', film);
-  craft = ensembleCraft(d, film, wsum > 0 ? craft / wsum : 45, d.field('norms')?.perf,
-    dir >= 0 ? commandOf(p, dir) : 45);
+  const craft = castCraft(d, film, d.field('norms')?.perf, dir >= 0 ? commandOf(p, dir) : 45);
   const dirSkill = dir >= 0 ? skillOf(p, dir, d.field('norms')) : 45;
-  const draw = filmDraw(d, film);
+  const draw = filmDraw(d, film, d.field('norms')?.star);
   const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
   const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
   // Production tech (game/tech.ts): the budget that reaches the screen is the nominal

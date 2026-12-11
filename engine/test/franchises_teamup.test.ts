@@ -77,6 +77,8 @@ describe('team-ups', () => {
     for (const row of rowsOf(d, film)) {
       const who = d.cast.get('person', row);
       if (who < 0 || visitors.includes(row)) continue;
+      // A part the studio added beside the visitors is paid in full too (market.ts studioAddsParts).
+      if (d.cast.get('flags', row) & CAST_FLAGS.added) { paid += d.cast.get('fee', row); continue; }
       paid += d.cast.get('fee', row) * (1 - 1 / leadAsk(d, row, who, world.player.id));
     }
     expect(d.films.get('extraPay', film)).toBeCloseTo(paid, 2);

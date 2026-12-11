@@ -374,7 +374,7 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   // The opening if `face` leads it: their own draw and the series' record with them, or without the face people came for.
   const openWith = (face: number): number => {
     const star = face >= 0 ? starPower(standingOf(face)) : 30;
-    const draw = faces.length ? drawWithMoreNames(star, faces.map((i) => ({ star: starPower(standingOf(i)), weight: 1 }))) : star;
+    const draw = faces.length ? drawWithMoreNames(star, faces.map((i) => ({ star: starPower(standingOf(i)), weight: 1 })), w.norms?.star) : star;
     const series = seriesPull(w, k, { installment, release, budget, lead: face, spinoff: false, team, before });
     return expectedOpening({ ...inputs, starPower: draw, series }, mkt);
   };

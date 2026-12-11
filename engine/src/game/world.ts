@@ -227,6 +227,8 @@ export const CAST_FLAGS = {
   brokeType: 256,
   /** Merchandising points: `points` is a share of the film's merchandise money, not its profit (mogul-features step 4). */
   merchPoints: 512,
+  /** A part its studio added past the usual cast for this person: the fee is new money on the budget (open-calendar §14.11). */
+  added: 1024,
 } as const;
 
 /** Living people's ids in ascending order: everyone, and by job (`roles[k]` holds ROLE bit 1 << k). Rebuilt on load, never saved. */

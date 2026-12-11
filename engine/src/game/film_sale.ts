@@ -36,7 +36,7 @@ import { FILM_FLAGS, paidYourself, STAGE, titleOf, yearOf, type World } from './
 export interface FilmBid { readonly buyer: number; readonly price: number }
 
 /** The film as it came out of the edit, and its luck, which no screening shows. */
-interface Finished { readonly basis: ReceptionBasis; readonly quality: number; readonly audience: number; readonly critic: number }
+export interface Finished { readonly basis: ReceptionBasis; readonly quality: number; readonly audience: number; readonly critic: number }
 
 export function finished(d: WorldDraft, seed: number, film: number): Finished {
   const basis = receptionBasis(d, seed, film, datedWindow(d, seed, film));

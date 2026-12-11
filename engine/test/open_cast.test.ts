@@ -215,14 +215,19 @@ describe('any number of parts', () => {
 
   it('each added name sells less than the one before, unknowns next to nothing, and never past 100', () => {
     const star = { star: 60, weight: BILLING_WEIGHT.lead };
-    const draw = (n: number): number => drawWithMoreNames(70, Array.from({ length: n }, () => star));
+    const typical = 25;
+    const draw = (n: number): number => drawWithMoreNames(70, Array.from({ length: n }, () => star), typical);
     expect(draw(0)).toBe(70);
     expect(draw(1) - draw(0)).toBeGreaterThan(draw(2) - draw(1));
     expect(draw(2) - draw(1)).toBeGreaterThan(draw(3) - draw(2));
     expect(draw(500)).toBeLessThan(100);
-    expect(drawWithMoreNames(70, [{ star: 60, weight: BILLING_WEIGHT.bit }])).toBeLessThan(draw(1));
-    const unknowns = drawWithMoreNames(70, Array.from({ length: 40 }, () => ({ star: 12, weight: BILLING_WEIGHT.bit })));
-    expect(unknowns - 70).toBeLessThan(2);
+    expect(drawWithMoreNames(70, [{ star: 60, weight: BILLING_WEIGHT.bit }], typical)).toBeLessThan(draw(1));
+    // Bug guarded (2026-12-11): a name no better known than the world's typical one sold 12% of the missing draw,
+    // so every studio found an unknown co-lead worth adding. Every film already has typical names in its usual parts.
+    expect(drawWithMoreNames(70, Array.from({ length: 40 }, () => ({ star: 12, weight: BILLING_WEIGHT.lead })), typical)).toBe(70);
+    expect(drawWithMoreNames(70, [{ star: typical, weight: BILLING_WEIGHT.lead }], typical)).toBe(70);
+    // A world that has not measured its typical name gives nothing yet.
+    expect(drawWithMoreNames(70, [star], undefined)).toBe(70);
   });
 
   it('a film sells on its biggest lead, and added names add to it', () => {
@@ -233,8 +238,8 @@ describe('any number of parts', () => {
     const biggestLead = (x: { g: Game; film: number }): number => Math.max(...rows(x.g, x.film)
       .filter((row) => x.g.state.cast.get('billing', row) === 0 && x.g.state.cast.get('person', row) >= 0)
       .map((row) => { const i = x.g.state.cast.get('person', row); const p = x.g.state.people; return starPower({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) }); }));
-    expect(filmDraw(plain.g.state, plain.film)).toBe(biggestLead(plain));
-    expect(filmDraw(crowd.g.state, crowd.film)).toBeGreaterThan(biggestLead(crowd));
+    expect(filmDraw(plain.g.state, plain.film, plain.g.state.norms?.star)).toBe(biggestLead(plain));
+    expect(filmDraw(crowd.g.state, crowd.film, crowd.g.state.norms?.star)).toBeGreaterThan(biggestLead(crowd));
   });
 
   it('a billing shares the screen only past its usual size', () => {

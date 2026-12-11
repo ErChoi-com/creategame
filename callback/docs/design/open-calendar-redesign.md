@@ -931,12 +931,27 @@ your bankability helps finance it, and your performance and the edit are both yo
     that has not measured it gives no lift.
   - Screen time is limited. When a billing holds more people than usual, they share its weight, so
     each gets less Standing, Persona and notices from the film.
-  - The film is sold on the biggest name among its leads. Each added part someone signed brings one
-    more name, taken from the other leads and the added parts, strongest first. Each takes a share
-    of the draw still missing: its own pull (its star power out of 100) times its billing weight,
-    halved for each name before it. The first big name adds real sales, later ones little, unknowns
-    next to nothing, and the draw never passes 100. A film with the usual number of parts sells as
-    before.
+  - The film is sold on the biggest name among its leads, and on every other name billed on it, usual
+    part or added, strongest first (2026-12-11: only added parts counted, so a known face in a usual
+    supporting part sold nothing and the same face in an added part sold a lot). Each takes a share of
+    the draw still missing: how far its star power beats this world's typical billed name, out of the
+    way left to 100, times its billing weight, halved for each name before it. "Typical" is the
+    billing-weighted mean star power of the year's billed names, measured with the other norms; a
+    world that has not measured it gives nothing here, as with the acting. So a cast of typical names
+    sells on its lead alone, a first big name adds real sales, later ones little, and a name no better
+    known than the usual cast adds nothing (it had sold 12% of the missing draw).
+  - **Studios add parts too** (user, 2026-12-11: "NPCs should have unlimited parts too, although that
+    also comes with its own sets of cons"). Once a film's usual cast is in, its studio weighs one
+    more name at a time, on the terms above: for each billing it reads the room it would draw for the
+    part and reads the film with and without each name in it, every performance at what it can
+    expect (no luck, no breakthrough). A name is worth what the film then earns the studio
+    (game/film_sale.ts worthTo: its marketing, its share of the gross, merchandise, library), over
+    what the studio's money usually returns, less the fee, the rewrite's fee and the overrun the extra
+    chaos is expected to cause; the script loss comes through the forecast. It asks whoever is worth
+    most; a yes adds the part, a no takes that person off its list, and it stops when nobody would pay
+    for themselves. You can be that name: the offer waits for your answer like any other. Not on a
+    film you direct or pay for: those parts are yours to add. game/added_parts.ts, market.ts
+    studioAddsParts.
   - Two nominees from one film in one category both lose 9 (§4.11). This applies to every film.
   - Everyone you work with takes one of your contact places, so a big cast can push out weaker ones.
   - If someone you add says no, the part is dropped. Nobody else is cast in it.

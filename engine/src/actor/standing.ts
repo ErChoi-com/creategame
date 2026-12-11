@@ -96,7 +96,7 @@ export function deltaHeatNotices(bw: number, credits: number, budget: number, no
 }
 
 /** The review and audience scores an ordinary part earns: Prestige and Affection are measured from these. */
-export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number; /** The typical performance (open-calendar §14.11). No doc gives one, so only a world that measured it has it. */ readonly perf?: number; /** The typical director's Voice weight (§14.6), measured the same way. */ readonly voice?: number; /** The typical director's command (§7.6), measured the same way. */ readonly command?: number; /** The competition a typical release meets in its quarter (part-08 §8.6, world/seasons.ts crowdOf), measured the same way. */ readonly crowd?: number; /** The median release's return (§4.3 Heat), measured the same way. */ readonly roi?: number; /** How far releases land from one another, measured the same way: the spread of audience scores, of the log of returns, and how much the two move together (part-09 §9.12). */ readonly spread?: { readonly audience: number; readonly roi: number; readonly link: number }; /** The share of its audience the typical release gets against the season and the films out with it (part-08 §8.6), measured the same way. */ readonly window?: number; /** What sequels kept of the films before them (part-09 §9.5), for films and for seasons of a show: running sums, each year's added to the last ones as they fade, so a year of few sequels moves them little. `asked` sequels whose star still worked, `back` of them led by that star; `xy` and `xx` the sums that give how much of how far a film's audience score stood from typical carried to the next (series.ts sequelKept). */ readonly sequels?: { readonly [medium in 'film' | 'show']: { readonly asked: number; readonly back: number; readonly xy: number; readonly xx: number } } }
+export interface Norms { readonly critic: number; readonly notices: number; readonly audience: number; /** The typical performance (open-calendar §14.11). No doc gives one, so only a world that measured it has it. */ readonly perf?: number; /** The typical billed name's star power (open-calendar §14.11), weighed by billing, measured the same way. */ readonly star?: number; /** The typical director's Voice weight (§14.6), measured the same way. */ readonly voice?: number; /** The typical director's command (§7.6), measured the same way. */ readonly command?: number; /** The competition a typical release meets in its quarter (part-08 §8.6, world/seasons.ts crowdOf), measured the same way. */ readonly crowd?: number; /** The median release's return (§4.3 Heat), measured the same way. */ readonly roi?: number; /** How far releases land from one another, measured the same way: the spread of audience scores, of the log of returns, and how much the two move together (part-09 §9.12). */ readonly spread?: { readonly audience: number; readonly roi: number; readonly link: number }; /** The share of its audience the typical release gets against the season and the films out with it (part-08 §8.6), measured the same way. */ readonly window?: number; /** What sequels kept of the films before them (part-09 §9.5), for films and for seasons of a show: running sums, each year's added to the last ones as they fade, so a year of few sequels moves them little. `asked` sequels whose star still worked, `back` of them led by that star; `xy` and `xx` the sums that give how much of how far a film's audience score stood from typical carried to the next (series.ts sequelKept). */ readonly sequels?: { readonly [medium in 'film' | 'show']: { readonly asked: number; readonly back: number; readonly xy: number; readonly xx: number } } }
 /** §4.3's fixed centres, from §4.5's reception table: used until a world has released films of its own. */
 export const DOC_NORMS: Norms = { critic: PRESTIGE_CRITIC_CENTRE, notices: PRESTIGE_NOTICES_CENTRE, audience: AFFECTION_AUD_CENTRE };
 
@@ -113,13 +113,16 @@ export function starPower(s: Standing): number {
 }
 
 /**
- * open-calendar §14.11: the draw of a film with more names than usual. Each added name takes a share of the draw
- * still missing, sized by its own pull and its billing, and each counts half as much as the one before, strongest
- * first. So a first big name adds real sales, a fifth adds almost none, a crowd of unknowns adds little, and the
- * draw never passes 100. Added performances lift a film's acting by the same rule (production.ts ensembleCraft).
+ * open-calendar §14.11: the draw of a film with more names than its lead's. Each name takes a share of the draw still
+ * missing: how far it beats the world's `typical` one, out of the way left to 100, times its billing, and each counts
+ * half as much as the one before, strongest first. Every film has a usual cast of typical names, so a name no better
+ * known than they are brings nobody new; a first big name adds real sales, a fifth almost none, and the draw never
+ * passes 100. A world that has not measured its typical name yet gives nothing. Added performances lift a film's
+ * acting by the same rule against the typical performance (production.ts ensembleCraft).
  */
-export function drawWithMoreNames(draw: number, names: readonly { readonly star: number; readonly weight: number }[]): number {
-  const pulls = names.map((n) => clamp(n.star / 100, 0, 1) * n.weight).sort((a, b) => b - a);
+export function drawWithMoreNames(draw: number, names: readonly { readonly star: number; readonly weight: number }[], typical: number | undefined): number {
+  if (typical === undefined || typical >= 100) return draw;
+  const pulls = names.map((n) => clamp((n.star - typical) / (100 - typical), 0, 1) * n.weight).sort((a, b) => b - a);
   return 100 - pulls.reduce((missing, pull, k) => missing * (1 - pull / 2 ** k), 100 - draw);
 }
 

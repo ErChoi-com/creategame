@@ -19,6 +19,8 @@ import { worldBooks } from '../studio/books.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
 import { bankability, quote, standingScore, type Norms, type Standing } from '../actor/standing.ts';
 import { ensembleChaos, startingChaos } from '../director/shoot_style.ts';
+import { addedPartGain, readCast } from './added_parts.ts';
+import { requireRewrite, rewriterFor } from './rewrite.ts';
 import { addedPartScriptLoss } from '../director/notes.ts';
 import { directorCommand, directorSkill } from '../director/director.ts';
 import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
@@ -37,8 +39,8 @@ import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
-import { changeBudget, payOffScreen, payNamed, changeScript, isPlayer, partSizes, player, pushItem, scriptGainShare, setPlayer, setScript, setMomentum, setBudget } from './inbox.ts';
-import { bookingMask, BILLING, CAST_FLAGS, FILM_FLAGS, FILMS, FLAG, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
+import { changeBudget, payOffScreen, payNamed, isPlayer, partSizes, player, pushItem, setPlayer, setScript, setMomentum, setBudget } from './inbox.ts';
+import { bookingMask, BILLING, CAST_FLAGS, FILM_FLAGS, FILMS, FLAG, paidYourself, quarterOf, ROLE, STAGE, yearOf, type PEOPLE, type World, titleOf } from './world.ts';
 import type { TableDraft } from '../core/store.ts';
 import { clashAt, firstFreeStart, onBooked, playerClash, standIn, holdersOn } from './beats.ts';
 import { addCash } from './cash.ts';
@@ -61,6 +63,17 @@ type Reader = { get(c: Col, i: number): number };
 
 function standing(p: Reader, i: number): Standing {
   return { heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) };
+}
+
+/** §7.6: how much chaos one more name past the usual cast brings to a set, more for a bigger name. */
+export function addedNameChaos(p: Reader, i: number): number {
+  return ensembleChaos(bankability(standing(p, i), 50));
+}
+
+/** The one way an added name raises a film's chaos (§7.6). */
+function addNameToSet(d: WorldDraft, film: number, i: number): void {
+  const f = d.films;
+  f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + addedNameChaos(d.people, i))));
 }
 
 function weights(p: Reader, i: number): number[] {
@@ -386,107 +399,6 @@ export function orderRewrite(d: WorldDraft, r: Rng, film: number, writer: number
 /** The one way a new draft is ordered for a film you direct: you are the boss. See orderRewrite. */
 export function commissionDraft(d: WorldDraft, r: Rng, film: number, writer: number): void {
   orderRewrite(d, r, film, writer, player(d).id);
-}
-
-/** How many outside rewriters you are offered, best first. */
-const REWRITERS_SHOWN = 3;
-
-type RewriteView = {
-  readonly player: { readonly id: number };
-  readonly people: { get(c: 'craft', i: number): number };
-  readonly films: { get(c: 'cast0' | 'castN' | 'kind' | 'budget' | 'extraPay', i: number): number };
-  readonly cast: { get(c: 'person' | 'billing', i: number): number };
-};
-
-/**
- * open-calendar §14.11: what the rewrite for the added parts costs with this rewriter. The script loses by the size
- * of the added parts and the rewriter's craft. An outside pen takes its draft fee, scaled by how much was added
- * next to the usual cast. Your own pen is free.
- */
-export function rewriteTerms(w: RewriteView, me: number, film: number, writer: number): { loss: number; fee: number } {
-  const { usual, added } = partSizes(w, film);
-  const craft = w.people.get('craft', writer);
-  const onScreen = w.films.get('budget', film) - w.films.get('extraPay', film);
-  const fee = writer === me ? 0 : Math.round(writerFee(craft, onScreen) * (added / usual) * 1000) / 1000;
-  return { loss: addedPartScriptLoss(added, craft), fee };
-}
-
-/** Pay (or, with a negative sum, take back) a rewrite fee. It is cost, not scale: it goes on the budget off screen. */
-function payRewrite(d: WorldDraft, film: number, writer: number, fee: number): void {
-  if (fee === 0) return;
-  payOffScreen(d, film, fee);
-  addCash(d, 'person', writer, fee);
-}
-
-/**
- * A film with added parts is rewritten before it shoots, whoever makes it. The film's writer does it at once, so no
- * answer is needed and none can be late. On a film you direct, you are then asked whether someone else should have
- * done it, when the writer is your call: that answer replaces the first rewrite. Without a living writer, your own
- * film falls to you, and anyone else's to the best writer who will work with its director.
- */
-function requireRewrite(d: WorldDraft, film: number): void {
-  const pid = player(d).id;
-  const director = d.films.get('director', film);
-  const yours = director === pid;
-  const current = d.films.get('writer', film);
-  const writer = current >= 0 && living(d.people, current) ? current : yours ? pid
-    : willingWriters(d, director, film).reduce((best, i) => (best < 0 || d.people.get('craft', i) > d.people.get('craft', best) ? i : best), -1);
-  if (writer < 0) return;
-  const view = { player: { id: pid }, people: d.people, films: d.films, cast: d.cast };
-  const { loss, fee } = rewriteTerms(view, yours ? pid : -1, film, writer);
-  payRewrite(d, film, writer, fee);
-  const moved = changeScript(d, film, -loss);
-  const boss = yours ? pid : director;
-  const done = d.emit('script_rewrite', [boss, ...(writer !== boss ? [writer] : [])], { film, writer, fee, scriptDelta: Math.round(moved * 10) / 10 });
-  if (!yours || studioSays(d, film, 'writer')) return;
-  const others = willingWriters(d, pid, film)
-    .filter((i) => i !== writer)
-    .sort((a, b) => d.people.get('craft', b) - d.people.get('craft', a) || a - b)
-    .slice(0, REWRITERS_SHOWN);
-  const choices = [writer, ...(writer !== pid ? [pid] : []), ...others];
-  if (choices.length < 2) return;
-  const options = choices.map((who) => new RewriteScript(film, who, writer, fee, moved));
-  pushItem(d, { kind: 'rewrite', film, about: 'rewrite', options, defaultIndex: 0, deadline: d.field('q') }, [done]);
-}
-
-/** Who rewrites a film for the parts you added (§14.11). `first` already did it, was paid `paid` and moved the script by `moved`. */
-export class RewriteScript extends WorldAction {
-  readonly key = 'rewrite_script';
-  readonly id: string;
-  constructor(readonly film: number, readonly writer: number, readonly first: number, readonly paid: number, readonly moved: number) {
-    super();
-    this.id = `rewrite:${film}:${writer}`;
-  }
-  describe(w: World): ActionView {
-    const me = w.player.id;
-    const { loss, fee } = rewriteTerms(w, me, this.film, this.writer);
-    const who = this.writer === me ? 'Rewrite it yourself' : `${personName(w.seed, this.writer)} rewrites it`;
-    const script = Math.round(clamp(w.films.get('script', this.film) - this.moved - loss, 5, 98));
-    const share = Math.round(100 * scriptGainShare(w, this.film));
-    return {
-      id: this.id,
-      group: 'directing',
-      label: this.writer === this.first ? `${who} (as planned)` : who,
-      detail: `The added parts cost the script ${Math.round(loss)} points here, leaving it at ${script}/100. With this cast the film keeps ${share}% of any later script gain.`,
-      cost: fee > 0 ? money(fee) : 'free',
-    };
-  }
-  apply(d: WorldDraft): void {
-    const pid = player(d).id;
-    if (this.writer === this.first || d.films.get('stage', this.film) === STAGE.dead) return;
-    setScript(d, this.film, d.films.get('script', this.film) - this.moved);
-    payRewrite(d, this.film, this.first, -this.paid);
-    const view = { player: { id: pid }, people: d.people, films: d.films, cast: d.cast };
-    const { loss, fee } = rewriteTerms(view, pid, this.film, this.writer);
-    payRewrite(d, this.film, this.writer, fee);
-    const moved = changeScript(d, this.film, -loss);
-    if (this.writer === pid) addRole(d, pid, ROLE.writer);
-    else {
-      bookQuarters(d, this.writer, 1);
-      ensure(d.edges, this.writer, pid, yearOf(d.field('q')));
-    }
-    d.emit('script_rewrite', [pid, ...(this.writer !== pid ? [this.writer] : [])], { film: this.film, writer: this.writer, fee, scriptDelta: Math.round(moved * 10) / 10, replaced: true });
-  }
 }
 
 /** A writer picked for you, on its own stream, from those who would say yes; -1 when none would. */
@@ -1368,10 +1280,10 @@ export class TakeRole extends WorldAction {
     // Fee for points first, so the pay booked below is the pay they took: a visitor who traded a quarter of
     // the fee for points had the whole fee put on the budget, and the quarter paid nobody (bug, 2026-12-11).
     if (!isPlayer(d, this.person)) npcBackendPoints(d, this.castRow, this.person);
-    if (c.get('flags', this.castRow) & CAST_FLAGS.crossover) {
+    // A part the studio added for someone (a team-up's visitor among them) is new money and one more name on set (§14.11).
+    if (c.get('flags', this.castRow) & (CAST_FLAGS.crossover | CAST_FLAGS.added)) {
       payOffScreen(d, film, c.get('fee', this.castRow));
-      const rise = ensembleChaos(bankability(standing(d.people, this.person), 50));
-      f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
+      addNameToSet(d, film, this.person);
     }
     if (ask !== 1) {
       const more = c.get('fee', this.castRow) * (ask - 1);
@@ -1930,7 +1842,11 @@ interface PartCall {
  * `slot` is the part's place on the film, `was` the row of whoever played the character before (-1 for none). False
  * when the film dies because nobody will play its lead.
  */
-function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot: number, billing: number, type: number, charAge: number, was: number, extra: boolean): boolean {
+/** Who is in the room for one part (§4.4), best read first, and the bar an offer has to clear. */
+interface Room { readonly scored: readonly { id: number; u: number }[]; readonly directOnly: boolean; readonly difficulty: number; readonly returner: number; readonly reserved: number }
+
+/** Draw the room for one part (§4.4): who comes to mind, who comes to read, and how each reads for it. */
+function drawRoom(d: WorldDraft, seed: number, call: PartCall, slot: number, billing: number, type: number, charAge: number, was: number): Room { // quality: allow design.complexity (split from fillPart, complexity 106, so a studio weighing an added part reads the same room; the halves are 50 and 57)
   const { film, r, director, mask, budget } = call;
   const f = d.films;
   const c = d.cast;
@@ -2006,6 +1922,18 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
     scored.push({ id: cand, u: cand === reserved ? 1e6 : cand === returner ? 5e5 : u + noise * r.gumbel() });
   }
   scored.sort((x, y) => y.u - x.u);
+  return { scored, directOnly, difficulty, returner, reserved };
+}
+
+function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot: number, billing: number, type: number, charAge: number, was: number, extra: boolean): boolean {
+  const { scored, directOnly, difficulty, returner, reserved } = drawRoom(d, seed, call, slot, billing, type, charAge, was);
+  const { film, r, director, mask, budget } = call;
+  const f = d.films;
+  const c = d.cast;
+  const p = d.people;
+  const q = d.field('q');
+  const kindIdx = f.get('kind', film);
+  const playerId = player(d).id;
   let chosen = -1;
   // A part you named is asked first (§14.3). A yes fills the slot; a no falls through to the usual casting.
   let namedIdx = -1;
@@ -2031,10 +1959,7 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
     if (says) {
       // A usual part's standard fee is already in the budget; an added part's is new money. Pay is never scale.
       c.set('fee', row, payNamed(d, film, named.person, offer, theFee, extra ? 0 : theFee));
-      if (extra) {
-        const rise = ensembleChaos(bankability(standing(p, named.person), 50));
-        f.set('chaos', film, Math.max(f.get('chaos', film), Math.min(0.95, f.get('chaos', film) + rise)));
-      }
+      if (extra) addNameToSet(d, film, named.person);
       new TakeRole(row, named.person, named.salary !== undefined).apply(d);
       return true;
     }
@@ -2150,6 +2075,8 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
     offered.push(...inviteTeam(d, r, film, director, mask));
     dropEmptyTeamup(d, film);
   }
+  // Your own money or your own film: the parts past the usual cast are yours to add, not the studio's.
+  if (!call.playerDirects && !paidYourself(f.get('honours', film)) && f.get('stage', film) !== STAGE.dead) studioAddsParts(d, seed, call);
   const filled = openRows.filter((row) => c.get('person', row) >= 0).length;
   if (filled > 0 && f.get('stage', film) !== STAGE.dead) d.emit('cast_filled', [playerId], { film, open: filled });
   // Any job you left open is filled when casting runs, the writer included (§7.5).
@@ -2158,6 +2085,71 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   if (f.get('stage', film) !== STAGE.dead && partSizes(d, film).added > 0) requireRewrite(d, film);
   if (f.get('stage', film) === STAGE.casting) f.set('stage', film, STAGE.booked);
   return offered;
+}
+
+/**
+ * open-calendar §14.11, the studio's side (added_parts.ts): once its usual cast is in, the studio weighs one more name
+ * at a time. For each billing it reads the room it would draw for such a part, weighs everyone in it, and asks the one
+ * who would earn it most past their cost. A yes adds the part; a no takes that person off its list, and nobody else
+ * is cast in a part it added for someone. It stops when no one it has in mind would pay for themselves. You can be
+ * that name: the part is then offered to you, and it waits for your answer like any offer.
+ */
+function studioAddsParts(d: WorldDraft, seed: number, call: PartCall): void {
+  const { film, mask } = call;
+  const f = d.films;
+  const c = d.cast;
+  const p = d.people;
+  const q = d.field('q');
+  const pid = player(d).id;
+  const r = stream(seed, Purpose.addedParts, film, q);
+  const writer = rewriterFor(d, film);
+  const asked = new Set<number>();
+  const rooms = (): { billing: number; part: Part; room: readonly number[] }[] => {
+    const now: number[] = [];
+    for (let k = 0; k < f.get('castN', film); k++) now.push(c.get('billing', f.get('cast0', film) + k));
+    return [0, 1, 2].map((billing) => {
+      const part = breakdown(d, seed, film, [...now, billing])[now.length]!;
+      const room = drawRoom(d, seed, { ...call, r }, now.length, billing, part.type, part.charAge, part.was);
+      return { billing, part, room: room.scored.map((s) => s.id) };
+    });
+  };
+  let reading = readCast(d, seed, film, writer);
+  let open = rooms();
+  for (;;) {
+    const holding = holdersOn(d, film);
+    let best: { gain: number; billing: number; part: Part; person: number } | undefined;
+    for (const { billing, part, room } of open) {
+      for (const person of room) {
+        if (asked.has(person) || holding.has(person) || busy(p, person, mask)) continue;
+        const usual = fee(BILLING[billing]!, call.budget, standingScore(standing(p, person)) / 100, 0);
+        const gain = addedPartGain(d, seed, reading, { person, billing, part: { type: part.type, charAge: part.charAge, prep: 0 }, fee: usual });
+        if (gain > (best?.gain ?? 0)) best = { gain, billing, part, person };
+      }
+    }
+    if (!best) return;
+    const { billing, part, person } = best;
+    asked.add(person);
+    const theFee = fee(BILLING[billing]!, call.budget, standingScore(standing(p, person)) / 100, r.gauss());
+    const says = person === pid || roleAppeal(d, person, film, billing, theFee, q, r.gauss()) + 0.5 * r.gumbel() > 0.5 * r.gumbel();
+    if (!says) { learn(p, person, f.get('kind', film), false); continue; }
+    const row = c.add();
+    c.set('film', row, film);
+    c.set('person', row, -1);
+    c.set('alt', row, -1);
+    c.set('billing', row, billing);
+    c.set('type', row, part.type);
+    c.set('charAge', row, part.charAge);
+    c.set('fee', row, theFee);
+    c.set('flags', row, CAST_FLAGS.added | (person === pid ? CAST_FLAGS.direct : 0));
+    f.set('castN', film, f.get('castN', film) + 1);
+    if (person === pid) {
+      c.set('person', row, pid);
+      c.set('pending', row, 1);
+      call.offered.push(row);
+    } else new TakeRole(row, person).apply(d);
+    reading = readCast(d, seed, film, writer);
+    open = rooms();
+  }
 }
 
 /**

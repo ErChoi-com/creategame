@@ -65,6 +65,8 @@ export const Purpose = {
   cycles: 37,
   /** Whether a fresh slate original is an adaptation, and how well known its source is. */
   adaptation: 38,
+  /** A studio weighing and asking names for parts past a film's usual cast (open-calendar §14.11). */
+  addedParts: 39,
 } as const;
 
 function fmix32(h: number): number {

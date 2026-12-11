@@ -1469,3 +1469,27 @@ Dormant series, measured: after 7–12 idle years 9% a year come back, 13–20 y
 alive because they do return; no end rule was added. The count climbs because a world starts with none.
 Still open: a buyer may spend the cash it needs to make the film (the worst sale paid $811M for a series it never
 made); one series sold 10 times; shows' next season is valued about 13% low.
+
+## 2026-12-11 — studios add parts too
+
+The user asked that NPC studios can add parts past a film's usual cast as the player can, with the same downsides.
+open-calendar §14.11 ("Studios add parts too"). A studio reads its film as cast (every performance at what it can
+expect), adds one name at a time while one would earn it more than its usual return on the fee, the rewrite and the
+extra chaos, and asks that person; a no takes them off its list. The player can be asked. game/added_parts.ts,
+market.ts studioAddsParts; the rewrite rules moved to game/rewrite.ts.
+- **First run: 97% of films added about two names, mostly unknown co-leads.** The cause was the draw rule, not the
+  studios: a name in an added part sold its star power as a share of the missing draw, while the same name in a usual
+  supporting part sold nothing, and even a name below the usual cast's (star power 12) sold 12% of it. Now every
+  billed name sells, usual part or added, as far as it beats the world's typical billed name (a new norm, `star`,
+  measured like the typical performance), the same rule the acting lift already used. One function does both
+  (standing.ts drawWithMoreNames).
+- Seed 2112, medium, 15 years: 1,760 of 2,778 released films (63%) took at least one added part, 2,638 in all (1,709
+  leads, 783 supporting, 146 small), at most 5 on one film. Their added pay is 12–17% of those films' budgets. Median
+  gross over budget is about the same with and without (studio 1.92 vs 1.91, indie 2.45 vs 2.43, prestige 2.30 vs
+  2.28): the studio adds where it pays, and it pays about what it costs. Studios differ little: 47–77% of a studio's
+  films (median 67%); star-reliant studios add no more than others.
+- Six medium worlds against the last commit: stars end at 47 (was 45) and fail "no runaway" in 1 of 6 (was 0); actor
+  Prestige drifts down in 6 of 6 (was 4); prestige-studio cash fails in 2 of 6 (was 0); the rest as before.
+- A medium world now logs about 627 events a year (under 550 before): each film with added parts logs its rewrite. The event
+  budget is raised 550 → 650 (test/budget.test.ts). The rewrite's history line no longer says "the parts you added".
+Still open: studios add for the same reasons, so how often varies little by company.

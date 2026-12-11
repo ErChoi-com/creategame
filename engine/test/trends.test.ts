@@ -216,7 +216,13 @@ describe('a whole game', () => {
     // series still come back (1.4% a year after twenty idle years) and live while their star works. Streamer cash fails
     // in 3 of 6 (was 1): studios no longer overpay for series. Director craft drifts down in 3 of 6 (was 0). Owner and
     // gross HHI pass in 6 of 6. On this seed actor Heat and blockbuster cash now fail too.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_heat_mean', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: blockbuster_cash_per_studio']);
+    // 2026-12-11 (studios add parts past the usual cast as you can, open-calendar §14.11; every billed name sells as far
+    // as it beats the world's typical one): about two films in three take one or two more names. Across six worlds
+    // nearly everything sits where it was: stars end at 47 (was 45) and fail "no runaway" in 1 of 6 (was 0), actor
+    // Prestige still drifts down and now fails in 6 of 6 (was 4), prestige-studio cash fails in 2 of 6 (was 0), mid cash
+    // passes in 6 of 6 (was 5). Owner HHI and the largest chain fail in 1 of 6 each. On this seed the extra billed parts
+    // make more stars and lift Prestige late, and ownership ends more concentrated.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_heat_mean', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: blockbuster_cash_per_studio', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

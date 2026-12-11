@@ -12,7 +12,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
 import { GENRES, legibility, topIndex } from '../actor/persona.ts';
-import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Norms, type Standing } from '../actor/standing.ts';
+import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, starPower, type Norms, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
@@ -419,7 +419,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   let totalGrossYear = 0;
   let installmentsYear = 0;
   // This year's parts, weighted as their Prestige and Affection gains are weighted.
-  const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0, perf: 0 };
+  const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0, perf: 0, star: 0 };
   const helm = { films: 0, voice: 0, command: 0 };
   const rois: number[] = [];
   /** Each release's audience score and the log of its return: how widely films land (Norms.spread). */
@@ -446,6 +446,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       part.critic += bw * f.get('critic', film);
       part.notices += bw * cast.get('notices', row);
       part.perf += bw * cast.get('perf', row);
+      part.star += bw * starPower(standing(p, cast.get('person', row)));
       part.seen += seen;
       part.audience += seen * f.get('audience', film);
     }
@@ -489,7 +490,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   if (part.weight > 0) {
     // The first year sets the norms. After that each year moves them halfway, so one odd year doesn't.
     const was = d.field('norms');
-    const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen, perf: part.perf / part.weight };
+    const now = { critic: part.critic / part.weight, notices: part.notices / part.weight, audience: part.audience / part.seen, perf: part.perf / part.weight, star: part.star / part.weight };
     const move = (a: number, b: number): number => a + NORM_BLEND * (b - a);
     const voice = helm.films ? move(was?.voice ?? helm.voice / helm.films, helm.voice / helm.films) : was?.voice;
     const command = helm.films ? move(was?.command ?? helm.command / helm.films, helm.command / helm.films) : was?.command;
@@ -504,7 +505,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const window = seenWindow === undefined ? was?.window : move(was?.window ?? seenWindow, seenWindow);
     const sequels = sequelNorms(d, out, was?.audience ?? now.audience, was?.sequels, 1 - NORM_BLEND);
     const extra = { voice, command, crowd, roi, ...(spread ? { spread } : {}), ...(window !== undefined ? { window } : {}), sequels };
-    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), ...extra } : { ...now, ...extra });
+    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), star: move(was.star ?? now.star, now.star), ...extra } : { ...now, ...extra });
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
