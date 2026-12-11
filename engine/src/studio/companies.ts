@@ -6,7 +6,7 @@
  * No number here is fixed: each is a range, and every world or owner draws its own value from its seed.
  */
 import { Purpose, stream } from '../core/rng.ts';
-import { studioTendencies } from './tendencies.ts';
+import { studioTendencies, type CultureCol } from './tendencies.ts';
 
 type Range = readonly [number, number];
 
@@ -22,7 +22,7 @@ export const COMPANY_RANGES = {
 } as const satisfies Record<string, Range>;
 
 export interface OwnerReads {
-  get(name: 'owner' | 'since' | 'kind', row: number): number;
+  get(name: 'owner' | 'since' | 'kind' | CultureCol, row: number): number;
 }
 
 /** Whether a company is still in business (§4.5): a closed one makes, buys, bids, borrows and pays nothing. */
@@ -96,7 +96,7 @@ export function driftYears(seed: number, owner: number): number {
  * by how long it has been owned. The longer a group holds a studio, the more it makes what the group likes.
  */
 export function studioTaste(seed: number, t: OwnerReads, id: number, year: number): readonly number[] {
-  const own = studioTendencies(seed, id, t.get('kind', id)).genreTaste;
+  const own = studioTendencies(seed, t, id).genreTaste;
   const up = ownerOf(t, id);
   if (up < 0) return own;
   const pull = 1 - Math.exp(-Math.max(0, year - t.get('since', id)) / driftYears(seed, up));

@@ -20,10 +20,9 @@ type Range = readonly [number, number];
  * $68,305M library against minus $10,026M film profit, and no studio ever went bankrupt or slowed down. A streamer's
  * films live on its service, so its library is most of what they earn.
  * `overhead`: running costs each year, as a share of what the studio spent making the films it released
- * LAST year (overheadRate / studioOverhead below): a studio that spent a lot still burns this
+ * LAST year (studioOverhead below): a studio that spent a lot still burns this
  * year even if it makes nothing now, because the staff, leases and deals were signed last year.
- * The rate itself is drawn per world and kind, then jittered a little each year (never outside
- * this range). A media group releases nothing of its own, so its rate is 0, and it keeps no
+ * The rate itself is drawn per world and kind. A media group releases nothing of its own, so its rate is 0, and it keeps no
  * operating floor (game/company.ts MediaGroup), so it pays no overhead at all (companies-plan §3).
  */
 export const KIND_BOOK_RANGES: readonly { readonly libraryShare: Range; readonly overhead: Range }[] = [
@@ -121,37 +120,20 @@ export function kindBooks(seed: number, kind: number): { libraryShare: number; o
   return { libraryShare: draw(seed, 10 * kind + 1, r.libraryShare), overhead: draw(seed, 10 * kind + 2, r.overhead) };
 }
 
-/** How far the yearly overhead rate jitters from its kind's drawn base, in points (±0.04 = ±4 points, the 3–4 point band). */
-export const OVERHEAD_JITTER = 0.04;
 /** The small base a studio still pays with no spend last year: 0.5% of its kind's starting cash a year. */
 export const OVERHEAD_FLOOR_SHARE = 0.005;
 
 /**
- * One studio's overhead rate this year: its kind's base rate (kindBooks, drawn per world),
- * with a small randomized +/- jitter for this studio and year — up to 4 points either way,
- * the 3–4 point band — clamped inside the kind's range, so the rate moves a little year to
- * year but stays realistic: an 8% base lands between 4% and 12% that year, never outside
- * the kind's range, and never swings wild. Deterministic from (seed, kind, studio, year), on its
- * own stream, so no other draw moves it.
+ * One studio's overhead this year, $M: its kind's rate (kindBooks, drawn per world) times what it spent making films
+ * last year — a studio that spent a lot still burns this year even if it makes nothing now, because the staff, leases
+ * and deals were signed last year — with a floor of 0.5% of its operating floor (`startCash`: Company.operatingFloor,
+ * its kind's starting cash), so a studio that spent nothing last year still pays a small base. A media group has a 0
+ * rate and a 0 operating floor, so it pays nothing. Until 2026-12-11 the rate was also jittered up to 4 points a year
+ * on a dice roll with no cause (user 2026-12-11); what a studio spends on itself now moves with who runs it
+ * (game/heads.ts), not with a roll.
  */
-export function overheadRate(seed: number, kind: number, studio: number, year: number): number {
-  const r = KIND_BOOK_RANGES[clamp(kind, 0, KIND_BOOK_RANGES.length - 1)]!;
-  const base = kindBooks(seed, kind).overhead;
-  const jitter = (stream(seed, Purpose.books, studio, year).float() * 2 - 1) * OVERHEAD_JITTER;
-  return clamp(base + jitter, r.overhead[0], r.overhead[1]);
-}
-
-/**
- * One studio's overhead this year, $M: the jittered rate times what it spent making films
- * last year — a studio that spent a lot still burns this year even if it makes nothing now,
- * because the staff, leases and deals were signed last year — with a floor of 0.5% of its
- * operating floor (`startCash`: Company.operatingFloor, its kind's starting cash), so a studio
- * that spent nothing last year still pays a small base. A media group has a 0 rate and a 0
- * operating floor, so it pays nothing. One formula, no new tables: last year's spend is the
- * studio's own `spendLast` column and the rate is the kind's drawn overhead range.
- */
-export function studioOverhead(seed: number, kind: number, studio: number, year: number, spendLast: number, startCash: number): number {
-  return Math.max(overheadRate(seed, kind, studio, year) * Math.max(0, spendLast), OVERHEAD_FLOOR_SHARE * Math.max(0, startCash));
+export function studioOverhead(seed: number, kind: number, spendLast: number, startCash: number): number {
+  return Math.max(kindBooks(seed, kind).overhead * Math.max(0, spendLast), OVERHEAD_FLOOR_SHARE * Math.max(0, startCash));
 }
 
 /** This world's books for every studio. */

@@ -16,9 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { DEBT_SERVICE_RESERVE_FRACTION, worldTurn } from '../src/game/yearly.ts';
-import { yearOf } from '../src/game/world.ts';
 import { STUDIO_KINDS } from '../src/studio/studios.ts';
-import { KIND_BOOK_RANGES, kindBooks, overheadRate, studioOverhead, worldBooks } from '../src/studio/books.ts';
+import { KIND_BOOK_RANGES, kindBooks, studioOverhead, worldBooks } from '../src/studio/books.ts';
 import { TECH_DECAY, TECH_INVEST_CAP_SCALE, TECH_INVEST_SHARE, TECH_START, techFullCost } from '../src/studio/tech.ts';
 
 /** What an idle studio at its starting tech spends on tech upkeep (game/tech.ts techYearStep): a share of its cash
@@ -30,44 +29,34 @@ function techUpkeep(seed: number, cash: number, floor: number): number {
 }
 
 describe('the yearly overhead rate', () => {
-  it('varies year to year but stays inside the kind range, never swinging wild', () => {
-    let varies = false;
+  // Guards the jitter's removal (user 2026-12-11): the rate was rolled ±4 points a year with no cause. Now it is the
+  // kind's drawn rate, inside the kind's range, so the same spend costs the same overhead every year.
+  it('is the kind rate, inside its range, the same every year', () => {
     for (const seed of [1, 2, 3, 7]) {
       for (let kind = 0; kind < 5; kind++) {
         const r = KIND_BOOK_RANGES[kind]!;
         const base = kindBooks(seed, kind).overhead;
-        const rates = Array.from({ length: 15 }, (_, y) => overheadRate(seed, kind, 3, 2026 + y));
-        for (const rate of rates) {
-          expect(rate).toBeGreaterThanOrEqual(r.overhead[0]);
-          expect(rate).toBeLessThanOrEqual(r.overhead[1]);
-          // Within base ± the 3–4 point jitter band, even before the clamp.
-          expect(Math.abs(rate - base)).toBeLessThanOrEqual(0.04 + 1e-9);
-        }
-        // The whole 15-year spread fits inside the kind range itself (4 points wide).
-        expect(Math.max(...rates) - Math.min(...rates)).toBeLessThanOrEqual(0.04 + 1e-9);
-        if (new Set(rates).size > 1) varies = true;
+        expect(base).toBeGreaterThanOrEqual(r.overhead[0]);
+        expect(base).toBeLessThanOrEqual(r.overhead[1]);
+        expect(studioOverhead(seed, kind, 1000, 0)).toBeCloseTo(base * 1000, 9);
       }
     }
-    expect(varies).toBe(true);
-    // Deterministic: the same studio and year always draws the same rate.
-    expect(overheadRate(7, 3, 5, 2031)).toBe(overheadRate(7, 3, 5, 2031));
   });
 
   it('a media group pays no rate, so it pays the floor only', () => {
-    expect(overheadRate(7, 5, 0, 2026)).toBe(0);
-    expect(studioOverhead(7, 5, 0, 2026, 0, 2000)).toBeCloseTo(10, 9);
-    expect(studioOverhead(7, 5, 0, 2026, 500, 2000)).toBeCloseTo(10, 9);
+    expect(studioOverhead(7, 5, 0, 2000)).toBeCloseTo(10, 9);
+    expect(studioOverhead(7, 5, 500, 2000)).toBeCloseTo(10, 9);
   });
 
   it('a big studio pays more than a small one on the floor alone', () => {
-    expect(studioOverhead(7, 3, 0, 2026, 0, 1500)).toBeGreaterThan(studioOverhead(7, 0, 0, 2026, 0, 20));
-    expect(studioOverhead(7, 3, 0, 2026, 0, 1500)).toBeCloseTo(7.5, 9);
-    expect(studioOverhead(7, 0, 0, 2026, 0, 20)).toBeCloseTo(0.1, 9);
+    expect(studioOverhead(7, 3, 0, 1500)).toBeGreaterThan(studioOverhead(7, 0, 0, 20));
+    expect(studioOverhead(7, 3, 0, 1500)).toBeCloseTo(7.5, 9);
+    expect(studioOverhead(7, 0, 0, 20)).toBeCloseTo(0.1, 9);
   });
 });
 
 /** A world with every studio broke and library-less but one, so only that one's books move. */
-function isolatedWorld(spendLast: number, target = 0): { d: WorldDraft; kind: number; floor: number; year: number } {
+function isolatedWorld(spendLast: number, target = 0): { d: WorldDraft; kind: number; floor: number } {
   const w = createWorld(3, SMALL);
   const d = new WorldDraft(w);
   for (let st = 0; st < d.studios.size; st++) {
@@ -79,13 +68,13 @@ function isolatedWorld(spendLast: number, target = 0): { d: WorldDraft; kind: nu
   const floor = STUDIO_KINDS[kind]!.startCash;
   d.studios.set('cash', target, floor);
   d.studios.set('spendLast', target, spendLast);
-  return { d, kind, floor, year: yearOf(w.q) };
+  return { d, kind, floor };
 }
 
 describe('overhead in the yearly books', () => {
   it('a studio pays overhead after a big-spend year, on last year’s spend', () => {
-    const { d, kind, floor, year } = isolatedWorld(100);
-    const expected = studioOverhead(3, kind, 0, year, 100, floor);
+    const { d, kind, floor } = isolatedWorld(100);
+    const expected = studioOverhead(3, kind, 100, floor);
     expect(expected).toBeGreaterThan(0.005 * floor);
     worldTurn(d, 3);
     // Cash left is the floor less overhead and its tech upkeep (game/tech.ts), read from its own year line.
@@ -98,8 +87,8 @@ describe('overhead in the yearly books', () => {
   });
 
   it('a studio pays overhead after a zero-spend year, on its floor', () => {
-    const { d, kind, floor, year } = isolatedWorld(0);
-    const expected = studioOverhead(3, kind, 0, year, 0, floor);
+    const { d, kind, floor } = isolatedWorld(0);
+    const expected = studioOverhead(3, kind, 0, floor);
     expect(expected).toBeCloseTo(0.005 * floor, 9);
     worldTurn(d, 3);
     const tech = techUpkeep(3, floor - expected, floor);

@@ -149,6 +149,12 @@ export const STUDIOS = {
    * (studio/tech.ts). Written only by game/tech.ts (decay, investment) and the player
    * InvestTech action, which both go through investTech. */
   techDist: 'f32', techProd: 'f32', techMkt: 'f32', techMerch: 'f32',
+  /** Who runs it (game/heads.ts): the studio head's person id + 1, 0 = nobody, as in old saves. `headSince`: the year
+   * they took over. */
+  head: 'i32', headSince: 'u16',
+  /** Its culture (studio/tendencies.ts CULTURE): six traits, each stored as 1 + a draw in [0, 1), that its heads move
+   * toward their own style over the years. 0 = never moved, read as its founding nature from the seed, as in old saves. */
+  cRisk: 'f32', cStar: 'f32', cFreq: 'f32', cSev: 'f32', cMkt: 'f32', cLev: 'f32',
 } as const satisfies Schema;
 
 export const FRANCHISES = {

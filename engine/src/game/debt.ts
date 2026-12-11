@@ -452,7 +452,7 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
   const filmsPerYear = STUDIO_KINDS[r.studios.get('kind', buyer)]?.filmsPerYear ?? 3;
   const cover = Math.max(0, r.studios.get('library', buyer)) + Math.max(0, r.studios.get('usualResult', buyer)) * filmsPerYear;
   if (annualService > cover) return no('debt service not covered by library plus film profit');
-  const tend = studioTendencies(seed, buyer, r.studios.get('kind', buyer));
+  const tend = studioTendencies(seed, r.studios, buyer);
   const features: AcquisitionFeatures = {
     cashCover: clamp(cash / price, 0, 1),
     libraryRatio: clamp(company.libraryValue(seed) / Math.max(1, price), 0, 1),

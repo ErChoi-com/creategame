@@ -1,6 +1,8 @@
 /**
  * design/open-calendar-redesign.md §15.5 (studio tendencies): each studio has its own taste and risk.
- * Derived from hashKey(seed, studio) and the studio kind, so nothing is stored and no seed's world changes.
+ * A studio's kind sets its base; its culture moves it: six traits that start as its founding nature (hashKey of seed
+ * and studio, so a new world is unchanged) and drift toward the style of whoever runs it (game/heads.ts, stored in
+ * the studios table). Genre taste stays its founding taste; an owner moves that (studio/companies.ts studioTaste).
  * Pure and derived on the fly: passes the layering test (rank 2, importing only core and studio).
  */
 import { hashKey } from '../core/rng.ts';
@@ -30,17 +32,40 @@ function hashFloat(seed: number, studio: number, salt: number): number {
   return (hashKey(seed, studio, salt) >>> 0) / 4294967296;
 }
 
-// A studio's nature never changes within a world, and series sales ask for it for every series against
-// every studio each year, so each is built once. One world's worth is kept.
-let builtFor = Number.NaN;
-const built = new Map<number, StudioTendencies>();
+/** The six traits a studio's culture carries and a studio head's style pulls on, in the studios table (stored as
+ * 1 + a draw in [0, 1); 0 = never moved, read as the studio's founding nature from the seed, as in old saves). */
+export const CULTURE = ['cRisk', 'cStar', 'cFreq', 'cSev', 'cMkt', 'cLev'] as const;
+export type CultureCol = (typeof CULTURE)[number];
+export interface CultureReads { get(name: 'kind' | CultureCol, row: number): number }
 
-export function studioTendencies(seed: number, studio: number, kindIndex: number): StudioTendencies {
-  if (seed !== builtFor) { built.clear(); builtFor = seed; }
-  const key = studio * 16 + kindIndex;
-  let t = built.get(key);
-  if (!t) built.set(key, (t = buildTendencies(seed, studio, kindIndex)));
-  return t;
+/** A studio's founding nature: one draw per trait, from the seed. */
+export function foundingCulture(seed: number, studio: number): number[] {
+  return CULTURE.map((_, i) => hashFloat(seed, studio, 101 + i));
+}
+
+/** A studio's culture now: what its heads have made of it (game/heads.ts), or its founding nature. */
+export function cultureOf(seed: number, studios: CultureReads, studio: number): number[] {
+  const born = foundingCulture(seed, studio);
+  return CULTURE.map((c, i) => { const v = studios.get(c, studio); return v > 0 ? v - 1 : born[i]!; });
+}
+
+/** A person's style as a studio head, one draw per trait (game/heads.ts): kept apart from studio ids by the offset. */
+export function headStyle(seed: number, person: number): number[] {
+  return CULTURE.map((_, i) => hashFloat(seed, HEAD_KEY + person, 101 + i));
+}
+const HEAD_KEY = 1 << 24;
+
+// Genre taste never changes within a world, and series sales ask for it for every series against every studio
+// each year, so each is built once. One world's worth is kept. The other traits are read fresh: a head moves them.
+let builtFor = Number.NaN;
+const tastes = new Map<number, readonly number[]>();
+
+/** A studio's habits now: its kind's base, moved by its culture (CULTURE above), and its genre taste. */
+export function studioTendencies(seed: number, studios: CultureReads, studio: number): StudioTendencies {
+  if (seed !== builtFor) { tastes.clear(); builtFor = seed; }
+  let taste = tastes.get(studio);
+  if (!taste) tastes.set(studio, (taste = genreTasteOf(seed, studio)));
+  return buildTendencies(studios.get('kind', studio), cultureOf(seed, studios, studio), taste);
 }
 
 /**
@@ -56,7 +81,7 @@ export function umbrellaBlend(own: number, group: number): number {
   return 0.75 * hi + 0.25 * lo;
 }
 
-function buildTendencies(seed: number, studio: number, kindIndex: number): StudioTendencies {
+function buildTendencies(kindIndex: number, culture: readonly number[], genreTaste: readonly number[]): StudioTendencies {
   const kind: StudioKind = STUDIO_KINDS[kindIndex] ?? STUDIO_KINDS[0]!;
   const k = kind.key;
 
@@ -111,13 +136,7 @@ function buildTendencies(seed: number, studio: number, kindIndex: number): Studi
       break;
   }
 
-  // Draw per-studio deterministic variance
-  const uRisk = hashFloat(seed, studio, 101);
-  const uStar = hashFloat(seed, studio, 102);
-  const uFreq = hashFloat(seed, studio, 103);
-  const uSev = hashFloat(seed, studio, 104);
-  const uMkt = hashFloat(seed, studio, 105);
-  const uLev = hashFloat(seed, studio, 106);
+  const [uRisk, uStar, uFreq, uSev, uMkt, uLev] = culture as [number, number, number, number, number, number];
 
   const riskAppetite = clamp(baseRisk + (uRisk - 0.5) * 0.3, 0.5, 1.6);
   const starReliance = clamp(baseStar + (uStar - 0.5) * 0.3, 0.4, 1.8);
@@ -125,24 +144,6 @@ function buildTendencies(seed: number, studio: number, kindIndex: number): Studi
   const noteSeverity = clamp(baseNoteSev + (uSev - 0.5) * 0.3, 0.5, 1.6);
   const marketingPush = clamp(baseMarketing + (uMkt - 0.5) * 0.25, 0.65, 1.45);
   const distributionLeverage = clamp(baseLeverage + (uLev - 0.5) * 0.08, 0.48, 0.72);
-
-  // Genre tastes: each studio has 1-2 favoured genres and 1 disfavoured, among every genre there is.
-  const n = GENRES.length;
-  const fav1 = Math.floor(hashFloat(seed, studio, 201) * n);
-  let fav2 = Math.floor(hashFloat(seed, studio, 202) * n);
-  if (fav2 === fav1) fav2 = (fav2 + 1) % n;
-  let disfav = Math.floor(hashFloat(seed, studio, 203) * n);
-  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 2) % n;
-  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 1) % n;
-
-  const genreTaste = Array.from({ length: n }, (_, g) => {
-    let t = 1.0;
-    if (g === fav1) t += 0.5 + hashFloat(seed, studio, 300 + g) * 0.3;
-    else if (g === fav2) t += 0.3 + hashFloat(seed, studio, 300 + g) * 0.2;
-    else if (g === disfav) t -= 0.4 + hashFloat(seed, studio, 300 + g) * 0.2;
-    else t += (hashFloat(seed, studio, 300 + g) - 0.5) * 0.2;
-    return Math.round(clamp(t, 0.3, 2.0) * 100) / 100;
-  });
 
   return {
     genreTaste,
@@ -153,6 +154,28 @@ function buildTendencies(seed: number, studio: number, kindIndex: number): Studi
     marketingPush: Math.round(marketingPush * 100) / 100,
     distributionLeverage: Math.round(distributionLeverage * 100) / 100,
   };
+}
+
+/** A studio's genre taste: one or two favoured genres and one disfavoured, among every genre there is. */
+function genreTasteOf(seed: number, studio: number): readonly number[] {
+  // Genre tastes: each studio has 1-2 favoured genres and 1 disfavoured, among every genre there is.
+  const n = GENRES.length;
+  const fav1 = Math.floor(hashFloat(seed, studio, 201) * n);
+  let fav2 = Math.floor(hashFloat(seed, studio, 202) * n);
+  if (fav2 === fav1) fav2 = (fav2 + 1) % n;
+  let disfav = Math.floor(hashFloat(seed, studio, 203) * n);
+  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 2) % n;
+  if (disfav === fav1 || disfav === fav2) disfav = (disfav + 1) % n;
+
+  return Array.from({ length: n }, (_, g) => {
+    let t = 1.0;
+    if (g === fav1) t += 0.5 + hashFloat(seed, studio, 300 + g) * 0.3;
+    else if (g === fav2) t += 0.3 + hashFloat(seed, studio, 300 + g) * 0.2;
+    else if (g === disfav) t -= 0.4 + hashFloat(seed, studio, 300 + g) * 0.2;
+    else t += (hashFloat(seed, studio, 300 + g) - 0.5) * 0.2;
+    return Math.round(clamp(t, 0.3, 2.0) * 100) / 100;
+  });
+
 }
 
 /**

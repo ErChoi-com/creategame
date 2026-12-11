@@ -29,6 +29,7 @@ import { ownerReview } from './owner_closure.ts';
 import { breakUps, healthyBuyouts, newStudioFunder } from './buyouts.ts';
 import { rescueChance, withTendencies } from './tendencies.ts';
 import { techYearStep } from './tech.ts';
+import { payHead, studioHeads } from './heads.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
@@ -515,15 +516,17 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const startCash = company.operatingFloor;
     const lib = company.libraryYear(seed);
     s.set('library', st, lib.next);
-    // Overhead is a jittered rate on what the studio spent making films LAST year
+    // Overhead is its kind's rate on what the studio spent making films LAST year
     // (studio/books.ts studioOverhead, via Company.overhead), with a floor of 0.5% of its starting cash — so an
     // idle studio still pays, and a studio that spent a lot still burns this year even if
     // it makes nothing now. This year's spend becomes next year's base.
-    const overhead = company.overhead(seed, year, s.get('spendLast', st));
+    const overhead = company.overhead(seed, s.get('spendLast', st));
     // An owner also pays to run the companies under it (companies-plan §3, studio/books.ts coordinationCost): a media
     // group's only cost, and the one that grows faster than the empire, so past some size its parts earn more alone.
     const running = company.runningCost(seed, loads);
     const interest = wb.interest * Math.max(0, -s.get('cash', st));
+    // Whoever runs it is paid out of its cash (game/heads.ts), on what it ran last year, as overhead is.
+    const headPay = payHead(d, seed, st, loads);
     addCash(d, 'studio', st, lib.income - overhead - running - interest);
     s.set('spendLast', st, studioSpend[st] as number);
     // Debt service on borrowed principal (game/debt.ts): the same shared system as a
@@ -663,9 +666,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         s.set('acqLearn', owner, clamp(s.get('acqLearn', owner) + (profit > 0 ? ACQUISITION_LEARN_STEP : -ACQUISITION_LEARN_STEP), -ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_MAX));
       }
     }
-    // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − running − interest − payout.
+    // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − running − headPay − interest − payout.
     const tech2 = (x: number): number => Math.round(x * 100) / 100;
-    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), running: r1(running), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), dividend: r1(dividend), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), running: r1(running), headPay: r1(headPay), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), dividend: r1(dividend), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
@@ -705,6 +708,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   for (const [k, n] of began) {
     if (makesFilms(k) && (open.get(k) ?? 0) < n && (made.get(k) ?? 0) > 0) foundCompany(d, k, year, { playerId: -1, cause: -1, seed, funder: newStudioFunder(d, seed, k) });
   }
+  // Studio heads (game/heads.ts): after the year's books and deals, every company's head is judged, empty chairs are
+  // filled, and each culture moves toward whoever runs it.
+  studioHeads(d, seed, year, pid);
 
   let alive = 0;
   for (let i = 0; i < p.size; i++) {

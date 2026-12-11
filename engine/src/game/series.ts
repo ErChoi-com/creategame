@@ -267,7 +267,7 @@ export interface Forecast {
 
 /** What a studio expects from the series' next film at this budget, before there is a script or a cast. */
 export function forecastSequel(w: SeriesReads, k: number, studio: number, budget: number, team: readonly number[] = []): Forecast {
-  const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
+  const tend = studioTendencies(w.seed, w.studios, studio);
   const lead = availableLead(w, k);
   const p = w.people;
   const standingOf = (i: number) => ({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
@@ -347,6 +347,6 @@ export function leadAsk(w: Pick<SeriesReads, 'franchises' | 'films' | 'studios'>
 
 /** How well a studio does with a series of this genre: its taste, its marketing and its reach. */
 export function studioFit(seed: number, studios: OwnerReads, studio: number, genre: number, year: number): number {
-  const t = studioTendencies(seed, studio, studios.get('kind', studio));
+  const t = studioTendencies(seed, studios, studio);
   return (studioTaste(seed, studios, studio, year)[genre] ?? 1) * Math.pow(t.marketingPush, 0.25) * t.distributionLeverage;
 }

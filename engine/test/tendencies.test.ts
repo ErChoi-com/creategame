@@ -1,4 +1,5 @@
 import { GENRES } from '../src/actor/persona.ts';
+import { kindOnly } from './helpers.ts';
 import { describe, expect, it } from 'vitest';
 import { calculateStudioFavorability, evaluateDirectorFriction, studioTendencies } from '../src/studio/tendencies.ts';
 import { greenlightProbability, projectDifficulty } from '../src/director/development.ts';
@@ -34,22 +35,22 @@ import {
 
 describe('studio tendencies (§15.5)', () => {
   it('the same seed and studio gives identical tendencies', () => {
-    const a = studioTendencies(42, 5, 0);
-    const b = studioTendencies(42, 5, 0);
+    const a = studioTendencies(42, kindOnly(0), 5);
+    const b = studioTendencies(42, kindOnly(0), 5);
     expect(a).toEqual(b);
     expect(a.genreTaste).toEqual(b.genreTaste);
   });
 
   it('different studios produce different tendencies', () => {
-    const a = studioTendencies(42, 1, 0);
-    const b = studioTendencies(42, 2, 0);
+    const a = studioTendencies(42, kindOnly(0), 1);
+    const b = studioTendencies(42, kindOnly(0), 2);
     expect(a.riskAppetite !== b.riskAppetite || a.starReliance !== b.starReliance).toBe(true);
     expect(a.genreTaste).not.toEqual(b.genreTaste);
   });
 
   it('different studio kinds have expected baseline variance', () => {
-    const indie = studioTendencies(100, 0, 0); // indie
-    const blockbuster = studioTendencies(100, 10, 3); // blockbuster
+    const indie = studioTendencies(100, kindOnly(0), 0); // indie
+    const blockbuster = studioTendencies(100, kindOnly(3), 10); // blockbuster
     // Blockbusters lean more on stars than indies
     expect(blockbuster.starReliance).toBeGreaterThan(indie.starReliance);
     // Indies have higher risk appetite than blockbusters
@@ -61,7 +62,7 @@ describe('studio tendencies (§15.5)', () => {
 
   it('tendencies stay within valid numerical ranges', () => {
     for (let st = 0; st < 20; st++) {
-      const t = studioTendencies(999, st, st % 5);
+      const t = studioTendencies(999, kindOnly(st % 5), st);
       expect(t.riskAppetite).toBeGreaterThanOrEqual(0.5);
       expect(t.riskAppetite).toBeLessThanOrEqual(1.6);
       expect(t.starReliance).toBeGreaterThanOrEqual(0.4);

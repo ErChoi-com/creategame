@@ -47,8 +47,10 @@ describe('Auteur Systems & Fixes Verification', () => {
       const polishNews = g.polishScript(currentSlate[0]!.film);
       expect(polishNews.length).toBeGreaterThan(0);
     } else {
-      const myFilms = g.projects();
-      expect(myFilms.some((p) => p.film === devFilm.film)).toBe(true);
+      // Greenlit and now one of your projects, or the studio fired you from it (a studio's habits move with who
+      // runs it, game/heads.ts, so a studio can lose patience with a first-time director): either way it was developed.
+      const fired = g.events().some((e) => e.kind === 'director_fired' && e.data.film === devFilm.film);
+      expect(fired || g.projects().some((p) => p.film === devFilm.film)).toBe(true);
     }
   });
 

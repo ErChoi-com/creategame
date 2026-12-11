@@ -7,7 +7,7 @@ import { standingScore } from '../actor/standing.ts';
 import { slotsOf } from '../contacts/edges.ts';
 import { pitchChance, pitchNeed } from '../director/director.ts';
 import { affords, sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
-import { evaluateDirectorFriction, studioTendencies, type DirectorFriction } from '../studio/tendencies.ts';
+import { evaluateDirectorFriction, studioTendencies, type CultureCol, type DirectorFriction } from '../studio/tendencies.ts';
 import { isOpen } from '../studio/companies.ts';
 import type { World } from './world.ts';
 
@@ -23,7 +23,7 @@ export function checkBudget(amount: number): number {
 /** What these rules read. A World and a draft of one both give it. */
 export interface Town {
   readonly seed: number;
-  readonly studios: { get(col: 'kind' | 'cash' | 'sizeShift' | 'closed', i: number): number };
+  readonly studios: { get(col: 'kind' | 'cash' | 'sizeShift' | 'closed' | CultureCol, i: number): number };
   readonly studioCount: number;
   readonly people: Pick<World['people'], 'get'>;
   readonly edges: Parameters<typeof slotsOf>[0];
@@ -53,7 +53,7 @@ export function backersFor(town: Town, director: number, budget: number): Backer
     const kind = town.studios.get('kind', studio);
     const info = STUDIO_KINDS[kind];
     if (!info || !isOpen(town.studios, studio)) continue;
-    const friction = evaluateDirectorFriction(town.goodwill[studio] ?? 0, studioTendencies(town.seed, studio, kind).riskAppetite, budget, p.get('prestige', director), p.get('craft', director));
+    const friction = evaluateDirectorFriction(town.goodwill[studio] ?? 0, studioTendencies(town.seed, town.studios, studio).riskAppetite, budget, p.get('prestige', director), p.get('craft', director));
     if (!friction.allowPitch) continue;
     const sizes = studioSizes(info, town.studios.get('sizeShift', studio));
     const means = sizeStretch(sizes, budget) * affords(town.studios.get('cash', studio), budget);

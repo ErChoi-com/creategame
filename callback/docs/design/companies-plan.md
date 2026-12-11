@@ -101,6 +101,35 @@ Each company keeps its own books. Money moves along the link for causes, never o
   to its own, valued as a perpetuity at the world's interest rate, so the same company is worth
   less to an owner that already runs many (§4.3).
 
+### 3.1 Who runs it
+
+*Built 2026-12-11 (game/heads.ts, studio/tendencies.ts CULTURE).* Every company is run by a real person from the
+producers and executives, and its habits drift toward how that person works. A studio's six habits (risk appetite,
+star reliance, how often and how hard it gives notes, marketing push, distribution leverage) start as its founding
+nature, drawn from the seed as before, and are stored once a head moves them (`cRisk`…`cLev`). Genre taste is not a
+head's: an owner moves that (§3 Taste).
+- **Hired.** An empty chair is filled from a shortlist of eight names a search can reach that year, ranked by track
+  record (Prestige and Heat) and by fit with the style the company wants (its owner's culture, else its own). A head
+  running another company leaves it only for more pay than they get now, past their own loyalty (a draw per person,
+  0–60% more); that chair is then empty.
+- **Moves the culture.** Each year each habit moves `1 − e^(−1/force)` of the way to the head's style; force is a draw
+  per head of 3–15 years. A head who stays a decade remakes a studio; one fired after two years barely touches it.
+- **Judged by results.** The studio's usual return against the cost of money makes its head hot or cold, as a lead's
+  year does. A board fires over losses, `loss² × (1 − e^(−tenure/2)) × patience`: never a new head at once, more often
+  the longer the losses run, and patience is the company's own (0.5–1.5).
+- **Replaced by a new owner.** In the year a company is bought, the new owner replaces the head it inherited with
+  chance `1 − e^(−2 × gap)`, where gap is how far apart the head's style and the owner's culture are.
+- **Paid.** A company pays its head about 1% of what it runs a year (its films and everything under it), a company's
+  own tilt of 0.5–1.5, more for a bigger name: about $20M for a chief whose studio spends $2B. It is on the
+  `studio_year` line as `headPay`, and is the head's income.
+- **Leaves.** A head who dies or retires leaves, and so does the head of a closed company (`head_left`, with the
+  reason; `head_hired` names who came and from where). The player's companies follow the same rules, and the player is
+  told when their companies' heads change. The player is never hired as a head: a producer-player running a studio
+  for someone else is not built.
+
+Overhead's yearly jitter (±4 points on a roll with no cause) is gone: a studio's overhead is its kind's drawn rate on
+last year's spend (studio/books.ts studioOverhead).
+
 ## 4. Deals
 
 Each deal comes from the books and the state of the industry, never a yearly dice roll. Each year,

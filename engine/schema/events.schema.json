@@ -77,6 +77,8 @@
     "franchise_started",
     "genres",
     "group_covered",
+    "head_hired",
+    "head_left",
     "hire",
     "holdout",
     "honour",
@@ -1868,6 +1870,10 @@
        "dividend": {
         "type": "number",
         "description": "Paid out to outside shareholders by a company at the top of its chain that the player does not own, $M (companies-plan §3): money leaving the simulated economy."
+       },
+       "headPay": {
+        "type": "number",
+        "description": "Paid to whoever runs the company this year, $M (game/heads.ts, companies-plan §3.1)."
        }
       }
      }
@@ -3349,6 +3355,86 @@
     }
    },
    "description": "The regulator blocks a company sale that concentrates the film business, after the seller agreed (companies-plan §4.7)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "head_hired"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "person",
+       "from",
+       "pay"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "person": {
+        "type": "integer"
+       },
+       "from": {
+        "type": "integer",
+        "description": "The company they left to take it, -1 when they ran none."
+       },
+       "pay": {
+        "type": "number",
+        "description": "What it pays them a year, $M."
+       }
+      }
+     }
+    }
+   },
+   "description": "A company hires a head from the producers and executives (game/heads.ts, companies-plan §3.1)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "head_left"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "person",
+       "reason"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "person": {
+        "type": "integer"
+       },
+       "reason": {
+        "type": "string",
+        "enum": [
+         "fired",
+         "replaced",
+         "poached",
+         "died",
+         "retired",
+         "closed"
+        ]
+       }
+      }
+     }
+    }
+   },
+   "description": "A company's head leaves: fired over losses, replaced by a new owner, poached by another company, or gone (game/heads.ts)."
   }
  ]
 }

@@ -19,6 +19,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { kindOnly } from './helpers.ts';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -151,8 +152,8 @@ describe('store_contradictions', () => {
     it('studio tendencies are bounded and deterministic across seeds', () => {
       for (let k = 0; k < STUDIO_KINDS.length; k++) {
         expect(STUDIO_KINDS[k]).toBeDefined();
-        const t1 = studioTendencies(42, 1, k);
-        const t2 = studioTendencies(42, 1, k);
+        const t1 = studioTendencies(42, kindOnly(k), 1);
+        const t2 = studioTendencies(42, kindOnly(k), 1);
         expect(t1.riskAppetite).toBe(t2.riskAppetite);
         expect(t1.starReliance).toBe(t2.starReliance);
         expect(t1.riskAppetite).toBeGreaterThan(0.2);

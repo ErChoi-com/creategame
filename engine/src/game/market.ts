@@ -581,7 +581,7 @@ export function isTroubledProject(x: Pick<FireFactors, 'trust' | 'momentum' | 's
  * Genre taste, marketing push and distribution leverage stay derived and are not settable.
  */
 export function effectiveRiskAppetite(d: WorldDraft, studio: number): number {
-  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const tend = studioTendencies(d.field('seed'), d.studios, studio);
   return clamp(tend.riskAppetite + d.studios.get('riskShift', studio), 0.3, 2.0);
 }
 
@@ -598,7 +598,7 @@ export function fireFactorsFor(d: WorldDraft, film: number, ownerFireRate = 0): 
   const f = d.films;
   const p = d.people;
   const studio = f.get('studio', film);
-  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const tend = studioTendencies(d.field('seed'), d.studios, studio);
   const riskAppetite = effectiveRiskAppetite(d, studio);
   const dir = f.get('director', film);
   const dirStanding = dir >= 0 ? standingScore(standing(p, dir)) : 40;
@@ -685,8 +685,7 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     if (f.get('stage', film) !== STAGE.development) continue;
     const r = stream(seed, Purpose.development, film, q);
     const studio = f.get('studio', film);
-    const studioKind = d.studios.get('kind', studio);
-    const tend = studioTendencies(seed, studio, studioKind);
+    const tend = studioTendencies(seed, d.studios, studio);
     const dir = f.get('director', film);
     const currentMom = f.get('momentum', film);
     const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
@@ -1330,7 +1329,7 @@ export function npcBackendPoints(d: WorldDraft, castRow: number, person: number)
   const p = d.people;
   const agent = p.get('agent', person);
   const reach = agent >= 0 ? p.get('heat', agent) : 0;
-  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const tend = studioTendencies(d.field('seed'), d.studios, studio);
   const r = stream(d.field('seed'), Purpose.negotiate, film, castRow);
   const lev = calculateNegotiationLeverage(standingScore(standing(p, person)), reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
   if (!r.chance(npcPointsAttemptChance(lev))) return;
@@ -1572,11 +1571,10 @@ export class CounterDirectingDeal extends WorldAction {
     const p = d.people;
     const budget = f.get('budget', this.film);
     const studio = f.get('studio', this.film);
-    const studioKind = d.studios.get('kind', studio);
     const standingVal = standingScore(standing(p, i));
     const agent = p.get('agent', i);
     const reach = agent >= 0 ? p.get('heat', agent) : 0;
-    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const tend = studioTendencies(d.field('seed'), d.studios, studio);
     const lev = calculateNegotiationLeverage(standingVal, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
     const result = evaluateCounterOffer('push_fee', 0.03 * budget, lev, budget, true, r);
 
@@ -1604,8 +1602,7 @@ export class NegotiateFinalCut extends WorldAction {
     if (clash) return clash;
     const studio = w.films.get('studio', this.film);
     const rawTrust = w.player.goodwill[studio] ?? 0;
-    const kindIdx = w.studios.get('kind', studio);
-    const tend = studioTendencies(w.seed, studio, kindIdx);
+    const tend = studioTendencies(w.seed, w.studios, studio);
     const frict = evaluateDirectorFriction(
       rawTrust,
       tend.riskAppetite,
@@ -1870,7 +1867,7 @@ export function pickDirector(d: WorldDraft, seed: number, film: number, r: Rng, 
   const thisYear = yearOf(q);
   const studio = f.get('studio', film);
   const rawTrust = player(d).goodwill[studio] ?? 0;
-  const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+  const tend = studioTendencies(seed, d.studios, studio);
   const frict = evaluateDirectorFriction(
     rawTrust,
     tend.riskAppetite,

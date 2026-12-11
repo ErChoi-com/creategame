@@ -458,7 +458,7 @@ export class Game {
       const genre = f.get('genre', film);
       const heat = w.genreHeat[genre] ?? 50;
       const studio = f.get('studio', film);
-      const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
+      const tend = studioTendencies(w.seed, w.studios, studio);
       const star = f.get('reserved', film);
       const starBankability = star >= 0 ? w.people.get('heat', star) : 0;
       const rawTrust = w.player.goodwill[studio] ?? 0;
@@ -522,7 +522,7 @@ export class Game {
     }> = [];
     for (let i = 0; i < s.count; i++) {
       const kindIdx = s.get('kind', i);
-      const tend = studioTendencies(w.seed, i, kindIdx);
+      const tend = studioTendencies(w.seed, w.studios, i);
       const kind = STUDIO_KINDS[kindIdx]?.name ?? 'studio';
       out.push({
         id: i,

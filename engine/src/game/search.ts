@@ -214,7 +214,7 @@ function films(w: World): Source {
 }
 
 function studios(w: World): Source {
-  const habit = once((i: number) => studioTendencies(w.seed, i, w.studios.get('kind', i)));
+  const habit = once((i: number) => studioTendencies(w.seed, w.studios, i));
   const goodwill = (i: number): number => w.player.goodwill[i] ?? 0;
   let owns: Int32Array | undefined;
   const owned = (): Int32Array => {

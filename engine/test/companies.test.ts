@@ -122,8 +122,8 @@ describe('taste along the link', () => {
     const d = new WorldDraft(createWorld(3, SMALL));
     const s = d.studios;
     const [g] = groupsOf(s, s.size) as [number];
-    const own = studioTendencies(3, 0, s.get('kind', 0)).genreTaste;
-    const theirs = studioTendencies(3, g, GROUP).genreTaste;
+    const own = studioTendencies(3, s, 0).genreTaste;
+    const theirs = studioTendencies(3, s, g).genreTaste;
     s.set('owner', 0, 0);
     expect(studioTaste(3, s, 0, START_YEAR + 50)).toEqual(own);
     s.set('owner', 0, g + 1);
@@ -148,10 +148,10 @@ describe('distribution umbrella', () => {
     for (let seed = 1; seed < 40 && !found; seed++) {
       const w = createWorld(seed, SMALL);
       for (const g of groupsOf(w.studios, w.studios.count)) {
-        const gt = studioTendencies(seed, g, GROUP);
+        const gt = studioTendencies(seed, w.studios, g);
         for (let st = 0; st < w.studios.count; st++) {
           if (ownerOf(w.studios, st) >= 0 || !makesFilms(w.studios.get('kind', st))) continue;
-          const t = studioTendencies(seed, st, w.studios.get('kind', st));
+          const t = studioTendencies(seed, w.studios, st);
           if (gt.marketingPush > t.marketingPush && gt.distributionLeverage > t.distributionLeverage) { found = { seed, st, g }; break; }
         }
         if (found) break;

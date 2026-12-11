@@ -280,7 +280,7 @@ export class EngineDebugger {
 
     const kindIdx = s.get('kind', studioId);
     const kind = STUDIO_KINDS[kindIdx];
-    const tend = studioTendencies(w.seed, studioId, kindIdx);
+    const tend = studioTendencies(w.seed, s, studioId);
     const sizes = kind ? studioSizes(kind, s.get('sizeShift', studioId)).budget : null;
     const trust = w.player.goodwill[studioId] ?? 0;
     const inJail = trust <= -15;
@@ -467,7 +467,7 @@ export class EngineDebugger {
         const genre = w.films.get('genre', filmId);
         const heat = w.genreHeat[genre] ?? 50;
         const studio = w.films.get('studio', filmId);
-        const tend = studioTendencies(w.seed, studio, w.studios.get('kind', studio));
+        const tend = studioTendencies(w.seed, w.studios, studio);
         const dir = w.films.get('director', filmId);
         const dirCraft = dir >= 0 ? p.get('craft', dir) : 50;
         const dirStanding = dir >= 0 ? (p.get('heat', dir) + p.get('prestige', dir)) / 2 : 40;

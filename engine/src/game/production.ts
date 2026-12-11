@@ -733,8 +733,7 @@ export function release(d: WorldDraft, seed: number): void {
     const rivals = (cal.count.get(calKey(q, f.get('genre', film))) ?? 1) - 1;
     const { kind, genre, spent, budget, lead, dir, draw, z, demand, isAnimation, known, c0, n, share } = receptionBasis(d, seed, film, window, r);
     const studio = f.get('studio', film);
-    const studioKind = studio >= 0 ? d.studios.get('kind', studio) : 0;
-    const tend = studio >= 0 ? studioTendencies(seed, studio, studioKind) : null;
+    const tend = studio >= 0 ? studioTendencies(seed, d.studios, studio) : null;
     let marketingPush = tend?.marketingPush ?? 1.0;
     let distributionLeverage = tend?.distributionLeverage ?? 0.62;
     // The distribution umbrella: a studio under a media group releases on the group's
@@ -743,7 +742,7 @@ export function release(d: WorldDraft, seed: number): void {
     // differently from an independent twin. Same path for NPC and player groups.
     const parent = studio >= 0 ? ownerOf(d.studios, studio) : -1;
     if (parent >= 0 && d.studios.get('kind', parent) === 5 && isOpen(d.studios, parent)) {
-      const groupTend = studioTendencies(seed, parent, 5);
+      const groupTend = studioTendencies(seed, d.studios, parent);
       marketingPush = umbrellaBlend(marketingPush, groupTend.marketingPush);
       distributionLeverage = umbrellaBlend(distributionLeverage, groupTend.distributionLeverage);
     }

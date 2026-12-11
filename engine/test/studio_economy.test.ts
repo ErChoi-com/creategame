@@ -7,7 +7,7 @@ import { relativeHits } from '../src/world/genres.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../src/studio/studios.ts';
-import { ROLE, FLAG, yearOf } from '../src/game/world.ts';
+import { ROLE, FLAG } from '../src/game/world.ts';
 import { DEBT_SERVICE_RESERVE_FRACTION, worldTurn } from '../src/game/yearly.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { KIND_BOOK_RANGES, kindBooks, libraryDecayFor, libraryStaying, merchShare, payout, studioOverhead, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
@@ -139,7 +139,7 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     const kind = d.studios.get('kind', 0);
     const floor = STUDIO_KINDS[kind]!.startCash;
     const books = worldBooks(w.seed);
-    const overhead = studioOverhead(w.seed, kind, 0, yearOf(w.q), 0, floor);
+    const overhead = studioOverhead(w.seed, kind, 0, floor);
     worldTurn(d, w.seed);
     // Films released this year in the warm world are the only other change; the first year has none.
     // Tech upkeep comes before the payout (game/tech.ts): a share of the cash above the quarter-reserve cushion.
@@ -163,7 +163,7 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     // service keeps. Then it pays its own share of what it holds beyond its reserve to its shareholders
     // (studio/companies.ts payoutShare; 2026-12-11, before which an independent paid nothing).
     const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
-    const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, yearOf(w.q), 0, floor);
+    const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, floor);
     const reserve0 = DEBT_SERVICE_RESERVE_FRACTION * books.reserveYears * Math.max(0, floor);
     const excess0 = Math.max(0, 50 - overhead0 - reserve0);
     const need0 = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
@@ -172,7 +172,7 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     expect(d.studios.get('cash', 0)).toBeCloseTo(kept0 - payout(kept0, 0, floor, books.reserveYears, payoutShare(w.seed, 0, books.payout, w.studios.get('usualRoi', 0), 1 + books.interest)), 3);
     expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - books.libraryDecay), 3);
     const floor1 = STUDIO_KINDS[d.studios.get('kind', 1)]!.startCash;
-    const overhead1 = studioOverhead(w.seed, d.studios.get('kind', 1), 1, yearOf(w.q), 0, floor1);
+    const overhead1 = studioOverhead(w.seed, d.studios.get('kind', 1), 0, floor1);
     expect(d.studios.get('cash', 1)).toBeCloseTo(-100 + 30 - 100 * books.interest - overhead1, 3);
   });
 

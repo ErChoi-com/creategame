@@ -123,7 +123,7 @@ describe('audit: which company kinds can do what', () => {
     expect(g2.events().some((e) => e.kind === 'strategy_set' && e.data.studio === studio)).toBe(true);
     // The subsidiary's development loop now reads the group's strategy.
     const d2 = new WorldDraft(g2.state);
-    expect(effectiveRiskAppetite(d2, sub)).toBeCloseTo(studioTendencies(7, sub, d2.studios.get('kind', sub)).riskAppetite + 0.2, 6);
+    expect(effectiveRiskAppetite(d2, sub)).toBeCloseTo(studioTendencies(7, d2.studios, sub).riskAppetite + 0.2, 6);
     // And setting it again is already its strategy.
     expect(new OwnerSetStrategy(studio, 0.2).blocked(g2.state)).toBe('That is already its strategy.');
   });

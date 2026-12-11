@@ -3,6 +3,7 @@
  * buy one, run it, and sell it. Ownership is the `playerOwned` flag on the studio row.
  */
 import { describe, expect, it } from 'vitest';
+import { kindOnly } from './helpers.ts';
 import { Game } from '../src/game/game.ts';
 import { AcquireCompany, AssignParent } from '../src/game/playeractions.ts';
 import { WorldDraft } from '../src/game/draft.ts';
@@ -52,8 +53,8 @@ function world(opts: { playerCash?: number; studioCash?: number; library?: numbe
 /** A seed where studio 0 would do clearly better with studio 1's company than studio 1 does. */
 function seedWhereGain(): number {
   for (let seed = 1; seed < 500; seed++) {
-    const bt = studioTendencies(seed, 0, 3);
-    const ht = studioTendencies(seed, 1, 1);
+    const bt = studioTendencies(seed, kindOnly(3), 0);
+    const ht = studioTendencies(seed, kindOnly(1), 1);
     const gain = (bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25));
     if (gain >= 1.2) return seed;
   }

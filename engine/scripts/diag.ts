@@ -50,7 +50,7 @@ function worth(v: World, k: number, s: number, later: number): number {
   if (last < 0) return 0;
   const budget = Math.max(0.5, screenOf(v, last) * seriesBacking(v, k, s));
   const f = forecastSequel(v, k, s, budget);
-  const mkt = calculateMarketingShare(budget, studioTendencies(v.seed, s, v.studios.get('kind', s)).marketingPush);
+  const mkt = calculateMarketingShare(budget, studioTendencies(v.seed, v.studios, s).marketingPush);
   const profit = Math.max(0, (f.roi - 1) * budget * (1 + mkt));
   const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
   const idle = Math.max(1, yearOf(v.q) - fr.get('lastYear', k));

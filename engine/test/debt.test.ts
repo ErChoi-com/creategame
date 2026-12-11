@@ -4,6 +4,7 @@
  * bankruptcy, and founding a studio with borrowed cash.
  */
 import { describe, expect, it } from 'vitest';
+import { kindOnly } from './helpers.ts';
 import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { life, worldTurn } from '../src/game/yearly.ts';
@@ -690,8 +691,8 @@ describe('acquisition borrowing is scored and capped', () => {
   /** A seed where buyer 0's gain on target 1 is at least 1.2, and one where it is just above 1.1. */
   function seedWhereGain(min: number, max = 99): number {
     for (let seed = 1; seed < 2000; seed++) {
-      const bt = studioTendencies(seed, 0, 3);
-      const ht = studioTendencies(seed, 1, 1);
+      const bt = studioTendencies(seed, kindOnly(3), 0);
+      const ht = studioTendencies(seed, kindOnly(1), 1);
       const gain = (bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25));
       if (gain >= min && gain < max) return seed;
     }
@@ -715,8 +716,8 @@ describe('acquisition borrowing is scored and capped', () => {
     const w = acqWorld();
     let seed = 1;
     for (let s = 1; s < 500; s++) {
-      const bt = studioTendencies(s, 0, 3);
-      const ht = studioTendencies(s, 1, 1);
+      const bt = studioTendencies(s, kindOnly(3), 0);
+      const ht = studioTendencies(s, kindOnly(1), 1);
       if ((bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25)) < 1.05) { seed = s; break; }
     }
     expect(companyBidUncapped(w, 1, 2041, 0, seed)).toBe(0);

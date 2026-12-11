@@ -13,3 +13,8 @@ export function close(actual: number, expected: number, tol = 1e-9): void {
     expect(actual).toBe(expected);
   }
 }
+
+/** A studios table with one kind and no culture moved yet: tendencies read the founding culture. */
+export function kindOnly(kind: number): { get(name: string, row: number): number } {
+  return { get: (name: string) => (name === 'kind' ? kind : 0) };
+}

@@ -121,7 +121,7 @@ function setStudioSay(d: WorldDraft, film: number): void {
   const f = d.films;
   const pl = player(d);
   const studio = f.get('studio', film);
-  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const tend = studioTendencies(d.field('seed'), d.studios, studio);
   const budget = f.get('budget', film);
   const prestige = d.people.get('prestige', pl.id);
   const honours = f.get('honours', film);
@@ -242,7 +242,7 @@ export function beats(d: WorldDraft, seed: number): void {
       // Notes come from whoever pays. A film you paid for has nobody to send them (part-07 §7.10).
       if (!paidYourself(f.get('honours', b.film)) && q >= b.start && q < b.start + b.quarters && b.momentsAsked === 0) {
         const studio = f.get('studio', b.film);
-        const tend = studioTendencies(seed, studio, d.studios.get('kind', studio));
+        const tend = studioTendencies(seed, d.studios, studio);
         const rawTrust = player(d).goodwill[studio] ?? 0;
         const frict = evaluateDirectorFriction(
           rawTrust,
@@ -499,14 +499,13 @@ export class DemandGrossPoints extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const film = d.cast.get('film', this.castRow);
     const studio = d.films.get('studio', film);
-    const studioKind = d.studios.get('kind', studio);
     const pid = player(d).id;
     const initialFee = d.cast.get('fee', this.castRow);
     const budget = d.films.get('budget', film);
     const standing = standingOfPlayer(d);
     const agent = d.people.get('agent', pid);
     const reach = agent >= 0 ? d.people.get('heat', agent) : 0;
-    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const tend = studioTendencies(d.field('seed'), d.studios, studio);
     const lev = calculateNegotiationLeverage(standing, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
     const result = evaluateCounterOffer('demand_gross_points', initialFee, lev, budget, false, r);
 
@@ -551,14 +550,13 @@ export class CounterFee extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const film = d.cast.get('film', this.castRow);
     const studio = d.films.get('studio', film);
-    const studioKind = d.studios.get('kind', studio);
     const pid = player(d).id;
     const initialFee = d.cast.get('fee', this.castRow);
     const budget = d.films.get('budget', film);
     const standing = standingOfPlayer(d);
     const agent = d.people.get('agent', pid);
     const reach = agent >= 0 ? d.people.get('heat', agent) : 0;
-    const tend = studioTendencies(d.field('seed'), studio, studioKind);
+    const tend = studioTendencies(d.field('seed'), d.studios, studio);
     const lev = calculateNegotiationLeverage(standing, reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
     const result = evaluateCounterOffer('push_fee', initialFee, lev, budget, false, r);
 

@@ -23,7 +23,7 @@
  * kind starting cash, which stays the spawn capital of the groups a world is born with).
  */
 import { clamp } from '../core/util.ts';
-import { coordinationCost, kindBooks, libraryDecayFor, libraryYear, overheadRate, studioOverhead, worldBooks } from '../studio/books.ts';
+import { coordinationCost, kindBooks, libraryDecayFor, libraryYear, studioOverhead, worldBooks } from '../studio/books.ts';
 import { depthOf, isAbove, isOpen, ownerOf, topOwner } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
@@ -323,8 +323,8 @@ export class Company {
    */
   gain(buyer: number, seed = 0): number {
     const buyerKind = this.r.studios.get('kind', buyer);
-    const bt = studioTendencies(seed, buyer, buyerKind);
-    const ht = studioTendencies(seed, this.id, this.kind);
+    const bt = studioTendencies(seed, this.r.studios, buyer);
+    const ht = studioTendencies(seed, this.r.studios, this.id);
     const fit = !makesFilms(buyerKind) || !makesFilms(this.kind) || budgetOverlap(buyerKind, this.kind);
     return (bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25))
       * (fit ? 1 : 0.6);
@@ -345,14 +345,9 @@ export class Company {
     return libraryYear(this.library, libraryDecayFor(worldBooks(seed).libraryDecay, this.libraryStay));
   }
 
-  /** This kind's overhead rate this year, jittered within its range. A group spends nothing on films, so the rate meets no spend (see overhead). */
-  overheadRate(seed: number, year: number): number {
-    return overheadRate(seed, this.kind, this.id, year);
-  }
-
-  /** This company's overhead this year: the jittered rate on what it spent making films last year, floored at 0.5% of its operating floor. A media group has no floor, so it pays no overhead at all: it spends nothing and holds no reserve. */
-  overhead(seed: number, year: number, spendLast: number): number {
-    return studioOverhead(seed, this.kind, this.id, year, spendLast, this.operatingFloor);
+  /** This company's overhead this year: its kind's rate on what it spent making films last year, floored at 0.5% of its operating floor. A media group has no floor, so it pays no overhead at all: it spends nothing and holds no reserve. */
+  overhead(seed: number, spendLast: number): number {
+    return studioOverhead(seed, this.kind, spendLast, this.operatingFloor);
   }
 }
 

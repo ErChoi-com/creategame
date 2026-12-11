@@ -1387,3 +1387,24 @@ Six medium worlds (before → after):
 Still open: who founds new studios (the media group with the most spare cash funds every one) and healthy buyouts
 keep growing the largest chain. Producers, executives and critics hold prestige that never moves: they have no work
 in the engine yet.
+
+## 2026-12-11 — studio heads: real people run the companies, and their style moves the studio
+
+The user asked for studio executives who are real people, whose traits set a studio's tendencies, and who slowly change
+them over time; and for overhead to lose its random jitter. companies-plan §3.1 (new) and open-calendar §15.5:
+- **Culture.** A studio's six habits (risk, stars, note frequency and severity, marketing, distribution leverage) are
+  now a stored culture (STUDIOS `cRisk`…`cLev`), read as its founding nature from the seed until a head moves it, so
+  old saves and new worlds start unchanged (studio/tendencies.ts). Genre taste stays the owner's to move.
+- **Heads (game/heads.ts).** Every company is run by a producer or executive. Empty chairs are filled from a shortlist
+  ranked by track record and fit; a sitting head is poached only for more pay than their loyalty asks. A board fires
+  over losses (squared, with grace for a new head, at its own patience); a new owner replaces an inherited head more
+  often the further apart their styles are. Each year the culture moves toward the head's style at the head's own pace
+  (3–15 years). Results move the head's Heat and Prestige. Pay is about 1% of what the company runs (`headPay`).
+- **Overhead.** The ±4-point yearly jitter, a roll with no cause, is gone: the kind's drawn rate on last year's spend.
+Six medium worlds (before → after):
+- Group cash ends at $616M per company (was $1.2B); blockbuster, streamer and group cash pass in 6 of 6.
+- Owner HHI 0.45 (was 0.63), failing 4 of 6 (was 5); largest chain 20.9 (was 23.2), failing 4 of 6.
+- Mid cash fails in 2 of 6 (passed in 6). Top-five newcomers 78 (was 73).
+Still open: only about one producer in forty runs a company, so most producers' and executives' prestige still never
+moves. The player cannot be hired to run someone else's studio. Producers never retire (life() retires only actors,
+directors and writers), so a head can run a studio into old age.

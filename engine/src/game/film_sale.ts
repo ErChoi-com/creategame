@@ -51,7 +51,7 @@ export function finished(d: WorldDraft, seed: number, film: number): Finished {
  */
 export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x: Finished, read: number): number {
   const kind = d.studios.get('kind', st);
-  const tend = studioTendencies(seed, st, kind);
+  const tend = studioTendencies(seed, d.studios, st);
   const { basis } = x;
   const quality = clamp(x.quality + read, 0, 100);
   // The screening shows how audiences and critics will take it, with the same error as the quality.
