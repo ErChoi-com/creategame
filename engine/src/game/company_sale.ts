@@ -36,12 +36,13 @@
  * assigns studios under it for free as normal.
  */
 import type { Rng } from '../core/rng.ts';
-import { isAbove, isOpen, ownerOf } from '../studio/companies.ts';
+import { isAbove, isOpen, ownerOf, topOwner } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { TECH_START } from '../studio/tech.ts';
-import { Company, saleChance } from './company.ts';
+import { Company, coordinationLoads, saleChance } from './company.ts';
 import type { CompanyReads } from './company.ts';
 import { PLAYER } from './franchise_sale.ts';
+import { marketOf, reviewDeal, reviewIn } from './antitrust.ts';
 import { addCash, setCash } from './cash.ts';
 
 export { saleChance };
@@ -73,9 +74,13 @@ export interface CompanySaleContext {
   /** For a founding with no player: the NPC company that pays the capital and owns the new one (game/buyouts.ts
    * newStudioFunder), or absent for outside money. */
   readonly funder?: number;
+  /** The company would close without this sale (a distressed sale before the lenders close it) and no buyer with
+   * less risk of a block would pay (bestBuyerForStudio `alternative`): the regulator lets a failing firm go to its only
+   * way out, so the deal is not reviewed (game/antitrust.ts, the failing-firm defence). */
+  readonly failing?: boolean;
 }
 
-export type CompanySaleResult = 'sold' | 'declined' | 'cannot_afford' | 'own_studio' | 'loop';
+export type CompanySaleResult = 'sold' | 'declined' | 'cannot_afford' | 'own_studio' | 'loop' | 'blocked';
 
 /** Whether this studio is owned by the player (its `owner` column stays 0 either way). */
 export function isPlayerOwned(studios: { get(col: string, s: number): number }, s: number): boolean {
@@ -156,19 +161,31 @@ export function companyBidUncapped(r: CompanyReads, s: number, year: number, buy
   return Company.forRow(r, s).uncappedBidFor(buyer, year, seed);
 }
 
-/** The best NPC bid for a company: the highest offer from a studio that is not the player's and not in its owner chain.
- * The company is priced once; only each buyer's gain differs. */
-export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, seed = 0): { buyer: number; bid: number } | null {
+/** The best NPC bid for a company, as its seller ranks them: from a studio that is not the player's and not in its
+ * owner chain, each bid weighed by how likely the regulator is to let the deal through (game/antitrust.ts) — a seller
+ * prefers a deal that will close. The company is priced once and the market read once; only each buyer's gain and
+ * review differ. `outside`: only buyers outside that whole empire (a break-up sells out of the group, not to a sister
+ * company under the same top owner). `alternative`: another buyer would pay with less risk of a block, so a failing
+ * company cannot claim this buyer is its only way out (the failing-firm defence, companies-plan §4.7). */
+export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, seed = 0, outside = false): { buyer: number; bid: number; chance: number; alternative: boolean } | null {
   const company = Company.forRow(r, s);
   const worth = company.worth(year, seed);
-  let best: { buyer: number; bid: number } | null = null;
+  const loads = coordinationLoads(r);
+  const market = marketOf(r, loads);
+  const top = topOwner(r.studios, s);
+  let best: { buyer: number; bid: number; chance: number; alternative: boolean } | null = null;
+  let safest = Infinity;
   for (let b = 0; b < r.studios.count; b++) {
     if (b === s || isPlayerOwned(r.studios, b) || !isOpen(r.studios, b)) continue;
     if (isAbove(r.studios, b, s) || isAbove(r.studios, s, b)) continue;
-    const bid = company.bidAt(b, worth, seed);
-    if (bid > 0 && (!best || bid > best.bid)) best = { buyer: b, bid };
+    if (outside && topOwner(r.studios, b) === top) continue;
+    const bid = company.bidAt(b, worth, seed, loads);
+    if (!(bid > 0)) continue;
+    const chance = reviewIn(r, market, seed, b, s).chance;
+    safest = Math.min(safest, chance);
+    if (!best || bid * (1 - chance) > best.bid * (1 - best.chance)) best = { buyer: b, bid, chance, alternative: false };
   }
-  return best;
+  return best && { ...best, alternative: safest < best.chance };
 }
 
 /**
@@ -215,6 +232,15 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
   if (!rng.chance(chance)) {
     d.emit('company_sale_declined', actors,{ studio, buyer: bidder, price, value, chance, player: isPlayer ? 1 : 0 }, cause);
     return 'declined';
+  }
+  // The seller said yes; the regulator reviews what the deal does to the market (companies-plan §4.7). A failing
+  // firm is waved through: the alternative is that it closes.
+  if (!ctx.failing) {
+    const review = reviewDeal(d, ctx.seed ?? 0, isPlayer ? PLAYER : buyer, studio);
+    if (review.chance > 0 && rng.chance(review.chance)) {
+      d.emit('deal_blocked', actors, { studio, buyer: bidder, price, chance: review.chance, hhi: review.hhi, delta: review.delta, player: isPlayer ? 1 : 0 }, cause);
+      return 'blocked';
+    }
   }
 
   if (isPlayer) {

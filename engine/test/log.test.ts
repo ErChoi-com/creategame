@@ -7,6 +7,10 @@ import { PassRole, TakeRole } from '../src/game/market.ts';
 import { Campaign, NoAgent, SignAgent } from '../src/game/playeractions.ts';
 import { EventLog } from '../src/core/events.ts';
 import { extendHistory, history } from '../src/story/history.ts';
+import { WorldDraft } from '../src/game/draft.ts';
+import { createWorld, SMALL } from '../src/game/population.ts';
+import { closeStudio } from '../src/game/insolvency.ts';
+import { yearOf } from '../src/game/world.ts';
 
 type Schema = { required: string[]; properties: Record<string, { enum?: string[] }>; allOf: { if: { properties: { kind: { const: string } } }; then: { properties: { data: { required: string[]; properties: Record<string, { type: string }> } } } }[] };
 const schema = JSON.parse(readFileSync(new URL('../schema/events.schema.json', import.meta.url), 'utf-8')) as Schema;
@@ -55,6 +59,18 @@ describe('the world event log (§12.2)', () => {
     const bad = events.map((e) => [e.kind, validate(e)]).filter(([, v]) => v !== null);
     expect(bad.slice(0, 5)).toEqual([]);
     expect(new Set(events.map((e) => e.kind)).size).toBeGreaterThan(12);
+  });
+
+  it('a closure matches the schema too: a twelve-year game may close nobody', () => {
+    // Bug guarded (2026-12-11): studio_bankrupt's `library` became `worth` and the schema still required `library`;
+    // the game above closed no studio, so nothing read the event against the schema.
+    const w = createWorld(21, SMALL);
+    const d = new WorldDraft(w);
+    const before = w.log.size;
+    closeStudio(d, 2, yearOf(w.q), w.seed, 500, 40);
+    const closed = d.seal().log.toArray().slice(before);
+    expect(closed.some((e) => e.kind === 'studio_bankrupt')).toBe(true);
+    expect(closed.map((e) => [e.kind, validate(e)]).filter(([, v]) => v !== null)).toEqual([]);
   });
 
   it('records carry no prose', () => {

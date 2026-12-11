@@ -5,7 +5,7 @@
  */
 import { standingScore } from '../actor/standing.ts';
 import { STUDIO_KINDS } from '../studio/studios.ts';
-import { isOpen } from '../studio/companies.ts';
+import { isOpen, topOwner } from '../studio/companies.ts';
 import { Company } from './company.ts';
 import { FLAG, ROLE, yearOf, type World } from './world.ts';
 
@@ -28,7 +28,7 @@ export const SCORE_LINES: readonly string[] = [
 /** How far, in points of 100, a score may drift one way before the drift is creep. Swings are free. */
 const CREEP_LIMIT = 5;
 /** How studios fail and are saved (part-08 §8.2): counted per year, so a world that bleeds studios shows. */
-const STUDIO_FATE_EVENTS: ReadonlySet<string> = new Set(['studio_borrowed', 'debt_renegotiated', 'debt_repossessed', 'company_rescued', 'studio_bankrupt', 'studio_insolvent', 'company_founded', 'film_sold']);
+const STUDIO_FATE_EVENTS: ReadonlySet<string> = new Set(['studio_borrowed', 'debt_renegotiated', 'debt_repossessed', 'company_rescued', 'studio_bankrupt', 'studio_insolvent', 'company_founded', 'film_sold', 'company_offered']);
 /** A thing counts as watched after this many yearly samples. */
 const WATCH_YEARS = 10;
 
@@ -138,6 +138,19 @@ export class TrendRecorder {
     for (const kind of STUDIO_FATE_EVENTS) v[kind] = this.fates.get(kind) ?? 0;
     v.top5_newcomers = this.lastTop ? [...top].filter((i) => !(this.lastTop as ReadonlySet<number>).has(i)).length : 0;
     this.lastTop = top;
+    // The same market by who owns it (companies-plan §7): a studio's gross counts for the top of its chain, so a group
+    // that owns half the industry reads as one company, as it would to a regulator. And how big the largest chain is.
+    const byParent = new Map<number, number>();
+    const chain = new Map<number, number>();
+    for (let i = 0; i < s.count; i++) {
+      const top = topOwner(s, i);
+      if (gross[i]) byParent.set(top, (byParent.get(top) ?? 0) + (gross[i] as number));
+      if (isOpen(s, i)) chain.set(top, (chain.get(top) ?? 0) + 1);
+    }
+    const parentGross = [...byParent.values()].sort((a, b) => b - a);
+    v.top5_parent_share = total > 0 ? parentGross.slice(0, 5).reduce((a, g) => a + g, 0) / total : 0;
+    v.parent_hhi = total > 0 ? parentGross.reduce((a, g) => a + (g / total) ** 2, 0) : 0;
+    v.largest_chain = Math.max(0, ...chain.values());
     // A studio's size is its money, not one year's ticket sales, which jump about by chance. A step is half its kind's starting cash.
     for (let i = 0; i < s.count; i++) if (isOpen(s, i)) this.track('studios (cash)', i, s.get('cash', i), 0.5 * (STUDIO_KINDS[s.get('kind', i)]?.startCash ?? 100));
     // The industry's balance sheet (studio-economy-plan §5), to read against real studios: assets are cash in hand and
@@ -320,7 +333,7 @@ export function healthChecks(line: (key: string) => readonly number[]): Finding[
     const s = shapeOf(line(key));
     out.push({ check: `no runaway money: ${key}`, ok: !(s.direction > 0.5 && s.end > 1.5 * s.start), detail: `${f2(s.start)} to ${f2(s.end)}, direction ${f2(s.direction)}` });
   }
-  for (const key of ['top5_gross_share', 'gross_hhi']) {
+  for (const key of ['top5_gross_share', 'gross_hhi', 'top5_parent_share', 'parent_hhi', 'largest_chain']) {
     const s = shapeOf(line(key));
     // A steady climb that ends half as high again is the market closing up.
     out.push({ check: `no concentration: ${key}`, ok: !(s.direction > 0.5 && s.end > 1.5 * s.start), detail: `${f2(s.start)} to ${f2(s.end)}, direction ${f2(s.direction)}` });

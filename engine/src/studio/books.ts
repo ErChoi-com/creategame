@@ -44,7 +44,23 @@ export const KIND_BOOK_RANGES: readonly { readonly libraryShare: Range; readonly
  */
 export const WORLD_BOOK_RANGES = {
   libraryDecay: [0.12, 0.22], interest: [0.04, 0.09], merch: [0.15, 0.35], merchCut: [0.03, 0.08], reserveYears: [1, 2], payout: [0.3, 0.6],
+  // Appended last, so the draws above keep their per-world values (worldBooks draws by key order).
+  coordination: [0.003, 0.009],
 } as const satisfies Record<string, Range>;
+
+/**
+ * What an owner pays a year to run the companies directly under it (companies-plan §3, "Running cost"), $M. Each
+ * company it owns reports to it and is coordinated with the others: release dates, talent, genres (the slate
+ * coordination of market.ts slate()), finance and legal. That work grows with what the companies spend making films,
+ * and each one added makes every other one's coordination a little harder, so the cost is the world's
+ * `coordination` rate times their spend times log2(1 + how many there are): faster than in a straight line, with no
+ * size at which it jumps. The range is set so a group of five pays 0.8–2.3% of what its companies spend, near what
+ * a real conglomerate's corporate costs take of its divisions' revenue; a group of 25 pays 1.4–4.2%. No companies, no cost.
+ */
+export function coordinationCost(seed: number, companies: number, spend: number): number {
+  if (!(companies > 0) || !(spend > 0)) return 0;
+  return worldBooks(seed).coordination * spend * Math.log2(1 + companies);
+}
 
 /**
  * What a studio pays up to its owners in a year (studio-economy-plan §3): a share (`payout`) of the money it holds

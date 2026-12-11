@@ -22,6 +22,7 @@ import { buyoutRefusalChance } from '../genre/franchise.ts';
 import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { bestBuyerForStudio, buyableStudio, companyBidUncapped, companyStartCost, foundCompany, isPlayerOwned, reparentStudio, studioActors, transferStudio } from './company_sale.ts';
 import { Company } from './company.ts';
+import { reviewDeal } from './antitrust.ts';
 import { studioShortfall } from './insolvency.ts';
 import { closeSubsidiary, type AssetDisposition } from './owner_closure.ts';
 import { investTech, playerTechInvestPrice } from './tech.ts';
@@ -685,7 +686,7 @@ export class BuyStudio extends WorldAction {
     const { company, price, chance } = this.quote(w);
     return {
       id: this.id, group: 'company', label: `Buy ${name}`,
-      detail: `Buy the ${company.kindName} outright${subsWords(company)}, cash, library and universes included, for ${money(price)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a higher offer would do better. A refusal costs only the attempt.`,
+      detail: `Buy the ${company.kindName} outright${subsWords(company)}, cash, library and universes included, for ${money(price)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a higher offer would do better. A refusal costs only the attempt.${regulatorWords(w, PLAYER, this.studio)}`,
       cost: costWords({ quarters: 0, money: price }),
     };
   }
@@ -694,6 +695,17 @@ export class BuyStudio extends WorldAction {
     const res = transferStudio(d, this.studio, PLAYER, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1, seed: d.field('seed'), flips: companyFlips(player(d).tendencies) });
     if (res === 'sold') tally(d, { companiesBought: 1 });
   }
+}
+
+/**
+ * What the regulator would make of this deal (game/antitrust.ts), as a line for the action's detail: nothing when the
+ * deal barely moves the market, else the chance it is blocked after the seller agrees and how concentrated it leaves
+ * the business. Said by the lawyers who would file it.
+ */
+function regulatorWords(w: World, buyer: number, studio: number): string {
+  const review = reviewDeal(w, w.seed, buyer, studio);
+  if (review.chance < 0.05) return '';
+  return ` The lawyers warn the regulator may block it (about ${Math.round(review.chance * 100)}%): it would leave the film business with a concentration index of ${Math.round(review.hhi * 10000)}, ${Math.round(review.delta * 10000)} points higher.`;
 }
 
 /** ", with the N companies under it" for a company that has subsidiaries. */
@@ -725,7 +737,7 @@ export class SellCompany extends WorldAction {
     const chance = company.saleChanceAt(best.bid, company.value(yearOf(w.q), w.seed));
     return {
       id: this.id, group: 'company', label: `Sell ${name}`,
-      detail: `Sell ${name} to ${studioName(w.seed, best.buyer)} for ${money(best.bid)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a refusal costs only the attempt, and it stays yours.`,
+      detail: `Sell ${name} to ${studioName(w.seed, best.buyer)} for ${money(best.bid)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a refusal costs only the attempt, and it stays yours.${regulatorWords(w, best.buyer, this.studio)}`,
       cost: 'free',
     };
   }
@@ -866,7 +878,7 @@ export class AcquireCompany extends WorldAction {
     const short = price - w.studios.get('cash', this.buyer);
     return {
       id: this.id, group: 'company', label: `Have ${buyerName} buy ${name}`,
-      detail: `${buyerName} buys the ${company.kindName} outright${subsWords(company)}, cash, library and universes included, for ${money(price)}. It pays from its own cash, borrowing the shortfall on the shared debt terms when the acquisition plan allows it (gain at least 1.1, utilisation under 50%, debt service covered, scored against its goal); otherwise it bids only the cash it has. The sale goes through about ${Math.round(chance * 100)}% of the time at the full price, less on a cash-only bid; a refusal costs only the attempt, and ${name} would sit under ${buyerName}. Buyer cash: ${money(w.studios.get('cash', this.buyer))}.${short > 0 ? ` Short ${money(short)}.` : ''}`,
+      detail: `${buyerName} buys the ${company.kindName} outright${subsWords(company)}, cash, library and universes included, for ${money(price)}. It pays from its own cash, borrowing the shortfall on the shared debt terms when the acquisition plan allows it (gain at least 1.1, utilisation under 50%, debt service covered, scored against its goal); otherwise it bids only the cash it has. The sale goes through about ${Math.round(chance * 100)}% of the time at the full price, less on a cash-only bid; a refusal costs only the attempt, and ${name} would sit under ${buyerName}. Buyer cash: ${money(w.studios.get('cash', this.buyer))}.${short > 0 ? ` Short ${money(short)}.` : ''}${regulatorWords(w, this.buyer, this.studio)}`,
       cost: costWords(this.cost()),
     };
   }

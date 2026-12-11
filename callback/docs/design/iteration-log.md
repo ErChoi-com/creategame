@@ -1338,3 +1338,30 @@ Six medium worlds:
 - Original-film budget median creeps in 2 of 6 worlds (was 1).
 Still open: groups and streamers bank their profit with no way for it to leave (the group running cost of §3
 is unbuilt).
+
+## 2026-12-11 — owners pay to run their companies, break up, and face a regulator
+
+Flows on seed 3 over 30 years showed streamers paying $98B up to groups that paid nothing to hold them. One group
+came to own 25 of 31 companies and sat on $65B. companies-plan §3, §4.3 and §4.4 already called for a running cost
+and break-ups; neither was built. The trends checks read concentration by studio only, so a group that owned every
+studio still passed. Built:
+- **Running cost (§3).** An owner pays `coordination × spend × log2(1 + n)` a year, on what its n direct companies
+  spent making films; `coordination` is drawn per world in 0.003–0.009. A buyer's bid subtracts the cost the
+  purchase adds to its own.
+- **Break-ups (§4.4).** Each year an owner offers the company an outside buyer values most above its own view of it,
+  to that buyer, through the one sale path (`company_offered`).
+- **The regulator (§4.7, new).** Every agreed purchase is reviewed by the owner HHI of film spending and how much the
+  deal raises it, against the US 2023 merger guidelines' marks (1,800 and 100). The block chance rises smoothly, up
+  to a per-world enforcement of 0.3–0.9. Sellers weigh bids by the chance they close. A failing firm is waived
+  through only when no safer buyer would pay. The player is reviewed the same way and sees the lawyers' warning.
+- **Measures (§7).** `top5_parent_share`, `parent_hhi`, `largest_chain` by top owner.
+- **Schema.** `studio_bankrupt` and `studio_insolvent` still required `library` after the worth rename; fixed, with
+  a log test that closes a studio.
+Six medium worlds (before the regulator → after):
+- Parent HHI ends at 0.82 (0.87), failing 5 of 6. Largest chain ends at 21.2 companies (28.9), failing 4 of 6.
+- Mid cash passes in 5 of 6; prestige in 5 of 6. Top five gross share 0.72 and gross HHI pass.
+- Streamers end at $35.1B and groups at $22.3B per company, rising in 4 of 6 worlds.
+Seed 3 over 50 years: 12 deals blocked, the top chain holds 17 companies (was 23).
+Still open: a group's share grows mostly through its own studios' slates, not deals. Its cash is split over its
+studios as greenlight backing (market.ts greenlightExpected), so every group studio runs at the capacity ceiling
+while independents shrink (average spend 151 → 35 on seed 3). The cash itself has no way out of the top owner.

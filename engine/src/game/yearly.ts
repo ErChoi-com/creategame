@@ -22,11 +22,11 @@ import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world
 import { DIRECTORS_PER_SLATE_FILM, makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { foundCompany, bestBuyerForStudio, transferStudio } from './company_sale.ts';
 import { isOpen, ownerTake } from '../studio/companies.ts';
-import { Company } from './company.ts';
+import { Company, coordinationLoads } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import { closeStudio, insolvencyDeMinimis, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
 import { ownerReview } from './owner_closure.ts';
-import { healthyBuyouts, newStudioFunder } from './buyouts.ts';
+import { breakUps, healthyBuyouts, newStudioFunder } from './buyouts.ts';
 import { rescueChance, withTendencies } from './tendencies.ts';
 import { techYearStep } from './tech.ts';
 import type { WorldDraft } from './draft.ts';
@@ -494,6 +494,8 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   order.sort((a, b) => (depth[b] as number) - (depth[a] as number) || a - b);
   const received = new Float64Array(s.size);
   const pid = player(d).id;
+  // What each owner coordinates (companies-plan §3 running cost), on what its companies spent last year, as overhead is.
+  const loads = coordinationLoads(d);
   for (const st of order) {
     if (!isOpen(s, st)) continue;
     // A studio's trouble fades as a person's does (interactions-plan §3a).
@@ -514,8 +516,11 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // idle studio still pays, and a studio that spent a lot still burns this year even if
     // it makes nothing now. This year's spend becomes next year's base.
     const overhead = company.overhead(seed, year, s.get('spendLast', st));
+    // An owner also pays to run the companies under it (companies-plan §3, studio/books.ts coordinationCost): a media
+    // group's only cost, and the one that grows faster than the empire, so past some size its parts earn more alone.
+    const running = company.runningCost(seed, loads);
     const interest = wb.interest * Math.max(0, -s.get('cash', st));
-    addCash(d, 'studio', st, lib.income - overhead - interest);
+    addCash(d, 'studio', st, lib.income - overhead - running - interest);
     s.set('spendLast', st, studioSpend[st] as number);
     // Debt service on borrowed principal (game/debt.ts): the same shared system as a
     // person's, at the studio's own history-based rate — not the flat world rate above,
@@ -616,7 +621,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
           // in your pocket (company_sale.ts) instead of the lenders closing it. Only with no
           // buyer, or a refused sale, does it close.
           const best = bestBuyerForStudio(d, st, year, seed);
-          if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 5), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+          if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 5), { playerId: pid, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
         }
       } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short
         && stream(seed, Purpose.companies, st, year, 1).chance(rescueChance(s.get('ownerRescues', owner), s.get('ownerLetClose', owner)))) {
@@ -632,7 +637,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         // moves the whole company, debt included, to a buyer that values it more; only with no buyer, or a refused
         // sale, does it close.
         const best = bestBuyerForStudio(d, st, year, seed);
-        if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 4), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+        if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 4), { playerId: pid, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
       }
     }
     studioCashTotal += s.get('cash', st);
@@ -648,9 +653,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         s.set('acqLearn', owner, clamp(s.get('acqLearn', owner) + (profit > 0 ? ACQUISITION_LEARN_STEP : -ACQUISITION_LEARN_STEP), -ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_MAX));
       }
     }
-    // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − interest − payout.
+    // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − running − interest − payout.
     const tech2 = (x: number): number => Math.round(x * 100) / 100;
-    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), running: r1(running), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
@@ -661,6 +666,8 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   // closure left. Player-owned subsidiaries are never touched here; the player decides
   // for their own via CloseCompany.
   ownerReview(d, seed);
+  // Break-ups (game/buyouts.ts, companies-plan §4.4): an owner offers the company an outsider values more than it does.
+  breakUps(d, seed, year, pid);
   // Healthy buyouts (game/buyouts.ts, companies-plan §4.3): money a company does not need goes looking for work.
   healthyBuyouts(d, seed, year, pid);
 

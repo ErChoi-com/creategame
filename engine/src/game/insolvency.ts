@@ -219,7 +219,7 @@ export class LetStudioClose extends WorldAction {
       const year = yearOf(d.field('q'));
       const seed = d.field('seed');
       const best = bestBuyerForStudio(d, this.studio, year, seed);
-      if (!best || transferStudio(d, this.studio, best.buyer, year, stream(seed, Purpose.companies, this.studio, year, 6), { playerId: player(d).id, cause: -1, seed }) !== 'sold') closeStudio(d, this.studio, year, seed, debt, worth);
+      if (!best || transferStudio(d, this.studio, best.buyer, year, stream(seed, Purpose.companies, this.studio, year, 6), { playerId: player(d).id, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, this.studio, year, seed, debt, worth);
     }
   }
 }

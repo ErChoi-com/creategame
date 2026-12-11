@@ -80,6 +80,15 @@ Each company keeps its own books. Money moves along the link for causes, never o
   a straight line. Coordination costs more as an empire grows. Past some size, which no cap sets,
   the group earns less than its parts would alone.
 
+  *Built 2026-12-11 (studio/books.ts coordinationCost, game/company.ts):* each year an owner pays
+  `coordination × spend × log2(1 + n)`, where n is the open companies directly under it, spend is
+  what they and everything under them spent making films last year, and `coordination` is drawn per
+  world in 0.003–0.009 (a group of five pays 0.8–2.3% of its companies' spend, a group of 25 pays
+  1.4–4.2%: about what a real conglomerate's corporate costs take). It is charged in the yearly
+  books with overhead (`running` on the `studio_year` line). A buyer counts the cost a purchase adds
+  to its own, valued as a perpetuity at the world's interest rate, so the same company is worth
+  less to an owner that already runs many (§4.3).
+
 ## 4. Deals
 
 Each deal comes from the books and the state of the industry, never a yearly dice roll. Each year,
@@ -135,7 +144,8 @@ with spare cash (cash beyond its payout reserve and its debt; a group keeps no r
 gain is clearly more (Company.uncappedBidFor) and only what its spare cash covers, through the one
 sale path, so an independent's price leaves the world to its outside shareholders. The player's
 companies are neither buyers nor targets here. Not built yet: rating a target by the buyer's own
-taste and gaps, and the group running cost that should make each purchase worth less.
+taste and gaps. Since the running cost (§3), a bid subtracts what the purchase adds to the buyer's
+running cost, so each purchase is worth less to a bigger owner.
 
 ### 4.4 Spin-offs and break-ups
 
@@ -143,6 +153,14 @@ A group whose companies would be worth more alone than with it sells or frees th
 the group's worth against the sum of its parts' worth alone. It picks the company it values least.
 That company leaves with its own cash and becomes independent, or goes to the best bidder. A group
 left with nothing closes.
+
+*Built 2026-12-11 (game/buyouts.ts breakUps):* once a year, after the owner review, every open NPC
+owner weighs each company directly under it: what it is worth to the owner (Company.worthToOwner: its
+net worth, plus what the owner's distribution adds, less the running cost it saves the owner to let it
+go) against the best bid from outside the owner's whole empire (a sister company is not a buyer). It
+offers the one an outsider values most above its own view, one a year, through the one sale path
+(`company_offered`, then sold, declined or blocked). A company nobody outside values more stays: a
+release for nothing was rejected (2026-12-10).
 
 ### 4.5 Closures
 
@@ -207,6 +225,36 @@ gave about 150 distinct names. Founded studios take their founder's
 surname ("Okafor Pictures"). Groups take a head plus a group suffix ("Meridian Media Group").
 Both need longer word lists in `names_data.ts`, so a 200-year world does not repeat names.
 
+### 4.7 The regulator
+
+Real Hollywood was broken up by its regulator: the 1948 Paramount decree made the studios sell
+their theatres, and merger review still decides which media deals close. Here every company purchase
+the seller has agreed to is reviewed by what it does to the film business, read the way competition
+regulators read it: the Herfindahl-Hirschman index (HHI) of last year's film spending by top owner
+(the player's companies count as one owner), before and after the deal. The US 2023 merger
+guidelines presume harm when a deal leaves the market above 1,800 (0.18 as fractions) and raises it
+by more than 100 (0.01); those two marks are the regulator's, not tuned.
+
+- **The chance.** With x = (rise / 0.01) × (HHI after / 0.18), a deal is blocked with chance
+  enforcement × x² / (1 + x²): about half the world's enforcement right at both marks, almost never
+  for a small deal in an open market, nearly the full enforcement for a market leader buying a rival.
+  Enforcement is drawn per world in 0.3–0.9: some eras wave deals through, others fight them. No deal
+  is ever certain to be blocked.
+- **Who.** Everyone: an NPC buyer, the player, one of the player's studios. A founding moves no share
+  and is never reviewed; a break-up to a smaller owner lowers the HHI and passes.
+- **Sellers weigh it.** A company leaving an owner goes to the bid most worth having once the chance
+  of a block is counted (company_sale.ts bestBuyerForStudio: bid × (1 − chance)), so a sale tends to
+  go to a buyer the regulator would wave through.
+- **The failing firm.** A company that would otherwise close (a distressed sale, §4.2) is let go
+  without review when no buyer with less risk of a block would pay: the guidelines' failing-firm
+  defence. With such a buyer, the sale is reviewed like any other.
+- **The player sees it.** A purchase or sale whose chance is 5% or more says so in its detail, as the
+  lawyers' warning; a block is a `deal_blocked` event and a history line.
+
+*Built 2026-12-11 (game/antitrust.ts, in company_sale.ts transferStudio).* What it does not stop: a
+group's share also grows through its own studios' slates, which its cash backs (game/market.ts
+greenlightExpected `backing`), and no deal is involved in that.
+
 ## 5. You and the companies
 
 - Your standing with a studio (`player.goodwill[id]`) stays with that studio while it keeps its name.
@@ -260,6 +308,8 @@ the deal stories. `debug_advance_until` across 100 years to see deals happen.
 - Buyouts, closures, spin-offs and launches each happen in every 50-year span, and none of them
   runs away.
 - The number of groups and the size of the largest group rise and fall rather than climb.
+  Built 2026-12-11 as `top5_parent_share`, `parent_hhi` (both by top owner) and `largest_chain` (the
+  most open companies under one top owner), checked with the other concentration measures.
 
 The numbers that come out are not tuned toward targets. If a check fails, the cause is found and
 fixed in the rule that makes it.

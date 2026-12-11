@@ -150,7 +150,8 @@ describe('the one company sale path', () => {
     const seed = seedWhereGain();
     const bids = [0, 2].map((b) => ({ buyer: b, bid: companyBidFor(w, 1, 2041, b, seed) })).filter((x) => x.bid > 0);
     const top = bids.reduce((a, b) => (b.bid > a.bid ? b : a));
-    expect(bestBuyerForStudio(w, 1, 2041, seed)).toEqual(top);
+    // The fixture spends nothing on films, so the regulator has no market to review: the highest bid wins outright.
+    expect(bestBuyerForStudio(w, 1, 2041, seed)).toEqual({ ...top, chance: 0, alternative: false });
   });
 
   it('a media group is a Company too: forRow returns the right subclass by kind', () => {

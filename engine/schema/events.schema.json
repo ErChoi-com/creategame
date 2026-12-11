@@ -48,6 +48,7 @@
     "collapsed",
     "company_founded",
     "company_moved",
+    "company_offered",
     "company_rescued",
     "company_sale_declined",
     "company_sold",
@@ -55,6 +56,7 @@
     "creative_input",
     "cut_floor",
     "deal",
+    "deal_blocked",
     "debt_renegotiated",
     "debt_repossessed",
     "debut",
@@ -69,6 +71,7 @@
     "favour_owed",
     "festival_premiere",
     "feud",
+    "film_sold",
     "franchise_installment",
     "franchise_sold",
     "franchise_started",
@@ -108,10 +111,9 @@
     "stance",
     "strategy_set",
     "studio_bankrupt",
-    "studio_insolvent",
-    "film_sold",
     "studio_borrowed",
     "studio_expectation",
+    "studio_insolvent",
     "studio_year",
     "took_role",
     "won",
@@ -1836,6 +1838,9 @@
        "overhead": {
         "type": "number"
        },
+       "running": {
+        "type": "number"
+       },
        "interest": {
         "type": "number"
        },
@@ -2250,7 +2255,7 @@
        "studio",
        "year",
        "debt",
-       "library"
+       "worth"
       ],
       "properties": {
        "studio": {
@@ -2262,14 +2267,14 @@
        "debt": {
         "type": "number"
        },
-       "library": {
+       "worth": {
         "type": "number"
        }
       }
      }
     }
    },
-   "description": "A studio closed: it owed more than its library will earn and its owner did not pay the gap (companies-plan §4.5)."
+   "description": "A studio closed: its debt less its cash was more than its films, series and companies are worth, and its owner did not pay the gap (companies-plan §4.1, §4.5)."
   },
   {
    "if": {
@@ -2287,7 +2292,7 @@
        "studio",
        "year",
        "debt",
-       "library",
+       "worth",
        "short"
       ],
       "properties": {
@@ -2300,7 +2305,7 @@
        "debt": {
         "type": "number"
        },
-       "library": {
+       "worth": {
         "type": "number"
        },
        "short": {
@@ -2310,7 +2315,7 @@
      }
     }
    },
-   "description": "A studio the player owns owes more than its library will earn; the player is asked whether to pay the gap or let it close (companies-plan §3)."
+   "description": "A studio the player owns owes more than its films, series and companies are worth; the player is asked whether to pay the gap or let it close (companies-plan §3, §4.1)."
   },
   {
    "if": {
@@ -3035,6 +3040,43 @@
    "if": {
     "properties": {
      "kind": {
+      "const": "company_offered"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "owner",
+       "buyer",
+       "margin"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "owner": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "margin": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner offers a company an outsider values more than it does, to that buyer (companies-plan §4.4)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
       "const": "company_sale_declined"
      }
     }
@@ -3254,6 +3296,55 @@
     }
    },
    "description": "A finished film was sold to another studio (part-08 §8.3, part-10 §10.3): seller -1 is the player; worth is what the seller reckoned it was worth to itself."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "deal_blocked"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "buyer",
+       "price",
+       "chance",
+       "hhi",
+       "delta",
+       "player"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "buyer": {
+        "type": "integer"
+       },
+       "price": {
+        "type": "number"
+       },
+       "chance": {
+        "type": "number"
+       },
+       "hhi": {
+        "type": "number"
+       },
+       "delta": {
+        "type": "number"
+       },
+       "player": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   "description": "The regulator blocks a company sale that concentrates the film business, after the seller agreed (companies-plan §4.7)."
   }
  ]
 }

@@ -23,8 +23,8 @@
  * kind starting cash, which stays the spawn capital of the groups a world is born with).
  */
 import { clamp } from '../core/util.ts';
-import { kindBooks, libraryDecayFor, libraryYear, overheadRate, studioOverhead, worldBooks } from '../studio/books.ts';
-import { depthOf, isAbove, ownerOf, topOwner } from '../studio/companies.ts';
+import { coordinationCost, kindBooks, libraryDecayFor, libraryYear, overheadRate, studioOverhead, worldBooks } from '../studio/books.ts';
+import { depthOf, isAbove, isOpen, ownerOf, topOwner } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { familyProtectiveness, familyValue, PLAYER } from './franchise_sale.ts';
@@ -67,6 +67,56 @@ export function saleChance(price: number, value: number, reluctance: number): nu
  */
 /** A company's worth (Company.worth): net of every debt in the subtree, and the earning part of it. */
 export interface Worth { readonly net: number; readonly holdings: number }
+
+/**
+ * What every company coordinates (companies-plan §3, "Running cost"), read in one pass up each chain: `companies` is
+ * how many open companies sit directly under it, `spend` what those spend making films a year with everything under
+ * them, and `activity` what a company's own films and everything under it cost a year (the spend its owner would
+ * coordinate). A caller pricing many deals reads it once.
+ */
+export interface Coordination { readonly companies: Float64Array; readonly spend: Float64Array; readonly activity: Float64Array }
+
+export function coordinationLoads(r: CompanyReads): Coordination {
+  const n = r.studios.count;
+  const companies = new Float64Array(n);
+  const spend = new Float64Array(n);
+  const activity = new Float64Array(n);
+  for (let t = 0; t < n; t++) {
+    if (!isOpen(r.studios, t)) continue;
+    const own = Math.max(0, r.studios.get('spendLast', t));
+    activity[t] = (activity[t] as number) + own;
+    for (let up = ownerOf(r.studios, t); up >= 0; up = ownerOf(r.studios, up)) activity[up] = (activity[up] as number) + own;
+  }
+  for (let t = 0; t < n; t++) {
+    const up = ownerOf(r.studios, t);
+    if (up < 0 || !isOpen(r.studios, t)) continue;
+    companies[up] = (companies[up] as number) + 1;
+    spend[up] = (spend[up] as number) + (activity[t] as number);
+  }
+  return { companies, spend, activity };
+}
+
+/** What owning `target` too would add to `owner`'s running cost a year (§3): the coordination with one more company. */
+export function addedRunningCost(seed: number, loads: Coordination, owner: number, target: number): number {
+  const n = loads.companies[owner] ?? 0;
+  const spend = loads.spend[owner] ?? 0;
+  return coordinationCost(seed, n + 1, spend + (loads.activity[target] ?? 0)) - coordinationCost(seed, n, spend);
+}
+
+/** What letting `child` go would save its owner a year (§3): the coordination with one company fewer. */
+export function savedRunningCost(seed: number, loads: Coordination, owner: number, child: number): number {
+  const n = loads.companies[owner] ?? 0;
+  const spend = loads.spend[owner] ?? 0;
+  return coordinationCost(seed, n, spend) - coordinationCost(seed, n - 1, spend - (loads.activity[child] ?? 0));
+}
+
+/**
+ * A running cost for as long as the company is owned, as a sum today: the yearly cost over the world's cost of money
+ * (its `interest`), as any lasting yearly cost is priced. A deal weighs this against the worth it brings.
+ */
+export function runningCostWorth(seed: number, yearly: number): number {
+  return yearly / worldBooks(seed).interest;
+}
 
 export class Company {
   constructor(protected readonly r: CompanyReads, readonly id: number) {}
@@ -223,10 +273,10 @@ export class Company {
     return this.bidAt(buyer, this.worth(year, seed), seed);
   }
 
-  /** bidFor at a worth already worked out, so a caller asking many buyers prices the company once. */
-  bidAt(buyer: number, worth: Worth, seed = 0): number {
+  /** bidFor at a worth (and coordination loads) already worked out, so a caller asking many buyers prices the company once. */
+  bidAt(buyer: number, worth: Worth, seed = 0, loads?: Coordination): number {
     if (buyer === PLAYER || buyer === this.id) return Math.max(0, worth.net);
-    return Math.max(0, Math.min(this.uncappedBidAt(buyer, worth, seed), this.r.studios.get('cash', buyer)));
+    return Math.max(0, Math.min(this.uncappedBidAt(buyer, worth, seed, loads), this.r.studios.get('cash', buyer)));
   }
 
   /**
@@ -238,11 +288,32 @@ export class Company {
     return this.uncappedBidAt(buyer, this.worth(year, seed), seed);
   }
 
-  /** uncappedBidFor at a worth already worked out. */
-  private uncappedBidAt(buyer: number, worth: Worth, seed: number): number {
+  /**
+   * uncappedBidFor at a worth already worked out. Less what running the company would cost the buyer for as long as
+   * it owns it (§3 running cost, §4.3): one more company to coordinate is worth less to a buyer that already runs many.
+   */
+  private uncappedBidAt(buyer: number, worth: Worth, seed: number, loads?: Coordination): number {
     if (buyer === PLAYER || buyer === this.id) return Math.max(0, worth.net);
     const gain = this.gain(buyer, seed);
-    return gain < 1.1 ? 0 : Math.max(0, worth.net + worth.holdings * (gain - 1));
+    if (gain < 1.1) return 0;
+    const added = addedRunningCost(seed, loads ?? coordinationLoads(this.r), buyer, this.id);
+    return Math.max(0, worth.net + worth.holdings * (gain - 1) - runningCostWorth(seed, added));
+  }
+
+  /**
+   * What this company is worth to the owner it has now (§4.4): its net worth, plus what the owner's distribution adds
+   * to its holdings (the same gain a buyer would count), less what running it costs the owner. Below what an outside
+   * buyer would pay, it is worth more to someone else.
+   */
+  worthToOwner(worth: Worth, seed: number, loads: Coordination): number {
+    const owner = this.owner;
+    if (owner < 0) return worth.net;
+    return worth.net + worth.holdings * (this.gain(owner, seed) - 1) - runningCostWorth(seed, savedRunningCost(seed, loads, owner, this.id));
+  }
+
+  /** What this company pays a year to run the companies directly under it (§3). */
+  runningCost(seed: number, loads: Coordination = coordinationLoads(this.r)): number {
+    return coordinationCost(seed, loads.companies[this.id] ?? 0, loads.spend[this.id] ?? 0);
   }
 
   /**

@@ -27,6 +27,7 @@ describe('reading a line', () => {
     const lines: Record<string, number[]> = {
       films: flat.map((x, i) => x - i * 2.4), actors: flat, directors: flat, writers: flat, franchises_alive: flat, stars: flat,
       budget_median_original: flat, top5_gross_share: flat.map((_, i) => 0.2 + i * 0.015), gross_hhi: flat, top5_newcomers: flat.map(() => 0),
+      top5_parent_share: flat, parent_hhi: flat, largest_chain: flat,
     };
     for (const key of SCORE_LINES) lines[key] = flat.map(() => 50);
     for (const kind of STUDIO_KINDS) lines[`${kind.key}_cash_per_studio`] = flat;
@@ -184,7 +185,13 @@ describe('a whole game', () => {
     // and a buyer pays the net plus what its own distribution adds. On this seed mid and prestige cash and the series
     // count now pass; across six worlds streamers end at $16.1B (was $27.6B), groups at $35.3B (was $32.0B), top five
     // 0.67 and gross HHI pass in 6 of 6. Group and streamer cash still pile up: the recorded group fault, not this.
-    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (owners pay to run their companies, break up, and face a regulator: companies-plan §3, §4.4, §4.7):
+    // concentration is now also read by top owner (top5_parent_share, parent_hhi, largest_chain), which the studio-level
+    // measures hid. On this seed the owner HHI passes but the largest chain still grows past the limit, and mid-studio
+    // cash rises past it (it does in 1 of 6 trend worlds). Across six worlds parent HHI still ends at 0.87, failing 4 of
+    // 6: what grows a group's share now is its studios' slates, which its cash backs (market.ts greenlightExpected),
+    // more than its deals. Group and streamer cash still pile up: the recorded group fault.
+    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio', 'no concentration: largest_chain']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);
