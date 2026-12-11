@@ -1288,3 +1288,14 @@ travel least, superhero films most), and their own title nouns. Every place that
 population). Old saves load the new genres at an even market (save.ts) with no affinity for them.
 Six medium worlds: all 96 genre-world lines rise and fall (79% both); demand mean holds at 50; films 1.19×;
 concentration passes. Actor Prestige still falls past the creep limit in 5 of 6 worlds, as with ten genres.
+
+## 2026-12-11 — more names
+
+User: expand the Markov naming system. The letter model (core/names.ts) now adds 50–80 invented first names
+and surnames per culture instead of 10–25 (East Asian names stay a closed set). The filters are unchanged:
+every four-letter run must occur in a real listed name, and no invented name is a cut-down or padded real one.
+People: 333k possible full names become 626k; 5,000 people carry 1,077 different first names. Studios: the letter
+model made poor company words ("Father", "Xylograpet"), so studio heads add root-and-ending compounds instead
+(companies-plan §4.6, "Names"): 150 heads become 1,640, where 450 of a long world's first 600 studios used to
+reuse one. Names are a pure function of seed and id over the whole name space, so a save made before this
+change shows different names for the same people and studios.

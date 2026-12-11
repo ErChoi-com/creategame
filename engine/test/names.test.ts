@@ -1,7 +1,7 @@
 /** world-sim-plan §2.1 "Names": no two people, studios or films in a world share a name. */
 import { describe, expect, it } from 'vitest';
-import { filmTitle, MarkovChain, personCapacity, personName, roman, shuffled, studioName, titleCapacity } from '../src/core/names.ts';
-import { ADJECTIVES, CULTURES, GENRE_NOUNS, PLACES, STUDIO_HEADS, THINGS } from '../src/core/names_data.ts';
+import { filmTitle, MarkovChain, personCapacity, personName, roman, shuffled, studioHeads, studioName, titleCapacity } from '../src/core/names.ts';
+import { ADJECTIVES, CULTURES, GENRE_NOUNS, PLACES, THINGS } from '../src/core/names_data.ts';
 import { GENRES } from '../src/actor/persona.ts';
 import { Rng } from '../src/core/rng.ts';
 
@@ -32,9 +32,13 @@ describe('names never repeat', () => {
     expect(new Set(Array.from({ length: FILMS }, (_, i) => filmTitle(7, i, 0, 'romance'))).size).toBe(FILMS);
   }, 60000);
 
+  // Bug guarded (2026-12-11): 150 heads, so 450 of a long world's first 600 studios reused one.
   it('studios share no distinctive word', () => {
-    const heads = Array.from({ length: 150 }, (_, i) => STUDIO_HEADS.find((h) => studioName(3, i).startsWith(`${h} `)));
-    expect(new Set(heads).size).toBe(150);
+    const pool = studioHeads();
+    expect(pool.length).toBeGreaterThan(1000);
+    const longestHead = (name: string): string | undefined => pool.filter((h) => name.startsWith(`${h} `)).sort((a, b) => b.length - a.length)[0];
+    const heads = Array.from({ length: pool.length }, (_, i) => longestHead(studioName(3, i)));
+    expect(new Set(heads).size).toBe(pool.length);
   });
 
   it('each part of a series has its own title', () => {

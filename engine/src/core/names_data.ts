@@ -36,7 +36,7 @@ export const CULTURES: readonly Culture[] = [
       Radcliffe,Rainey,Ramsey,Redgrave,Remington,Ridley,Rourke,Rutledge,Sawyer,Seaton,Shaw,Sheridan,Sloan,Spalding,Stafford,Stanton,
       Sterling,Strand,Sutton,Talbot,Tanner,Thackeray,Thorne,Tolliver,Trask,Underhill,Vance,Vickers,Wakefield,Walsh,Ward,Warrick,Weston,
       Whitaker,Whitlock,Wilder,Wingate,Wolcott,Wray,Yardley`),
-    newFirst: 20, newLast: 20,
+    newFirst: 80, newLast: 80,
   },
   { // romance languages
     first: list(`Valentina,Santiago,Mateo,Lucia,Lorenzo,Marisol,Thiago,Esteban,Camila,Rodrigo,Renata,Alonso,Valeria,Emiliano,Fernanda,
@@ -52,7 +52,7 @@ export const CULTURES: readonly Culture[] = [
       Ibarra,Juarez,Lagos,Lombardi,Lozano,Luna,Macedo,Maldonado,Marchetti,Medina,Mejia,Miranda,Molina,Montero,Moreno,Navarro,Ochoa,
       Olivares,Ortega,Pacheco,Pagano,Peralta,Pineda,Ponce,Quiroga,Rendon,Reyes,Rivera,Robles,Romano,Rosales,Rossi,Saavedra,Salinas,
       Sandoval,Serrano,Solis,Soto,Tavares,Toledo,Trevino,Urbina,Valdez,Valencia,Varela,Vega,Velasco,Villanueva,Zamora,Zavala`),
-    newFirst: 25, newLast: 20,
+    newFirst: 80, newLast: 80,
   },
   { // East Asian: surnames and given names are closed sets, so the model adds none
     first: list(`Kenji,Mei-Ling,Kaito,Haruto,Soo-jin,Daiki,Chae-won,Hiroshi,Min-ho,Kazuki,Yuna,Tae-hyun,Bowen,Akira,Bao,Eun-ji,Fumiko,
@@ -82,7 +82,7 @@ export const CULTURES: readonly Culture[] = [
       Kakkar,Kapadia,Kapoor,Kashyap,Kaul,Khanna,Krishnan,Kumar,Lal,Mahajan,Mallick,Mathur,Menon,Mishra,Mistry,Mittal,Mitra,Nair,
       Narang,Naidu,Pandey,Parekh,Patel,Patil,Pillai,Raghavan,Raman,Rana,Rao,Rastogi,Reddy,Roy,Sahni,Saxena,Sen,Sethi,Shah,Shetty,
       Shukla,Sinha,Siddiqui,Sood,Srinivasan,Subramanian,Suri,Talwar,Thakur,Trivedi,Vaidya,Venkatesh,Verma,Vohra,Wadhwa`),
-    newFirst: 20, newLast: 10,
+    newFirst: 70, newLast: 60,
   },
   { // African and African diaspora
     first: list(`Kwame,Chioma,Idris,Jabari,Amara,Sekou,Bolu,Chike,Desta,Ikenna,Mandla,Tendai,Kofi,Zola,Malik,Nia,Fatima,Sade,Aaliyah,
@@ -96,7 +96,7 @@ export const CULTURES: readonly Culture[] = [
       Gueye,Ibekwe,Igwe,Jalloh,Juma,Kallon,Kariuki,Kiplagat,Konate,Koroma,Kouyate,Lawal,Maduka,Mahlangu,Makori,Mbeki,Mbatha,
       Mokoena,Moyo,Mutasa,Ncube,Ndiaye,Ndlovu,Ngema,Nwosu,Nyambura,Obi,Ochieng,Odhiambo,Ofori,Ogundipe,Ojo,Okeke,Okoro,Oladipo,
       Onyeka,Opoku,Otieno,Owusu,Oyelaran,Quaye,Sarpong,Sankara,Sisulu,Sow,Tembo,Uzor,Wekesa,Yeboah,Zulu`),
-    newFirst: 15, newLast: 10,
+    newFirst: 60, newLast: 50,
   },
   { // Nordic, Slavic and central European
     first: list(`Nikolai,Astrid,Soren,Stellan,Kazimir,Sigrid,Mikhail,Linnea,Henrik,Viggo,Oksana,Gunnar,Yelena,Matthias,Grete,Tove,
@@ -113,7 +113,7 @@ export const CULTURES: readonly Culture[] = [
       Moller,Morozov,Nikolaidis,Nordin,Novak,Nowak,Nyberg,Olsen,Orlov,Pavlenko,Petrov,Popov,Rasmussen,Rehn,Romanov,Rosenquist,
       Sandberg,Schaefer,Schneider,Seidel,Skarsvik,Solberg,Strand,Sundqvist,Szymanski,Thorsen,Ulvik,Vasiliev,Virtanen,Wagner,
       Wikstrom,Winther,Wojcik,Zielinski`),
-    newFirst: 25, newLast: 15,
+    newFirst: 80, newLast: 70,
   },
   { // Middle Eastern and North African
     first: list(`Cyrus,Darius,Samira,Soraya,Kian,Navid,Shirin,Reza,Farid,Bassem,Layla,Amin,Dounia,Ghazal,Hamid,Jamil,Leila,Adel,Amal,
@@ -127,7 +127,7 @@ export const CULTURES: readonly Culture[] = [
       Issa,Jaber,Jafari,Kanaan,Karimi,Kassab,Kazemi,Khalil,Khatib,Mahdavi,Mansour,Masri,Moghaddam,Mokhtari,Moradi,Mousavi,Nader,
       Naim,Nasser,Nazari,Obeid,Qasim,Rahimi,Rahmani,Rashidi,Rostami,Saab,Sabbagh,Sadeghi,Safavi,Salameh,Sarraf,Shirazi,Tabet,
       Taheri,Toumi,Yazdani,Younes,Zahedi,Zaman,Zeidan`),
-    newFirst: 15, newLast: 15,
+    newFirst: 70, newLast: 60,
   },
 ];
 
@@ -267,3 +267,14 @@ export const STUDIO_HEADS = list(`Vanguard,Continental,Centurion,Apex,Broadwing,
 
 export const STUDIO_SUFFIXES = list(`Pictures,Films,Studios,Entertainment,Productions,Media,Releasing,Features,Group,Cinema,Works,
   Film Company,Motion Pictures,Picture House`);
+
+/**
+ * Compound studio names (companies-plan §4.6, "Names": a 200-year world must not repeat them): a root and an ending,
+ * as in the listed Ironwood, Stonegate and Ravensworth. Each pairing not already listed is one more studio head.
+ */
+export const STUDIO_ROOTS = list(`Raven,Iron,Stone,Thorn,Silver,Ash,Birch,Oak,Elder,Gold,Black,White,Red,Hollow,Winter,Summer,North,West,
+  East,South,Bright,Star,Moon,Sun,Storm,Wolf,Fox,Hawk,Lark,Elm,Maple,Cedar,Willow,Bramble,Heather,Copper,Amber,Glass,Salt,Cloud,
+  Rain,Frost,Ember,Hart,Swan,Heron,Kings,Queens,Marsh,Hazel`);
+export const STUDIO_ENDS = list(`wood,gate,field,worth,mere,ford,brook,ridge,vale,crest,haven,light,stone,more,wick,ley,hurst,dale,
+  combe,holm,shaw,mont,view,point,well,bridge,croft,fell,water,cliff`);
+

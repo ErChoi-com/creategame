@@ -190,7 +190,9 @@ a living producer or director with high standing and money. Their wealth is part
 cash, and their taste sets the studio's taste. A rich studio can also launch a group above itself.
 New ids go at the end of the table and are never reused.
 
-**Names.** Today `studioName` gives about 150 distinct names. Founded studios take their founder's
+**Names.** Built 2026-12-11: `studioName` draws from the 150 listed heads plus every root-and-ending
+compound (`STUDIO_ROOTS` × `STUDIO_ENDS`, as in Ironwood or Ravensworth), about 1,640 heads. Before that it
+gave about 150 distinct names. Founded studios take their founder's
 surname ("Okafor Pictures"). Groups take a head plus a group suffix ("Meridian Media Group").
 Both need longer word lists in `names_data.ts`, so a 200-year world does not repeat names.
 

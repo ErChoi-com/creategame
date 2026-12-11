@@ -7,7 +7,7 @@
  * random draw is used, and a restored save reads the same names. Word lists: names_data.ts.
  */
 import { Purpose, Rng, stream } from './rng.ts';
-import { ADJECTIVES, CULTURES, GENRE_NOUNS, PLACES, STUDIO_HEADS, STUDIO_SUFFIXES, SUBTITLES, THINGS, type Culture } from './names_data.ts';
+import { ADJECTIVES, CULTURES, GENRE_NOUNS, PLACES, STUDIO_ENDS, STUDIO_HEADS, STUDIO_ROOTS, STUDIO_SUFFIXES, SUBTITLES, THINGS, type Culture } from './names_data.ts';
 
 // -- The shuffle ---------------------------------------------------------------------------------
 
@@ -178,10 +178,22 @@ export function personName(seed: number, id: number): string {
 
 // -- Studios -------------------------------------------------------------------------------------
 
+let studioHeadPool: readonly string[] | undefined;
+
+/** The listed heads, then every root-and-ending compound not already listed: about 1,600 heads. Built on first use. */
+export function studioHeads(): readonly string[] {
+  if (studioHeadPool) return studioHeadPool;
+  const listed = new Set(STUDIO_HEADS.map((h) => h.toLowerCase()));
+  const out = [...STUDIO_HEADS];
+  for (const root of STUDIO_ROOTS) for (const end of STUDIO_ENDS) if (!listed.has(`${root}${end}`.toLowerCase())) out.push(`${root}${end}`);
+  return (studioHeadPool = out);
+}
+
 export function studioName(seed: number, id: number): string {
-  const heads = STUDIO_HEADS.length;
+  const pool = studioHeads();
+  const heads = pool.length;
   const key = keyFor(seed, STUDIO_KEY);
-  const head = STUDIO_HEADS[shuffled(id % heads, heads, key)]!;
+  const head = pool[shuffled(id % heads, heads, key)]!;
   // Studios past the number of heads reuse a head with a different second word.
   const suffix = (mix((id % heads) ^ key) + Math.floor(id / heads)) % STUDIO_SUFFIXES.length;
   return `${head} ${STUDIO_SUFFIXES[suffix]}`;
