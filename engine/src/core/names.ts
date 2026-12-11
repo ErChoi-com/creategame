@@ -178,16 +178,15 @@ export function personName(seed: number, id: number): string {
 
 // -- Studios -------------------------------------------------------------------------------------
 
-let studioHeadPool: readonly string[] | undefined;
-
-/** The listed heads, then every root-and-ending compound not already listed: about 1,600 heads. Built on first use. */
-export function studioHeads(): readonly string[] {
-  if (studioHeadPool) return studioHeadPool;
+/** The listed heads, then every root-and-ending compound not already listed: about 1,640 heads. */
+const STUDIO_HEAD_POOL: readonly string[] = (() => {
   const listed = new Set(STUDIO_HEADS.map((h) => h.toLowerCase()));
-  const out = [...STUDIO_HEADS];
-  for (const root of STUDIO_ROOTS) for (const end of STUDIO_ENDS) if (!listed.has(`${root}${end}`.toLowerCase())) out.push(`${root}${end}`);
-  return (studioHeadPool = out);
-}
+  const compounds = STUDIO_ROOTS.flatMap((root) => STUDIO_ENDS.map((end) => `${root}${end}`));
+  return [...STUDIO_HEADS, ...compounds.filter((c) => !listed.has(c.toLowerCase()))];
+})();
+
+/** Every studio head a name can start with. */
+export const studioHeads = (): readonly string[] => STUDIO_HEAD_POOL;
 
 export function studioName(seed: number, id: number): string {
   const pool = studioHeads();
