@@ -125,6 +125,13 @@ export const STUDIOS = {
   /** The year it closed, 0 = open, as in old saves (companies-plan §2, §4.5): a closed company's row stays so its
    * films keep their studio, but it makes, buys, bids and borrows nothing. `founded`: the year it opened, 0 = there from the start. */
   closed: 'u16', founded: 'u16',
+  /** What this company has done as an owner: rescues it paid and subsidiaries it let
+   * close (game/tendencies.ts rescueChance). The only two new counters in this change,
+   * and only because no counter the engine already tracks reads them: a rescue or a
+   * let-close left no trace anywhere before. All 0 on old saves, which reads as no
+   * history (neutral), exactly like the player tendencies (game/tendencies.ts) and
+   * acqLearn above. u16: a long-lived group can pass 255. */
+  ownerRescues: 'u16', ownerLetClose: 'u16',
 } as const satisfies Schema;
 
 export const FRANCHISES = {

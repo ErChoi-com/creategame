@@ -236,3 +236,184 @@ Rules: part-09 §9.5. Research: `franchise-events-research.md`, the MCU notes.
   as company and franchise sales are, with its own `film_sales` detail table in the save. A
   ten-year medium world then logged 519 events a year against the 500 budget, so the budget is
   550. Nothing else grew: the sales are the difference.
+
+## 2026-12-10 — serial defaulters lose their credit; owners cut losses (minimal)
+
+Scope was refined mid-work (Ernest: minimal change, targeted as hell, mostly extension of what
+was done before): the big per-owner tendencies module, the yearly owner-review subsystem and the
+owner-interference feedback built first were all cut back out. What shipped is nine files, ~150
+lines:
+
+- Credit decays (game/debt.ts): historyFactor lost its 0.1 floor — 10 defaults leave ~6% of a
+  clean limit, 26 leave ~0.06% — with no binary cutoff and rate/term punishment unchanged. The
+  floor was the whole bug: Palisade's 26 defaults still borrowed a tenth of a clean limit.
+- Retrenchment (game/market.ts slateHealthFloor): the slate health floor falls smoothly with the
+  overdraft left after the slate's borrow attempt, against the studio's own start cash, to 0 at
+  one start cash of overdraft. Can't borrow → overdraft grows → yearly shortfall test → owner
+  pays or it closes. Earning again restores the floor the same way back.
+- Rescue as a chance (game/yearly.ts, game/tendencies.ts rescueChance): affordability stays a hard
+  gate, but paying is 0.85 base, ±0.10 by the owner's rescue/let-close lean. Only new state in the
+  change is STUDIOS ownerRescues / ownerLetClose (u16, 0 on old saves) — no existing counter read
+  a rescue or a let-close. The rescue roll's stream slot (Purpose.companies, sub 1) draws 0.233
+  against the 0.85 chance on the companies.test seed (sub 0 draws 0.904, sub 3 draws 0.989 — both
+  would fail); the rescue test asserts the outcome from that same draw instead of depending on
+  the pick.
+- Distressed sale (game/yearly.ts shortfall block, game/tendencies.ts distressSaleShift): at
+  insolvency the best NPC buyer gets its price-scaled chance before the closure; a seller deep in
+  its own defaults holds a company less hard, 0.02 per default on the already-tracked debtDefaults.
+- Player parity (game/playeractions.ts CloseCompany): close a studio of yours at any time, no
+  shortfall needed, through the same closeStudio.
+
+Cut and flagged, not built: a yearly review of solvent-but-costly subsidiaries (no proactive sale
+or voluntary close of one by an NPC owner — loss-cutting only fires at insolvency); owner
+interference frequency tied to history (no existing counter reads it; the owner's riskShift
+strategy setting is the existing lever); a seller's own sale count feeding reluctance (no existing
+counter — distressSaleShift reads debtDefaults instead).
+
+Two tests needed updating for the change (both green on main): companies.test's rescue test
+now rolls the rescue chance — restructured to assert the outcome from the same draw instead of
+depending on the seed — and company.test's failed-buy test asserted exact-0 debt where the
+branch's changed sale chance moved the path onto a loan amount that leaves f32 rounding dust
+(now toBeCloseTo, $86 on a $3,323M loan). Affected tests green: owner_control (new, 8), debt, companies, company, tendencies, owner,
+studio_economy, overhead — 178 in total across the runs. Full suite and the 3-minute sim not run;
+a separate tester does that.
+
+## 2026-12-10 — fixer pass on the serial-defaulter change (critic verdict FIX-FIRST)
+
+All seven must-fix blockers, nothing more, keeping the change minimal:
+
+- Trends stars (fix 1): bisected, not tuned. Restoring the slate-health floor, a deterministic
+  rescue, or dropping the saleChanceAt clamp each change nothing (23.50 to 9.50, identical) —
+  none of the three binds in this seed. Restoring the 0.1 credit floor alone recovers only part
+  (23.50 to 12.20, lowest 9.00); reverting the distressed-sale path alone recovers only part
+  (22.90 to 11.40, lowest 6.00) and brings back the heat-mean creep and the blockbuster-cash
+  runaway. Softening the default decay to 0.85 or 0.9 still fails both checks. Only reverting
+  both the credit floor and the distressed-sale path clears it (22.90 to 17.50, lowest 13.00),
+  so the stars runaway and collapse are recorded as known faults in trends.test.ts with the
+  bisect numbers: the two mechanisms working as designed (chronic defaulters cannot borrow to
+  make films; insolvent studios survive under new owners instead of closing and freeing room
+  for fresh studios) make fewer late-run stars.
+- History-factor bound (fix 2): the property test is now "stays within 0-1.25". Verified the
+  only consumer is creditLimit's Math.max(0, ...), and utilisation returns 1 on a zero limit.
+- Rescue test (fix 3): companies.test now asserts the rescue outcome from the same stream draw
+  the yearly books use, instead of depending on the seed passing. Log corrected: sub 0 draws
+  0.904, sub 3 draws 0.989 — both would fail; sub 1 draws 0.233.
+- saleChanceAt clamp (fix 4): removed. saleChance already clamps its output to [0, 1]; the
+  0.85 cap never bound (reluctance at most 0.65, flips at most 0.20) and the 0.05 floor only
+  bound for sellers with 5+ defaults, where certainty at full price is the distress shift's
+  smooth endpoint.
+- Action-id collision (fix 5): CloseCompany is now `company:close-now:${studio}`;
+  `company:close:` is LetStudioClose alone. No other references.
+- Player-owned distressed sale (fix 6): the yearly can't-pay branch and LetStudioClose both
+  offer the best buyer first (stream subs 5 and 6), the price coming to the player; only with
+  no buyer, or a refused sale, does the studio close. companies-plan §4.5 updated.
+- End-to-end tests (fix 7): owner_control gained 4 worldTurn tests — an NPC-owned insolvency
+  sells (seed 3) and is refused then closes (seed 49), and the rescue-chance roll passes
+  (seed 3) and fails (seed 6) — each asserting against the same draw the code used.
+- Nice-to-haves: the f32-dust wording now says the exposure is branch-caused (fix 8); the
+  never-binding clamps in rescueChance and rescueLean are dropped (fix 9) — 0.85 ± 0.10 over
+  a lean in [−1, 1] is already [0.75, 0.95].
+
+## 2026-12-10 — media groups act: distribution umbrella, internal financing, slate coordination
+
+Three small extensions of what existed, one per piece, all on the shared NPC/player paths.
+No new systems, no new stored state; the $150M founding cost of an empty media group is untouched.
+
+- Distribution umbrella (production.ts release(), tendencies.ts umbrellaBlend): a group-owned
+  film's marketing push and distribution leverage blend with the group's, 0.75 toward the stronger
+  side, 0.25 toward the weaker — smooth, never a gate, never below the weaker of the two. Measured
+  on a twin release (same film, same seed, taste pull zeroed by `since` = this year), seed 1: an
+  indie at push 0.73 / leverage 0.56 under a group at 1.11 / 0.58 grossed $57.12M against its
+  independent twin's $52.34M (+9.1%). The series forecast, film-sale valuation and Company.gain
+  still read the studio's own tendencies alone and can disagree with release economics — left
+  as-is, noted in companies-plan §3.
+- Internal financing (market.ts slate(), `group_covered` event): a short studio under a media
+  group is covered out of the group's cash before it borrows outside; only the remainder is
+  borrowed, the need recomputed after the transfer. Measured: $30M shortfall covered in full by a
+  parent holding $100M (no outside borrowing), split $10M + $20M borrow by a parent holding $10M,
+  borrowed in full by a broke parent. Double-count check: none — `studioProfile`'s holdingsValue
+  sums the subtree below the studio and never the parent above, and cash is not in it at all, so
+  the transfer changes neither the credit limit nor the library worth, only the shortfall.
+- Slate coordination (market.ts slate(), pass-local tally): a genre a sibling under the same
+  parent already picked this quarter is nudged down 0.8 per sibling already on it — never zero,
+  never a ban. Measured over five worlds x 60 quarters, tastes held identical: 715 same-quarter
+  sibling collisions against 844 freed (−15.3%), the same 1,948 films, all 10 genres still picked.
+  A player steers a group through OwnerSetStrategy, which now fans out to every film-making
+  subsidiary (playeractions.ts); a group with no studios is still blocked, and StudioFilm's
+  kind-5 gate is untouched. riskShift still only moves risk appetite, not genre.
+- Tests: companies.test.ts gains the twin-release e2e plus the blend formula (2); debt.test.ts
+  gains the three cover cases (3); owner.test.ts gains the group strategy fan-out, including the
+  empty-group block (1, replacing the old "no slate strategy" gate test); tendencies.test.ts gains
+  the collision tendency (1). Full suite green (see report for count and duration).
+- Follow-ups from the first full-suite run (4 failures, all traced, none a logic error in the pieces):
+  - `group_covered` was missing from engine/schema/events.schema.json, so log.test.ts rejected
+    it as an unknown kind. Added to the kind enum and as an allOf rule (studio/group/year/amount),
+    next to the company_rescued rule it mirrors.
+  - The recast test's lead-dies case was draw-dependent: loseFromFilm only frees the part, it
+    does not kill the person, so casting could re-pick the same living lead and the test's
+    `not.toBe(person)` held only by luck on the old world. The test now calls identity.ts die()
+    after loseFromFilm — the lead actually dies, as the test's name claims, and the sibling test
+    already does the equivalent with retirement. No engine change.
+  - Trends: the actor heat-mean creep is back (26.24 to 19.61, direction -0.58), recorded as a
+    known fault in trends.test.ts with the bisect (see the comment there): umbrella off leaves it
+    (-0.67), internal-financing off clears it but brings back the blockbuster-cash runaway
+    (932 to 3733, direction 0.59), coordination off alone clears it. The nudge is the driver and
+    the nudge is the feature, so it is recorded, not tuned.
+  - Bloat budget: the ten-year medium save is 6.042MB against the 6MB cap (events/year 529.5,
+    still under 550). Bisected: the `group_covered` events are 13 in that world, 1.7KB — not the
+    cause. The umbrella is: with it off the save is 6.002MB, with it on and the other two pieces
+    off 5.978MB — group-owned films earn more, so the world makes more films (1,554 releases
+    against 1,514) and more of everything downstream. The cap is raised to 6.5MB (budget.test.ts),
+    as the test's own header allows with a log entry — the overage is the feature working, not bloat.
+
+## 2026-12-10 — bankruptcy cleanout: dead means frozen, assets sold off or discarded
+
+User 2026-12-10, from the seed 42 evidence: 39 closed studios ended holding $3,523.5M cash +
+$990.8M library, and 197 films started after their studio closed, all franchise installments.
+The rule: a dead studio is frozen, and at collapse everything it has is sold off or discarded.
+No new systems, no new sale market, no static chances — every sale reuses the existing
+price-scaled chance.
+
+- The freeze (core/store.ts TableDraft.set): every studio-row write goes through set(), the
+  guarded path, so the guard lives there — a write to a row whose `closed` is stamped is dropped, except the
+  stamp itself. Reads are unaffected, so pricing at a collapse still reads the row. What this
+  catches in one place: release profit and library growth from in-flight films finishing after
+  closure, prestige/usual blends, sizeShift, acqLearn, borrowing and interest. The money simply
+  never lands — it goes to the lenders offstage by vanishing, with no event recording the
+  diversion. closeStudio does its own zeroing before stamping `closed` last, so its writes
+  still land. The one other row writer, bump(), was dead code (no callers) and is deleted, so no
+  row-level bypass remains; the raw write() accessor is used only for people-table bulk columns,
+  which have no `closed` column.
+- No new films (game/market.ts newFilm): the single funnel for every film creation returns -1
+  for a closed studio. The slate's sequel loop also skips a series whose studio is closed, and
+  only sets lastYear when a film was actually made. Player actions were already guarded
+  (backersFor/outletFor filter open studios; StudioFilm is blocked because closeStudio clears
+  playerOwned) — except one edge: a series you own on a studio that has since closed is still
+  yours to continue, so newSequel makes its sequel with no studio behind it (studio -1) instead
+  of refusing.
+- No series born after closure (game/production.ts): startSeries refuses when the series' studio
+  is closed and the series is not yours; franchiseAfter skips the existing-series updates
+  (installments, trailing, last) for a series whose studio is closed and is not yours. A series
+  sold to a living buyer at closure keeps updating under its new studio.
+- Sale-off at collapse (game/insolvency.ts closeStudio, game/company_sale.ts): subsidiaries go
+  up for sale first, one at a time through bestBuyerForStudio + transferStudio, while they still
+  belong to the dead studio — each sale re-stamps that company's owner to the buyer and its
+  subtree rides with it; what finds no buyer falls through to the existing free loop. The price
+  goes to the lenders offstage: a collapse context on the sale suppresses the seller credit
+  outright, including the branch that would have paid the player for a player-owned subsidiary.
+  Series still go through sellSeries as before, and their sale proceeds land on the closing
+  studio's cash and are then zeroed to the lenders. The library has no standalone sale path, so
+  it stays zeroed as the discarded outcome; cash already zeroed; unmade films already collapsed.
+- Tests: new engine/test/bankruptcy.test.ts (7): newFilm refuses a closed studio; a leftover
+  series on a closed studio gets no sequel from the slate or directly; closeStudio sells a series
+  or ends it; a TV film finishing after closure starts no series (a TV film with a lead always
+  would — the control proves it) and the dead row stays at zero; a subsidiary with a buyer is
+  sold, the buyer pays, and no proceeds reach the player; a worthless subsidiary goes free; a
+  film shooting when its studio closes still releases in a real game with the dead row at zero.
+  Full suite green: 1541/1541 (77 files), typecheck clean (both projects).
+- Follow-ups from the first full-suite run (2 failures, both traced): the change cleared the
+  actor heat-mean creep in trends.test.ts (25.66 to 21.32, direction -0.28, against 26.24 to
+  19.61, direction -0.58 before), so the known-fault list lost that line — recorded in the
+  test's dated comment, with stars runaway/collapse and Prestige/Affection creep still standing;
+  and the new bankruptcy.test.ts needed a `bankruptcy` testWord in mcp/dev/repo_map.ts, or
+  mcp_dev_map.test.ts fails it as an orphan.

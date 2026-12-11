@@ -24,8 +24,8 @@ import { kindBooks, libraryDecayFor, libraryStaying, merchShare, worldBooks } fr
 import { ANIMATION_MERCH_MULT, ratingBand, ratingScore } from '../actor/animation.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
-import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
-import { studioTaste } from '../studio/companies.ts';
+import { calculateStudioFavorability, studioTendencies, umbrellaBlend } from '../studio/tendencies.ts';
+import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
 import type { WorldDraft } from './draft.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { WorldAction } from './actions.ts';
@@ -702,8 +702,18 @@ export function release(d: WorldDraft, seed: number): void {
     const studio = f.get('studio', film);
     const studioKind = studio >= 0 ? d.studios.get('kind', studio) : 0;
     const tend = studio >= 0 ? studioTendencies(seed, studio, studioKind) : null;
-    const marketingPush = tend?.marketingPush ?? 1.0;
-    const distributionLeverage = tend?.distributionLeverage ?? 0.62;
+    let marketingPush = tend?.marketingPush ?? 1.0;
+    let distributionLeverage = tend?.distributionLeverage ?? 0.62;
+    // The distribution umbrella: a studio under a media group releases on the group's
+    // terms as well as its own — the group's marketing push and distribution leverage
+    // blend with the studio's (umbrellaBlend), so a group-owned film opens and earns
+    // differently from an independent twin. Same path for NPC and player groups.
+    const parent = studio >= 0 ? ownerOf(d.studios, studio) : -1;
+    if (parent >= 0 && d.studios.get('kind', parent) === 5 && isOpen(d.studios, parent)) {
+      const groupTend = studioTendencies(seed, parent, 5);
+      marketingPush = umbrellaBlend(marketingPush, groupTend.marketingPush);
+      distributionLeverage = umbrellaBlend(distributionLeverage, groupTend.distributionLeverage);
+    }
 
     const rSplit = stream(seed, Purpose.split, film);
     rSplit.gauss();
@@ -1020,8 +1030,9 @@ export function seriesFailed(d: WorldDraft, k: number, audience: number, roi: nu
   return audience < typical && roi < 1 - studioProtectiveness(fr.get('installments', k), audience) / 1000;
 }
 
-/** A film becomes installment 1 of a new series: on its own, or under the head of a universe. */
+/** A film becomes installment 1 of a new series: on its own, or under the head of a universe. A film finishing after its studio closed starts no series for it: the IP dies with the studio unless it is yours, in which case the series is yours. */
 function startSeries(d: WorldDraft, film: number, lead: number, audience: number, year: number, ev: number, studio: number, playerOwned: number, head: number): void {
+  if (studio >= 0 && !isOpen(d.studios, studio) && !playerOwned) return;
   const f = d.films;
   const fr = d.franchises;
   const id = fr.add();
@@ -1056,6 +1067,11 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     const head = rootOf(d, k);
     startSeries(d, film, lead, audience, year, ev, fr.get('studio', head), fr.get('playerOwned', head), head);
   } else if (k >= 0) {
+    // A series whose studio has closed is frozen: it was sold or ended at the closure, so a film
+    // finishing after it adds nothing to it — no installments, no trailing, no new last. Unless it
+    // is yours: you are the living holder, so your sequel still counts.
+    const frozen = fr.get('studio', k) >= 0 && !isOpen(d.studios, fr.get('studio', k)) && !fr.get('playerOwned', k);
+    if (!frozen) {
     // Films can come out of order: the count never goes backwards.
     fr.set('installments', k, Math.max(fr.get('installments', k), f.get('installment', film)));
     fr.set('audience', k, audience);
@@ -1085,6 +1101,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       fr.set('alive', k, 0);
       const face = fr.get('lead', k);
       if (d.near(face) || face === player(d).id) d.emit('series_ended', face >= 0 ? [face] : [], { franchise: k, film }, [inst]);
+    }
     }
   } else {
     // A TV season is ordered as a show: it is its series' first season from the start, and the studio's yearly

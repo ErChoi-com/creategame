@@ -120,6 +120,15 @@ export class TableDraft<S extends Schema> {
   private readonly cols: Record<keyof S, TypedArray>;
   private readonly owned = new Set<keyof S>();
   private sealedOnce = false;
+  /**
+   * Whether this table has a `closed` column: only STUDIOS does (world.ts). A closed
+   * company's row is frozen (design/companies-plan.md §4.5, iteration-log 2026-12-10):
+   * it makes, buys, bids, borrows and pays nothing, so no write lands on it once its
+   * `closed` year is stamped. Reads are unaffected — pricing at a collapse still reads
+   * the row. closeStudio does its own zeroing before stamping `closed`, so its writes
+   * still land; the stamp itself is always allowed.
+   */
+  private readonly hasClosed: boolean;
 
   constructor(
     private readonly schema: S,
@@ -128,6 +137,7 @@ export class TableDraft<S extends Schema> {
     base: Readonly<Record<keyof S, TypedArray>>,
   ) {
     this.cols = { ...base };
+    this.hasClosed = 'closed' in schema;
   }
 
   get size(): number {
@@ -146,12 +156,9 @@ export class TableDraft<S extends Schema> {
     return this.cols[name][row] as number;
   }
 
-  bump(name: keyof S, row: number, delta: number): void {
-    const c = this.write(name);
-    c[row] = (c[row] as number) + delta;
-  }
-
-  /** A writable column. Cloned from the base on first write, so the base table never changes. */
+  /** A writable column. Cloned from the base on first write, so the base table never changes.
+   * Raw column access: it does NOT apply the freeze in set() — only use it for tables with no
+   * `closed` column (today: people-table bulk writes in calendar.ts / yearly.ts). */
   write(name: keyof S): TypedArray {
     if (this.sealedOnce) throw new Error('draft already sealed');
     if (!this.owned.has(name)) {
@@ -162,6 +169,13 @@ export class TableDraft<S extends Schema> {
   }
 
   set(name: keyof S, row: number, value: number): void {
+    // The freeze (see hasClosed above): a write to a closed company's row is dropped
+    // silently — the money a dead studio's in-flight film earns, for instance, goes to
+    // the lenders offstage by never landing on the row. No event records the diversion.
+    if (this.hasClosed && name !== 'closed') {
+      const closed = (this.cols as unknown as Record<string, TypedArray>)['closed'];
+      if (closed && closed[row] !== 0) return;
+    }
     this.write(name)[row] = value;
   }
 

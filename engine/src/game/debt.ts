@@ -23,11 +23,20 @@
  *   historyFactor  = (0.6 + 0.4 × repaymentRatio) × 0.75^defaults × 0.5^bankruptcies
  *                    × 0.95^latePayments,
  *                    +0.25 when a real repayment record is clean (ratio ≥ 0.9 on >0 borrowed),
- *                    clamped to [0.1, 1.25]; repaymentRatio = repaid/borrowed, 1 with no
+ *                    clamped to [0, 1.25]; repaymentRatio = repaid/borrowed, 1 with no
  *                    borrowing history (neutral — no history is neither clean nor dirty).
  *                    latePayments is the player's cumulative missed scheduled payments
  *                    (game/tendencies.ts): a miss that was later repaid still costs, where the
  *                    dollar totals alone would forget it. 0 for everyone else.
+ *   There is NO floor under historyFactor (serial-defaulter fix, companies-plan §3,
+ *   studio-economy-plan §3): the old 0.1 clamp let a studio with 26 defaults still borrow
+ *   a tenth of a clean studio's limit, loan after loan, at undiminished size. Now the
+ *   0.75^defaults decay runs all the way down — 10 defaults leave about 6% of the clean
+ *   factor, 26 leave about 0.06% — so a serial defaulter's limit shrinks toward zero
+ *   smoothly, never by a binary gate: there is no "N defaults = no loans" cutoff, and a
+ *   defaulter that repays and rebuilds its library still borrows again, at the small
+ *   limit its record earns. The rate and term punishment is unchanged: defaults still
+ *   raise the rate (borrowRate) and shorten the term (negotiateTerm).
  * libraryValue is what the entity's library will still earn (studios: library/decay plus
  * its universes; people: owned studios' libraries plus owned franchises' value).
  * cashFlow is this year's income (a person's yIncome, a studio's library income).
@@ -158,7 +167,10 @@ export function historyFactor(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTota
   f *= Math.pow(0.75, p.defaults) * Math.pow(0.5, p.bankruptcies);
   // A miss that was later repaid still counts: each late payment costs 5% of the factor.
   f *= latePaymentHistoryFactor(p.latePayments ?? 0);
-  return clamp(f, 0.1, 1.25);
+  // No floor: the 0.75^defaults decay runs to zero, so a serial defaulter's limit
+  // shrinks toward zero smoothly (see the header). The factor is never negative, and
+  // the 1.25 ceiling for a clean record is unchanged.
+  return clamp(f, 0, 1.25);
 }
 
 export function standingFactor(standing: number): number {

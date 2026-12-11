@@ -30,7 +30,7 @@ import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTe
 import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
-import { isOpen, studioTaste } from '../studio/companies.ts';
+import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -219,8 +219,9 @@ function pickWriter(d: WorldDraft, film: number): number {
   return writer;
 }
 
-/** `studioWriter` is false on a film you pay for or write: only you put people on it. `isAnimation` is the medium, orthogonal to genre: a shorter shoot, a longer post (animation.ts phase split), and no budget gate — any budget is allowed. */
+/** `studioWriter` is false on a film you pay for or write: only you put people on it. `isAnimation` is the medium, orthogonal to genre: a shorter shoot, a longer post (animation.ts phase split), and no budget gate — any budget is allowed. Returns -1 when the studio is closed: a dead studio starts nothing (design/companies-plan.md §4.5, iteration-log 2026-12-10). */
 export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0, studioWriter = true, isAnimation = false): number {
+  if (studio >= 0 && !isOpen(d.studios, studio)) return -1;
   const f = d.films;
   const q = d.field('q');
   const id = f.add();
@@ -494,12 +495,15 @@ function isShow(d: WorldDraft, k: number): boolean {
 /** What a series' next film is: its main line, a supporting character's own, or its universe together. */
 export type SequelKind = 'main' | 'spinoff' | 'teamup';
 
-/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. A sequel inherits its series' medium: an animated series' next film is animated, a live-action one's is not. */
+/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. A sequel inherits its series' medium: an animated series' next film is animated, a live-action one's is not. Returns -1 when no film was made. A series you own on a studio that has since closed is still yours to continue: the sequel is yours, with no studio behind it. */
 export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, kind: SequelKind = 'main', studioWriter = true): number {
   const fr = d.franchises;
   const last = fr.get('last', k) - 1;
   const isAnimation = last >= 0 && d.films.get('animation', last) === 1;
-  const film = newFilm(d, r, fr.get('studio', k), isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter, isAnimation);
+  const studio = fr.get('studio', k);
+  const filmStudio = studio >= 0 && !isOpen(d.studios, studio) && fr.get('playerOwned', k) ? -1 : studio;
+  const film = newFilm(d, r, filmStudio, isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter, isAnimation);
+  if (film < 0) return -1;
   if (kind !== 'main') d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS[kind]);
   return film;
 }
@@ -814,12 +818,33 @@ export function originalKind(r: Rng, mix: Readonly<Partial<Record<FilmKind, numb
   return kind === 'sequel' ? 'studio' : kind;
 }
 
+/** The floor under a studio's slate health (studio-economy-plan §3, companies-plan §4.5):
+ * a studio that is broke AND cannot borrow cuts its slate instead of greenlighting 30%
+ * forever and borrowing to fill the hole. The overdraft here is what is left AFTER the
+ * slate's borrow attempt above (market.ts slate), so it already is the credit-access
+ * reading: a studio that could borrow has no overdraft left and keeps the old 0.3 floor;
+ * one that could not borrow sees its floor fall smoothly with the overdraft against its
+ * own scale — half its start cash of overdraft halves the floor, a full start cash of
+ * overdraft takes it to 0 — and the consequence chain becomes: cannot borrow → overdraft
+ * grows → the yearly shortfall test → the owner pays or it closes (yearly.ts). No binary
+ * gate: the floor is a smooth slope, and a studio that earns again (cash back up, library
+ * rebuilt, credit limit restored) sees its floor rise again with it. */
+export function slateHealthFloor(overdraft: number, startCash: number): number {
+  if (!(startCash > 0)) return 0;
+  return 0.3 * clamp(1 - Math.max(0, overdraft) / startCash, 0, 1);
+}
+
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
 export function slate(d: WorldDraft, seed: number): void {
   stepDevelopment(d, seed);
   const q = d.field('q');
   const s = d.studios;
   const heat = d.field('genreHeat');
+  // Slate coordination, per quarter: how many films each parent's studios have already
+  // put on each genre this quarter. Pass-local only — nothing is stored. A sibling
+  // studio's genre is nudged down, never banned, when the parent's slate already
+  // covers it (see the genre pick below).
+  const pickedByParent = new Map<number, number[]>();
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind || !isOpen(s, st)) continue;
@@ -841,7 +866,22 @@ export function slate(d: WorldDraft, seed: number): void {
     // is worth. It borrows to cover the shortfall, so its slate — and its health — is
     // judged on the cash it has, not the cash it wishes it had. The loan comes with a
     // negotiated pay-by year, like any other loan.
+    //
+    // Internal financing first: a studio under a media group is covered out of the
+    // group's own cash before it borrows outside, up to what the group holds — a real
+    // cash constraint, not a guarantee. Only the remainder is borrowed, and the need
+    // is recomputed after the transfer, so the group never pays twice for the same gap.
     if (s.get('cash', st) < 0) {
+      const parent = ownerOf(s, st);
+      if (parent >= 0 && s.get('kind', parent) === 5 && isOpen(s, parent)) {
+        const covered = Math.min(-s.get('cash', st), Math.max(0, s.get('cash', parent)));
+        if (covered > 0.01) {
+          addCash(d, 'studio', parent, -covered);
+          addCash(d, 'studio', st, covered);
+          d.emit('group_covered', [...new Set([...studioActors(s, st, player(d).id), ...studioActors(s, parent, player(d).id)])],
+            { studio: st, group: parent, year: yearOf(q), amount: Math.round(covered * 1000) / 1000 });
+        }
+      }
       const worth = studioLibraryValue(d, st, seed);
       const sProf = studioProfile(d, st, yearOf(q), seed);
       const lim = creditLimit(sProf);
@@ -852,7 +892,7 @@ export function slate(d: WorldDraft, seed: number): void {
         d.emit('studio_borrowed', studioActors(s, st, player(d).id), { studio: st, year: yearOf(q), amount: Math.round(need * 1000) / 1000, debt: Math.round(s.get('debt', st) * 1000) / 1000, due: loan.due });
       }
     }
-    const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);
+    const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), slateHealthFloor(Math.max(0, -s.get('cash', st)), kind.startCash), 1.4);
     const expected = (kind.filmsPerYear / 4) * health;
     const n = Math.floor(expected) + (r.chance(expected - Math.floor(expected)) ? 1 : 0);
     for (let k = 0; k < n; k++) {
@@ -860,7 +900,22 @@ export function slate(d: WorldDraft, seed: number): void {
       // original drawn into it would put every sequel on top of a full slate, and the industry would only grow.
       if (pickWeighted(r, Object.entries(kind.mix) as [string, number][]) === 'sequel') continue;
       const fk = originalKind(r, kind.mix);
-      const genre = Number(pickWeighted(r, studioWeights));
+      // Slate coordination: a genre a sibling under the same parent already picked
+      // this quarter is nudged down, 0.8 per sibling already on it — a smooth
+      // multiplicative nudge, never zero, never a ban — so a group's studios spread
+      // across genres instead of all chasing the same heat. Same path for NPC and
+      // player groups; an independent studio has no parent and slates as before.
+      const parent = ownerOf(s, st);
+      const picked = parent >= 0 ? pickedByParent.get(parent) : undefined;
+      const pickFrom: [string, number][] = picked
+        ? studioWeights.map(([g, w]) => [g, w * Math.pow(0.8, picked[Number(g)] ?? 0)] as [string, number])
+        : studioWeights;
+      const genre = Number(pickWeighted(r, pickFrom));
+      if (parent >= 0) {
+        const counts = pickedByParent.get(parent) ?? new Array<number>(10).fill(0);
+        counts[genre] = (counts[genre] ?? 0) + 1;
+        pickedByParent.set(parent, counts);
+      }
       // About 10% of fresh slate listings are animation, rolled separately from genre
       // (animation.ts ANIMATION_CHANCE) — at whatever budget the slate drew. No budget gate:
       // a cheap animated short and a $200M animated feature are both possible. At a studio
@@ -876,6 +931,8 @@ export function slate(d: WorldDraft, seed: number): void {
     for (let k = 0; k < fr.size; k++) {
       if (!fr.get('alive', k)) continue;
       if (fr.get('playerOwned', k)) continue; // the studio does not make sequels to IP it does not own
+      // A series whose studio has closed makes no more sequels: it was sold or ended at the closure.
+      if (!isOpen(d.studios, fr.get('studio', k))) continue;
       // A show is judged once its season is out: not while the next one is still being made (§5.18).
       if (isShow(d, k) && nextInstallment(d, d.field('live'), k) > fr.get('installments', k) + 1) continue;
       const r = stream(seed, Purpose.franchise, k, year);
@@ -899,8 +956,8 @@ export function slate(d: WorldDraft, seed: number): void {
         }
         continue;
       }
-      newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
-      setLastYear(d, k, year);
+      const film = newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
+      if (film >= 0) setLastYear(d, k, year);
     }
     // Rival studios bid for studio-owned franchises, once a year each: the best bid goes through the one sale path.
     for (let k = 0; k < fr.size; k++) {

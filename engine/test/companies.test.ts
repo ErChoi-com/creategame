@@ -1,7 +1,12 @@
 /** design/companies-plan.md §2–§3: companies own companies; money and taste move along the link. */
 import { describe, expect, it } from 'vitest';
+import { Purpose, stream } from '../src/core/rng.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
+import { fromSave, toSave } from '../src/game/save.ts';
+import { newFilm } from '../src/game/market.ts';
+import { release } from '../src/game/production.ts';
+import { rescueChance } from '../src/game/tendencies.ts';
 import { worldTurn } from '../src/game/yearly.ts';
 import { runYears } from '../src/game/loop.ts';
 import { bidFor } from '../src/game/franchise_sale.ts';
@@ -10,7 +15,7 @@ import { closeStudio } from '../src/game/insolvency.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { payout, worldBooks } from '../src/studio/books.ts';
 import { depthOf, isAbove, ownerOf, ownerTake, studioTaste, topOwner } from '../src/studio/companies.ts';
-import { studioTendencies } from '../src/studio/tendencies.ts';
+import { studioTendencies, umbrellaBlend } from '../src/studio/tendencies.ts';
 
 const GROUP = STUDIO_KINDS.findIndex((k) => k.key === 'group');
 const groupsOf = (t: { get(c: 'kind', i: number): number }, n: number): number[] =>
@@ -86,13 +91,23 @@ describe('money along the link', () => {
       const worth = (library * (1 - worldBooks(w.seed).libraryDecay)) / worldBooks(w.seed).libraryDecay;
       // Debt past the library's worth (counting this year's income) by about 10: worth paying off for the bigger library only.
       s.set('cash', 2, -(worth + library + 10));
+      // The rescue is a chance (game/tendencies.ts rescueChance), drawn on the same stream the
+      // yearly books will use — so whether this studio is rescued follows from that draw, not
+      // from a seed that happens to pass: with no rescue history the chance is rescueChance(0, 0).
+      // On this seed the draw is 0.233 against 0.85, so the bigger library is rescued; the
+      // assertion below is written against the draw, so it stays true whichever way it falls.
+      const draw = stream(w.seed, Purpose.companies, 2, yearOf(w.q), 1).float();
+      const rollPasses = draw < rescueChance(0, 0);
       worldTurn(d, w.seed);
       const log = d.seal().log.toArray();
       const rescued = log.some((e) => e.kind === 'company_rescued' && e.data.studio === 2);
       const bankrupt = log.some((e) => e.kind === 'studio_bankrupt' && e.data.studio === 2);
       if (library === 5) {
-        expect(rescued).toBe(true);
-        expect(bankrupt).toBe(false);
+        // Affordability holds here (worth > short, and the owner can cover it), so the rescue
+        // follows the roll. A failed roll would send it to the distressed-sale path instead,
+        // so bankruptcy is only asserted when the roll passes.
+        expect(rescued).toBe(rollPasses);
+        if (rollPasses) expect(bankrupt).toBe(false);
       } else {
         expect(rescued).toBe(false);
         expect(bankrupt).toBe(true);
@@ -117,6 +132,57 @@ describe('taste along the link', () => {
     const later = gap(studioTaste(3, s, 0, START_YEAR + 40));
     expect(soon).toBeLessThan(gap(own));
     expect(later).toBeLessThan(soon);
+  });
+});
+
+describe('distribution umbrella', () => {
+  // One film, released twice from the same sealed world: once independent, once
+  // owned by a group stronger on both marketing push and distribution leverage.
+  // The draws are identical (same film, same seed), so only the umbrella moves the
+  // gross; `since` is this year, so the owner's taste pull is zero and taste cannot
+  // move it either. A worldTurn e2e: the release path is the shared one, NPC and
+  // player groups alike.
+  it('a group-owned film grosses more than its independent twin when the group is stronger on both', () => {
+    let found: { seed: number; st: number; g: number } | null = null;
+    for (let seed = 1; seed < 40 && !found; seed++) {
+      const w = createWorld(seed, SMALL);
+      for (const g of groupsOf(w.studios, w.studios.count)) {
+        const gt = studioTendencies(seed, g, GROUP);
+        for (let st = 0; st < w.studios.count; st++) {
+          if (ownerOf(w.studios, st) >= 0 || !makesFilms(w.studios.get('kind', st))) continue;
+          const t = studioTendencies(seed, st, w.studios.get('kind', st));
+          if (gt.marketingPush > t.marketingPush && gt.distributionLeverage > t.distributionLeverage) { found = { seed, st, g }; break; }
+        }
+        if (found) break;
+      }
+    }
+    expect(found).not.toBeNull();
+    const { seed, st, g } = found!;
+    const w = createWorld(seed, SMALL);
+    const d0 = new WorldDraft(w);
+    const q = d0.field('q');
+    const film = newFilm(d0, stream(seed, Purpose.slate, 0, 0), st, 'studio', 8, 50, -1, 0, true, false);
+    d0.films.set('stage', film, STAGE.post);
+    d0.films.set('release', film, q);
+    const save = toSave(d0.seal());
+    const grossOf = (owned: boolean): number => {
+      const d = new WorldDraft(fromSave(JSON.parse(JSON.stringify(save))));
+      if (owned) {
+        d.studios.set('owner', st, g + 1);
+        d.studios.set('since', st, yearOf(q));
+      }
+      release(d, seed);
+      expect(d.films.get('stage', film)).toBe(STAGE.released);
+      return d.films.get('gross', film);
+    };
+    expect(grossOf(true)).toBeGreaterThan(grossOf(false));
+  });
+
+  it('the umbrella blend pulls three-quarters toward the stronger side, and never below the weaker', () => {
+    expect(umbrellaBlend(1.0, 1.4)).toBeCloseTo(1.3, 9);
+    expect(umbrellaBlend(1.4, 1.0)).toBeCloseTo(1.3, 9);
+    expect(umbrellaBlend(1.0, 1.0)).toBeCloseTo(1.0, 9);
+    expect(umbrellaBlend(0.65, 1.45)).toBeCloseTo(1.25, 9);
   });
 });
 

@@ -69,10 +69,23 @@ A studio is a company with money coming in, money going out, and an end if it ru
 - Which genres: today's genre heat and the studio's taste. Taste moves slowly toward what has paid.
 
 **Trouble, in order**
-1. Cuts its slate.
-2. Sells series and library.
-3. Is bought by a richer studio, which takes its films, series and library.
+1. Cuts its slate. A studio short of cash borrows to make its films, up to its history-based credit
+   limit — and a serial defaulter's limit shrinks toward zero as defaults accumulate (game/debt.ts
+   historyFactor has no floor), so a broke studio that cannot borrow sees its slate health floor fall
+   with the overdraft left after borrowing (game/market.ts slateHealthFloor) instead of greenlighting
+   30% for ever: can't borrow → overdraft grows → the yearly shortfall test → the owner pays or it
+   closes. A studio that earns again recovers the same way back.
+2. Sells series. Its library has no standalone sale path: at closure it is discarded (zeroed to
+   the lenders), not sold (companies-plan §4.5).
+3. Is bought by a richer studio, which takes its films, series and library. At insolvency the best
+   NPC buyer gets a distressed-sale chance before the closure (companies-plan §4.2, in the yearly
+   shortfall block), and a seller deep in its own defaults holds the company less hard
+   (game/tendencies.ts distressSaleShift).
 4. With no buyer, closes. Unmade films fall through the existing `collapsed` path, with refunds.
+   Its subsidiaries go up for sale first through the one company-sale path and what finds no buyer
+   goes free, the price to the lenders offstage; and once closed the row is frozen — no new films,
+   no series, no borrowing, nothing writes to it (companies-plan §4.5) — while films already
+   shooting still finish and come out.
 
 **New studios** start when the industry has had profitable years. A well-regarded producer can
 found one. Their ids are added at the end and never reused.
@@ -208,6 +221,14 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
   unless its owner pays the gap; new studios open into the room (companies-plan §4.5, §4.6). **Interest compounds:**
   interest a borrower's cash cannot pay joins the loan and is charged interest the next year (`debt.ts
   chargeInterest`), as a lender capitalises unpaid interest. A borrower who pays each year owes the same as before.
+- 2026-12-10 (serial-defaulter fix, minimal): **credit decays to zero** — historyFactor lost its 0.1 floor, so
+  10 defaults leave ~6% of a clean limit and 26 leave ~0.06%, with no binary cutoff; **retrenchment** — a broke
+  studio that cannot borrow cuts its slate (market.ts slateHealthFloor); **owner loss-cutting** — a rescue is a
+  chance shifted by the owner's own rescue/let-close counts, a distressed seller holds a company less hard
+  (0.02 per own default), and at insolvency the best NPC buyer gets a sale chance before the closure. The player
+  can close a studio of theirs at any time (CloseCompany). No new tendencies system: the only new state is the
+  two owner counters (STUDIOS ownerRescues / ownerLetClose), because no existing counter read a rescue or a
+  let-close.
 - 2026-12-10 (user): **finished films for sale** (`game/film_sale.ts`; part-08 §8.3 and part-10 §10.3, ported from
   the Python engine's competing streaming and festival bids). When a film finishes shooting, every open studio that
   makes films of about that size (half its smallest to half again its largest, as Python's `_can_credibly_bid`)
@@ -220,6 +241,14 @@ A bought studio gets an owner pointer; old films keep the studio that made them.
   a season is already sold to its network). First run (small world, 15 years): about 19% of films sold; a bought
   film earned a mean 0.89 and a median 0.76 of its price, from 0.32 (bottom tenth) to 1.57 (top tenth), most 3.0.
   Not built: you bidding for other studios' films.
+- 2026-12-10: **internal financing** — a studio under a media group that comes up short in the slate is
+  covered out of the group's own cash before it borrows outside (`market.ts` slate(), `group_covered`
+  event), and only the remainder is borrowed. The group's cash is the only constraint: a $30M shortfall
+  is covered in full by a parent holding $100M (no outside borrowing), split $10M cover + $20M borrow by
+  a parent holding $10M, and borrowed in full by a broke parent. No double-count: the borrow limit reads
+  `studioProfile`, whose `holdingsValue` sums the subtree *below* the studio (its own library plus its
+  descendants) and never the parent above, and cash is not in it at all — moving cash from parent to
+  studio changes neither the limit nor the library worth, only the shortfall left to borrow.
 
 ### Phase 0 result
 

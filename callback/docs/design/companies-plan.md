@@ -51,10 +51,31 @@ Each company keeps its own books. Money moves along the link for causes, never o
 - **Up.** After a profitable year, a company pays part of its profit to its owner. The share is
   the owner's choice, drawn per owner (some groups milk their studios, some leave money in).
 - **Down.** A company about to go bankrupt asks its owner first. The owner covers the gap if it
-  has the cash and the company's library is worth more than the gap. Otherwise it lets it fall.
+  has the cash and the company's library is worth more than the gap — and whether it pays is a
+  chance, shifted by what it has done before (game/tendencies.ts rescueChance, on STUDIOS
+  ownerRescues / ownerLetClose, both 0 on old saves): a rescuer pays about 95% of the time, an
+  owner that has only ever let studios close about 75%, no history 85%. Affordability stays a
+  hard gate; willingness is the chance. Otherwise it lets it fall — to a buyer first (§4.2).
 - **Taste.** An owned studio's taste drifts toward its owner's taste over the years. A group that
   owns many studios makes them more alike. When the group's taste is out of fashion, all its studios
   pay for it at once. This is one of the causes that stops a group from ruling for ever.
+- **Distribution umbrella.** A studio under a media group releases on the group's terms as well as
+  its own: its marketing push and distribution leverage blend with the group's (studio/tendencies.ts
+  umbrellaBlend, 0.75 toward the stronger side, 0.25 toward the weaker), read in game/production.ts
+  release(). A weak studio is lifted toward its group; a strong studio is only mildly dragged toward
+  a weaker one. No gate, no cutoff. The series forecast, film-sale valuation and Company.gain still
+  read the studio's own tendencies alone, so they can disagree with release economics — noted, not
+  changed.
+- **Internal financing.** A studio under a media group that comes up short in the slate is covered
+  out of the group's own cash before it borrows outside (game/market.ts slate(), `group_covered`
+  event): the cover is the smaller of the shortfall and what the group holds, and only the remainder
+  is borrowed, the need recomputed after the transfer. The group's cash is the only constraint.
+- **Slate coordination.** A group's studios spread across genres instead of all chasing the same
+  heat: inside one slate() pass, a genre a sibling under the same parent already picked this
+  quarter is nudged down 0.8 per sibling already on it — a smooth multiplicative nudge, never zero,
+  never a ban, pass-local, nothing stored. A player steers a group the same way an NPC group is
+  steered: OwnerSetStrategy on a group fans out to every film-making subsidiary (game/playeractions.ts);
+  riskShift still only moves risk appetite, not genre.
 - **Running cost.** A group's overhead grows with the number of companies under it, faster than in
   a straight line. Coordination costs more as an empire grows. Past some size, which no cap sets,
   the group earns less than its parts would alone.
@@ -82,7 +103,12 @@ company's worth, less a discount for the trouble it is in.
   becomes owned.
 - **No buyer.** It closes (§4.5) unless its owner pays the gap (§3, "Down"). Changed by the user
   2026-12-09: a company that owes more than it can repay shuts down; it no longer starts again with
-  nothing. Not built yet: the buyer search above runs before the closure only once §4.2 is built.
+  nothing. Built 2026-12-10, in the small: the buyer search above runs at insolvency, in the yearly
+  shortfall block (yearly.ts), before the closure — the best NPC buyer gets its price-scaled chance
+  through the one sale path, and only with no buyer, or a refused sale, does the company close. A
+  distressed seller holds the company less hard: reluctance falls 0.02 per default on its own record
+  (game/tendencies.ts distressSaleShift, on the already-tracked debtDefaults). Not built yet: the
+  buyer search running before the closure as a standing yearly pass, or for a solvent company.
 
 ### 4.3 Healthy buyouts
 
@@ -103,20 +129,43 @@ left with nothing closes.
 ### 4.5 Closures
 
 A company closes when it owes more than its library will earn and its owner does not pay the gap,
-when it is absorbed, or when it is a group with nothing left. When its owner is the player, the
-player is asked (pay the gap from the company of theirs that owns it, else from their own cash, or
-let it close; the default lets it close); with no money to pay, nothing is asked. On closing
-(`market.ts closeStudio`):
+when it is absorbed, or when it is a group with nothing left. Before it closes at insolvency, the
+best NPC buyer gets a distressed-sale chance (§4.2, built 2026-12-10 in the yearly shortfall block)
+— including when the owner is the player and the player cannot pay the gap, or lets it close:
+the price comes to the player instead of nothing, and only with no buyer, or a refused sale,
+does it close. When its owner is the player, the player is asked (pay the gap from the company of theirs that owns it, else from their own cash, or
+let it close; the default lets it close); with no money to pay, nothing is asked. The player can also
+close a studio of theirs at any time, with no shortfall needed (playeractions.ts CloseCompany, built
+2026-12-10), through the same close below. On closing
+(`insolvency.ts closeStudio`):
 
 - Unmade films fall through the existing `collapsed` path, with refunds.
 - Its series go to the best bidder through `transferFranchise`, or end.
 - Released films keep the studio that made them, so old credits stay true. Their library income
   goes to the buyer, if any.
-- Its owned companies become independent.
-- Films already shooting finish and come out. Its series are offered first, so the sale money goes to the
-  lenders with the library and cash; what is left is written off (a default and a bankruptcy).
+- Its owned companies go up for sale first, one at a time through the one company-sale path
+  (`bestBuyerForStudio` + `transferStudio`), while they still belong to it; what finds no buyer
+  becomes independent. The price goes to the lenders offstage — the sale suppresses the seller
+  credit, including the branch that would have paid the player for a player-owned subsidiary.
+- Films already shooting finish and come out. Their profit and library growth never land on the
+  dead row: a closed row is frozen (below), so the money goes to the lenders offstage.
+- Its library has no standalone sale path, so it is discarded: zeroed, with the cash, to the
+  lenders; what is left is written off (a default and a bankruptcy).
 - The row stays with `closed` set to the year, so its old films keep their studio. Every loop over
   studios that makes, buys, bids, borrows, pitches or keeps books skips it (`companies.ts isOpen`).
+
+**The freeze (built 2026-12-10).** Once `closed` is stamped, no write lands on the row at all:
+no new films (including franchise sequels — `newFilm` refuses a closed studio, and the slate's
+sequel loop skips a series whose studio is closed), no new borrowing, no acquisitions, no series
+born from a film finishing after closure (`startSeries` refuses; `franchiseAfter` skips the
+updates for a series whose studio is closed and is not yours). A series you own on a studio that
+has since closed is still yours: you can make its sequel yourself, with no studio behind it, and
+its updates still count. The freeze is enforced in one place — `core/store.ts TableDraft.set()`,
+the guarded path every studio-row write goes through (the raw `write()` accessor is used
+only for people-table columns, which have no `closed` column) — so release money, library
+growth, prestige blends, size shifts, borrowing and interest are all caught, not just the
+sites anyone remembered. Reads are unaffected, so pricing at a collapse still reads the row. `closeStudio` does its own
+zeroing before stamping `closed` last, so its writes still land.
 
 ### 4.6 New companies
 
@@ -233,3 +282,27 @@ Not yet: group names. A group is named like a studio until phase 4's word lists.
 cannot repay and its owner does not pay (§4.5, the player asked when it is theirs); new studios into the
 room closures leave (§4.6, without founders yet). Not yet: distressed sales (§4.2), healthy buyouts and
 break-ups (§4.3, §4.4).
+
+**Serial-defaulter and owner loss-cutting, 2026-12-10.** Built, as small extensions of what existed:
+the credit floor is gone (debt.ts historyFactor, no 0.1 clamp); a broke studio with no credit cuts its
+slate (market.ts slateHealthFloor, floor falls with the overdraft left after borrowing); an owner's rescue
+is a chance shifted by its own rescue/let-close counts (STUDIOS ownerRescues / ownerLetClose, 0 on old
+saves; tendencies.ts rescueChance); a distressed seller holds a company less hard (tendencies.ts
+distressSaleShift, on the already-tracked debtDefaults); at insolvency the best NPC buyer gets a
+distressed-sale chance before the closure (§4.2, in the yearly shortfall block); the player can close a
+studio of theirs at any time (playeractions.ts CloseCompany). Not yet: distressed sales outside
+insolvency, healthy buyouts and break-ups (§4.3, §4.4).
+
+**Media groups act, 2026-12-10.** Built, as small extensions of what existed (§3): a group-owned film
+releases on blended terms (production.ts release(), tendencies.ts umbrellaBlend: 0.75 toward the stronger
+side — measured on a twin release, seed 1: an indie with push 0.73 / leverage 0.56 under a group at 1.11 /
+0.58 grossed $57.12M against its independent twin's $52.34M, +9.1%); a short studio is covered out of its
+group's cash before it borrows outside (market.ts slate(), `group_covered` event — a $30M shortfall is
+covered in full by a rich parent with no outside borrowing, split $10M cover + $20M borrow by a parent
+holding $10M, and borrowed in full by a broke parent); a group's studios spread across genres (market.ts
+slate(), 0.8 per sibling already on a genre this quarter — measured over five worlds × 60 quarters:
+715 same-quarter sibling collisions against 844 freed, −15.3%, same 1,948 films, all 10 genres still
+picked); a player steers a group by setting its strategy, which fans out to every film-making subsidiary
+(playeractions.ts OwnerSetStrategy). No new systems, no new stored state; the $150M founding cost of an
+empty group is unchanged. Not yet: the secondary sites (series forecast, film-sale valuation,
+Company.gain) still read a studio's own tendencies alone and can disagree with release economics.

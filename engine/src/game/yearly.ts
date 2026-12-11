@@ -20,12 +20,12 @@ import { forcedCut, forcedSpendCut, npcMoneyYear, playerNet, spendingBonus, spen
 import { clashed } from '../contacts/edges.ts';
 import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
-import { foundCompany } from './company_sale.ts';
+import { foundCompany, bestBuyerForStudio, transferStudio } from './company_sale.ts';
 import { isOpen, ownerTake } from '../studio/companies.ts';
 import { Company } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import { closeStudio, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
-import { withTendencies } from './tendencies.ts';
+import { rescueChance, withTendencies } from './tendencies.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
@@ -556,12 +556,30 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         if (payer >= short && !player(d).inbox.some((x) => x.kind === 'studio_rescue' && x.about === String(st))) {
           const ev = d.emit('studio_insolvent', [pid], { studio: st, year, debt: r1(debt), library: r1(worth), short: r1(short) });
           pushItem(d, { kind: 'studio_rescue', film: -1, about: String(st), options: [new RescueStudio(st), new LetStudioClose(st)], defaultIndex: 1, deadline: d.field('q') }, [ev]);
-        } else if (payer < short) closeStudio(d, st, year, seed, debt, worth);
-      } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short) {
+        } else if (payer < short) {
+          // You cannot pay the gap, so there is nothing to ask — but the studio is offered to
+          // the best buyer first, exactly as an NPC-owned one is below: a sale puts the price
+          // in your pocket (company_sale.ts) instead of the lenders closing it. Only with no
+          // buyer, or a refused sale, does it close.
+          const best = bestBuyerForStudio(d, st, year, seed);
+          if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 5), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+        }
+      } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short
+        && stream(seed, Purpose.companies, st, year, 1).chance(rescueChance(s.get('ownerRescues', owner), s.get('ownerLetClose', owner)))) {
         // Before closing, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has
-        // the cash and the library is worth more than what that costs it. Otherwise it lets it fall.
+        // the cash and the library is worth more than what that costs it. Affordability stays a hard gate, but whether
+        // it pays is now a chance, shifted by what the owner has done before (game/tendencies.ts rescueChance): a
+        // rescuer pays about 95% of the time, an owner that has only ever let studios close about 75%, and luck
+        // stays on top. Otherwise it lets it fall — to a buyer first, below.
         rescueStudio(d, st, owner, short, year);
-      } else closeStudio(d, st, year, seed, debt, worth);
+      } else {
+        // Distressed sale first (companies-plan §4.2, as a small extension of this block): before the lenders close
+        // it, the best NPC buyer gets its price-scaled chance through the one sale path (company_sale.ts). A sale
+        // moves the whole company, debt included, to a buyer that values it more; only with no buyer, or a refused
+        // sale, does it close.
+        const best = bestBuyerForStudio(d, st, year, seed);
+        if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 4), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+      }
     }
     studioCashTotal += s.get('cash', st);
     // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company

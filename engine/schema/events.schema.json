@@ -73,6 +73,7 @@
     "franchise_sold",
     "franchise_started",
     "genres",
+    "group_covered",
     "hire",
     "holdout",
     "honour",
@@ -1010,6 +1011,43 @@
     },
     "description": "Genre demand at the year's end."
    }
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "group_covered"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "group",
+       "year",
+       "amount"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "group": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "amount": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A media group covers a studio it owns out of its own cash before the studio borrows outside (companies-plan §3)."
   },
   {
    "if": {
