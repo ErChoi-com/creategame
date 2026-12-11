@@ -197,11 +197,12 @@ describe('a whole game', () => {
     // exist at the end of every world (were gone in 4 of 6). On this seed actor Prestige, mid and group cash now pass;
     // streamer cash still rises here (it passes in 5 of 6), and the owner HHI fails, as it does in 5 of 6 worlds.
     // 2026-12-11 (studio heads, companies-plan §3.1: companies are run by real producers and executives whose style
-    // moves a studio's habits; overhead's yearly jitter removed): on this seed blockbuster and group cash now rise past
-    // the limit. Across six worlds both pass in 6 of 6 (groups end at $616M, was $1.2B), streamers pass in 6 of 6 (was
-    // 5), owner HHI ends at 0.45 (was 0.63) and fails in 4 of 6 (was 5); mid cash fails in 2 of 6 (passed in 6). This
-    // seed's rise is its ripple, recorded, not tuned to.
-    expect(failed).toEqual(['no creep: actor_affection_mean', 'no runaway money: blockbuster_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
+    // moves a studio's habits, and whose name is made against rivals; overhead's yearly jitter removed): on this seed
+    // actor Prestige, blockbuster and group cash, and gross HHI now fail, and streamer cash passes. Across six worlds
+    // streamers pass in 6 of 6 (was 5), groups end at $833M (was $1.2B) and fail in 2 of 6, owner HHI ends at 0.42 (was
+    // 0.63) and fails in 4 of 6 (was 5), the largest chain in 3 of 6 (was 4); gross HHI now fails in 2 of 6 and mid cash
+    // in 3 of 6: a studio with a strong head stays strong longer. This seed's list is its ripple, recorded, not tuned to.
+    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: blockbuster_cash_per_studio', 'no runaway money: group_cash_per_studio', 'no concentration: gross_hhi', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

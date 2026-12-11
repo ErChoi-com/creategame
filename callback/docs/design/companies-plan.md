@@ -114,8 +114,9 @@ head's: an owner moves that (§3 Taste).
   0–60% more); that chair is then empty.
 - **Moves the culture.** Each year each habit moves `1 − e^(−1/force)` of the way to the head's style; force is a draw
   per head of 3–15 years. A head who stays a decade remakes a studio; one fired after two years barely touches it.
-- **Judged by results.** The studio's usual return against the cost of money makes its head hot or cold, as a lead's
-  year does. A board fires over losses, `loss² × (1 − e^(−tenure/2)) × patience`: never a new head at once, more often
+- **Judged by results.** A head's name is made against rivals: the studio's usual return against the world's usual
+  return (norms.roi) makes its head hot or cold, as a lead's year does. Against the cost of money, nearly every head in
+  a profitable industry only rose, to Prestige 90 and more. A board fires over real losses, against what money costs, `loss² × (1 − e^(−tenure/2)) × patience`: never a new head at once, more often
   the longer the losses run, and patience is the company's own (0.5–1.5).
 - **Replaced by a new owner.** In the year a company is bought, the new owner replaces the head it inherited with
   chance `1 − e^(−2 × gap)`, where gap is how far apart the head's style and the owner's culture are.

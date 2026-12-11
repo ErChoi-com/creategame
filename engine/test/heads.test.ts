@@ -91,6 +91,21 @@ describe('studio heads', () => {
     expect(d.seal().log.toArray().some((e) => e.kind === 'head_left' && e.data.person === h && e.data.reason === 'died')).toBe(true);
   });
 
+  // Guards the frozen-row bug: a closed company's row drops writes (core/store.ts), so its chair could not be cleared
+  // and its head was told they left again every year. They leave once, in the year it closes, and are free after.
+  it('the head of a closed company leaves once, and is free to run another', () => {
+    const d = new WorldDraft(createWorld(17, SMALL));
+    studioHeads(d, 17, START_YEAR, -1);
+    const h = headOf(d.studios, 0);
+    d.studios.set('closed', 0, START_YEAR + 1);
+    for (let y = 1; y <= 4; y++) studioHeads(d, 17, START_YEAR + y, -1);
+    const left = d.field('log').toArray().filter((e) => e.kind === 'head_left' && e.data.studio === 0);
+    expect(left.map((e) => e.data.reason)).toEqual(['closed']);
+    let seats = 0;
+    for (let st = 1; st < d.studios.size; st++) if (isOpen(d.studios, st) && headOf(d.studios, st) === h) seats++;
+    expect(seats).toBeLessThanOrEqual(1);
+  });
+
   it('the company pays its head out of its cash, as income', () => {
     const d = new WorldDraft(createWorld(13, SMALL));
     studioHeads(d, 13, START_YEAR, -1);

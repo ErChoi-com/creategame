@@ -60,11 +60,11 @@ function distance(a: readonly number[], b: readonly number[]): number {
   return a.reduce((sum, x, i) => sum + Math.abs(x - (b[i] ?? 0)), 0) / a.length;
 }
 
-/** How a company's year went for whoever runs it: its usual return on films against the cost of money, -1 to 1.
- * 0 when it has no record (no release yet, or a media group, which makes none). */
-function results(d: WorldDraft, seed: number, studio: number): number {
+/** How a company is doing for whoever runs it, -1 to 1: its usual return on films against a bar. 0 when it has no
+ * record (no release yet, or a media group, which makes none). */
+function results(d: WorldDraft, studio: number, bar: number): number {
   const roi = d.studios.get('usualRoi', studio);
-  return roi === 0 ? 0 : Math.tanh(2 * (roi - (1 + worldBooks(seed).interest)));
+  return roi === 0 ? 0 : Math.tanh(2 * (roi - bar));
 }
 
 /** A head's standing, 0 to 100: what a board reads as their track record and what their pay follows. */
@@ -115,14 +115,16 @@ class HeadsYear {
   private loads: Coordination | null = null;
   constructor(private readonly d: WorldDraft, private readonly seed: number, private readonly year: number, private readonly pid: number) {}
 
-  /** Clear the chairs of heads who are gone, and of closed companies; seat everyone else. */
+  /** Clear the chairs of heads who are gone, and of companies that closed this year; seat everyone else. */
   vacate(): void {
     const { d } = this;
     for (let st = 0; st < d.studios.size; st++) {
       const head = headOf(d.studios, st);
       if (head < 0) continue;
       const flags = d.people.get('flags', head);
-      if (!isOpen(d.studios, st)) this.leave(st, head, 'closed');
+      // A closed company's row is frozen (core/store.ts), so its head stays on it as the record of who ran it last:
+      // they leave in the year it closes (every closure runs before this step) and are never seated again.
+      if (!isOpen(d.studios, st)) { if (d.studios.get('closed', st) === this.year) this.leave(st, head, 'closed'); }
       else if (!(flags & FLAG.alive)) this.leave(st, head, 'died');
       else if (flags & FLAG.retired) this.leave(st, head, 'retired');
       else this.seats.set(head, st);
@@ -134,13 +136,18 @@ class HeadsYear {
     const { d, seed, year } = this;
     const head = headOf(d.studios, st);
     if (head < 0) return;
-    const x = results(d, seed, st);
-    if (x !== 0) {
-      setStat(d, head, 'heat', d.people.get('heat', head) * HEAT_KEEP.lead + HEAT_PER_YEAR * x);
-      setStat(d, head, 'prestige', d.people.get('prestige', head) * PRESTIGE_DECAY + PRESTIGE_PER_YEAR * x);
+    // A name is made against rivals: the head's Heat and Prestige follow how the studio does against the world's
+    // usual return (norms.roi). Scored against the cost of money instead, nearly every head of a profitable industry
+    // only ever rose, to Prestige 90 and more (seed 2112, 2026-12-11). A board fires over real losses: against what
+    // money costs.
+    const usual = d.field('norms')?.roi;
+    const rivals = usual ? results(d, st, usual) : 0;
+    if (rivals !== 0) {
+      setStat(d, head, 'heat', d.people.get('heat', head) * HEAT_KEEP.lead + HEAT_PER_YEAR * rivals);
+      setStat(d, head, 'prestige', d.people.get('prestige', head) * PRESTIGE_DECAY + PRESTIGE_PER_YEAR * rivals);
     }
     const tenure = year - d.studios.get('headSince', st);
-    const loss = Math.max(0, -x);
+    const loss = Math.max(0, -results(d, st, 1 + worldBooks(seed).interest));
     const fire = loss * loss * (1 - Math.exp(-tenure / 2)) * between(seed, st, SALT.patience, PATIENCE);
     const owner = ownerOf(d.studios, st);
     const bought = owner >= 0 && d.studios.get('since', st) === year && tenure > 0;

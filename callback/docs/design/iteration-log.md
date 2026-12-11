@@ -1399,12 +1399,17 @@ them over time; and for overhead to lose its random jitter. companies-plan §3.1
   ranked by track record and fit; a sitting head is poached only for more pay than their loyalty asks. A board fires
   over losses (squared, with grace for a new head, at its own patience); a new owner replaces an inherited head more
   often the further apart their styles are. Each year the culture moves toward the head's style at the head's own pace
-  (3–15 years). Results move the head's Heat and Prestige. Pay is about 1% of what the company runs (`headPay`).
+  (3–15 years). Results against rivals (the world's usual return) move the head's Heat and Prestige. Pay is about 1% of what the company runs (`headPay`).
 - **Overhead.** The ±4-point yearly jitter, a roll with no cause, is gone: the kind's drawn rate on last year's spend.
 Six medium worlds (before → after):
-- Group cash ends at $616M per company (was $1.2B); blockbuster, streamer and group cash pass in 6 of 6.
-- Owner HHI 0.45 (was 0.63), failing 4 of 6 (was 5); largest chain 20.9 (was 23.2), failing 4 of 6.
-- Mid cash fails in 2 of 6 (passed in 6). Top-five newcomers 78 (was 73).
+- Streamers pass in 6 of 6 (were 5). Groups end at $833M per company (was $1.2B), failing 2 of 6; blockbusters fail 2 of 6.
+- Owner HHI 0.42 (was 0.63), failing 4 of 6 (was 5); largest chain 22.0, failing 3 of 6 (was 4).
+- Gross HHI fails in 2 of 6 (passed in 6) and mid cash in 3 of 6: a studio with a strong head stays strong longer.
+- Producers' and executives' prestige: 3% rose and 3% fell (was 1% and 7%).
+- Seed 2112, 40 years: 157 hires, 31 heads fired, 53 replaced by new owners, 9 poached, 33 died; head pay median
+  $0.34M, top $21M. First run showed heads of profitable studios climbing to Prestige 90+ against the cost of money;
+  their name is now made against the world's usual return. Also fixed: a closed company's frozen row kept its head,
+  who was told they left every year.
 Still open: only about one producer in forty runs a company, so most producers' and executives' prestige still never
 moves. The player cannot be hired to run someone else's studio. Producers never retire (life() retires only actors,
 directors and writers), so a head can run a studio into old age.
