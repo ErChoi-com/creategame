@@ -13,6 +13,7 @@ import { rescueStudio } from '../src/game/insolvency.ts';
 import { foundCompany, transferStudio } from '../src/game/company_sale.ts';
 import { yearOf, type World } from '../src/game/world.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
+import { isAbove } from '../src/studio/companies.ts';
 import { Game } from '../src/game/game.ts';
 
 type CashTable = { get(col: 'cash', i: number): number } & ({ count: number } | { size: number });
@@ -41,7 +42,8 @@ describe('money audit: transfers inside the world balance', () => {
   it('a company bought by a group: the buyer pays its owner, or outside shareholders when it was independent', () => {
     for (let seed = 0; seed < 40; seed++) {
       const d = new WorldDraft(w);
-      const target = filmStudios[1]!;
+      // A studio outside the group's own chain: after a year of buyouts (game/buyouts.ts) the group may already own some.
+      const target = filmStudios.find((st) => !isAbove(w.studios, groups[0]!, st) && w.studios.get('closed', st) === 0)!;
       const independent = d.studios.get('owner', target) === 0;
       d.studios.set('cash', groups[0]!, 1e6);
       const before = worldCash(d);

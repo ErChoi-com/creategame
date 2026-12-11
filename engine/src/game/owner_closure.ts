@@ -37,6 +37,7 @@
 import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { isOpen, ownerOf } from '../studio/companies.ts';
+import { makesFilms } from '../studio/studios.ts';
 import { addCash, setCash } from './cash.ts';
 import { Company } from './company.ts';
 import { isPlayerOwned, playerControls, studioActors } from './company_sale.ts';
@@ -253,6 +254,17 @@ function assumeLoan(d: WorldDraft, st: number, owner: number): number {
   return amount;
 }
 
+/** The open film-making company directly under `parent`, other than `except`, with the most cash; -1 if none. */
+function filmMakerUnder(d: WorldDraft, parent: number, except: number): number {
+  const s = d.studios;
+  let best = -1;
+  for (let t = 0; t < s.size; t++) {
+    if (t === except || ownerOf(s, t) !== parent || !isOpen(s, t) || !makesFilms(s.get('kind', t))) continue;
+    if (best < 0 || s.get('cash', t) > s.get('cash', best)) best = t;
+  }
+  return best;
+}
+
 /**
  * The one voluntary closure, shared by the NPC yearly review and the player's CloseCompany
  * action: the same disposition code, not a separate copy. `owner` is the closing studio's
@@ -283,6 +295,9 @@ export function closeSubsidiary(d: WorldDraft, st: number, owner: number, year: 
   let assets = disp.assets;
   let destination = disp.destination;
   if (assets === 'keep' && destination < 0) destination = owner;
+  // A media group makes no films (companies-plan §2), so what it keeps goes to the studio under it that can finish and
+  // release them: its open film-making company with the most cash. With none, there is nowhere to keep them.
+  if (assets === 'keep' && destination >= 0 && !makesFilms(s.get('kind', destination))) destination = filmMakerUnder(d, destination, st);
   if (assets === 'keep' && (destination < 0 || destination === st || !isOpen(s, destination))) {
     // No live destination to keep anything at: sell what can be sold, discard the rest.
     assets = 'sell';

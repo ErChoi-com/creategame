@@ -1251,3 +1251,28 @@ Three careers on scripts/play.ts (seeds 21 franchise/drama_school, 22 voice/stag
 Recorded, not changed: work does not slow with age. Seed 22 still had 22–25 credits a decade in their 80s and
 five films at 90. The cause is part-04 §4.9's rule that age decides which parts, not how many (market.ts
 `ageLeaning`). That rule is the user's call.
+
+## 2026-12-11 — money goes to work (limited audience, expansion)
+
+Six medium worlds over 67 years took a media group from $1.8B to $43B and a streamer from $2.5B to $24B. Profit
+came in from audiences and nothing spent it: the greenlight's cash term (market.ts greenlightExpected) was
+0.7 + 0.4·tanh(cash/start), so cash beyond about twice the start did nothing, and a group's own cash moved only
+when one of its studios ran short. The audience was already limited (seasons.ts audienceRoom and crowdFactor
+split a fixed crowd), so the missing piece was what companies do with money they do not need (user 2026-12-11:
+options 3 and 4, a limited audience and expansion).
+
+- **The slate deploys spare cash.** Above zero the cash term is 0.7 + 0.3·log2(1 + funds), funds being cash plus
+  the studio's share of its parent's cash (`backing`). At the kind's start cash it reads 1.0, as before; each doubling
+  adds 0.3. The crowded market makes over-expansion cost: median returns fall to about break-even (micro films
+  1.11 to 0.96, low 1.05 to 0.98).
+- **Healthy buyouts (companies-plan §4.3)** and **group-funded labels (§4.6)**, game/buyouts.ts.
+- **Bug found by it:** a group that closed a subsidiary and kept its assets took the films and series itself,
+  though a group makes no films. They now go to the group's open film-making company with the most cash, or are
+  sold if it has none (owner_closure.ts).
+
+Six worlds, before → after: group cash per group 42.8B → 26.5B; streamer 23.9B → 11.3B; indie and prestige pass;
+top-five gross share 0.78 → 0.64, with 107 newcomers to the top five against 73; films 211 → 273 (1.15× over
+the run, inside the runaway limit); stars 1.01× → 1.22×; series alive 1.22× → 1.48× (fails in 2 of 6).
+**Not fixed:** group, streamer and mid cash still rise, about half as fast. An industry that makes a profit
+and has no way for money to leave the top of a chain still banks it. The group running cost (§3) is still
+unbuilt.

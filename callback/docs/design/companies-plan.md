@@ -119,6 +119,14 @@ results, so a confident studio holds out and a shaky one sells. Nothing forbids 
 buying. Its growing running cost (§3) and its drift toward one taste make each extra purchase worth
 less to it.
 
+*Built 2026-12-11 (game/buyouts.ts):* once a year, after the owner review, every open NPC company
+with spare cash (cash beyond its payout reserve and its debt; a group keeps no reserve) hears of
+1 + log2(1 + spare / its kind's start cost) companies, rounded down, drawn at random. It bids where its
+gain is clearly more (Company.uncappedBidFor) and only what its spare cash covers, through the one
+sale path, so an independent's price leaves the world to its outside shareholders. The player's
+companies are neither buyers nor targets here. Not built yet: rating a target by the buyer's own
+taste and gaps, and the group running cost that should make each purchase worth less.
+
 ### 4.4 Spin-offs and break-ups
 
 A group whose companies would be worth more alone than with it sells or frees them. The test is
@@ -173,8 +181,10 @@ A new studio opens when the industry has had profitable years against its own re
 there is room: fewer open studios of a kind than the films that kind's market wants.
 Built so far (2026-12-09): room is fewer open studios of a kind than the world began with (rows with
 `founded` 0), and the year's profit is the kind's open studios' film profit that year. One opens per
-kind per year while both hold, founded by outside money at the kind's starting cash through the one
-founding path (`company_sale.ts foundCompany`). Not built yet: a founder person, their taste and
+kind per year while both hold, at the kind's starting cash through the one founding path
+(`company_sale.ts foundCompany`). Since 2026-12-11 the open NPC media group with the most spare cash
+that covers the capital pays for it and owns it (game/buyouts.ts newStudioFunder); with none, outside
+money founds it, independent. Not built yet: a founder person, their taste and
 wealth, founder names. A founder is
 a living producer or director with high standing and money. Their wealth is part of the start-up
 cash, and their taste sets the studio's taste. A rich studio can also launch a group above itself.

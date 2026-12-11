@@ -26,6 +26,7 @@ import { Company } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import { closeStudio, insolvencyDeMinimis, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
 import { ownerReview } from './owner_closure.ts';
+import { healthyBuyouts, newStudioFunder } from './buyouts.ts';
 import { rescueChance, withTendencies } from './tendencies.ts';
 import { techYearStep } from './tech.ts';
 import type { WorldDraft } from './draft.ts';
@@ -660,10 +661,13 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   // closure left. Player-owned subsidiaries are never touched here; the player decides
   // for their own via CloseCompany.
   ownerReview(d, seed);
+  // Healthy buyouts (game/buyouts.ts, companies-plan §4.3): money a company does not need goes looking for work.
+  healthyBuyouts(d, seed, year, pid);
 
   // New companies (companies-plan §4.6): where a kind's films made money this year and it has fewer open studios than
-  // the world began with, new money opens one, into the room a closure left. A kind losing money gets none until it
-  // earns again. Media groups make no films, so only a player founds one.
+  // the world began with, new money opens one, into the room a closure left: a media group's spare cash when one has
+  // enough (game/buyouts.ts), else outside money. A kind losing money gets none until it earns again. Media groups make
+  // no films, so only a player founds one.
   const began = new Map<number, number>();
   const open = new Map<number, number>();
   const made = new Map<number, number>();
@@ -676,7 +680,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     made.set(k, (made.get(k) ?? 0) + (studioProfits[st] ?? 0));
   }
   for (const [k, n] of began) {
-    if (makesFilms(k) && (open.get(k) ?? 0) < n && (made.get(k) ?? 0) > 0) foundCompany(d, k, year, { playerId: -1, cause: -1, seed });
+    if (makesFilms(k) && (open.get(k) ?? 0) < n && (made.get(k) ?? 0) > 0) foundCompany(d, k, year, { playerId: -1, cause: -1, seed, funder: newStudioFunder(d, seed, k) });
   }
 
   let alive = 0;

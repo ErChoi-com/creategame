@@ -862,10 +862,13 @@ export function heatAlignment(taste: readonly number[], heat: readonly number[])
  * nature, shifted by the owner's slate strategy through riskShift), and every other factor
  * is a bounded smooth tilt on that — never a gate, never a force. Each tilt is justified
  * by state the engine already tracks:
- * - cash, 0.7 + 0.4·tanh(cash/startCash), 0.3 to 1.1: a flat-broke studio still greenlights
- *   at 70% of its appetite (borrowing and the yearly shortfall test are what actually stop
- *   it), a full war chest lifts it to ~1.0, and deep in the red it fades toward 0.3 — the
- *   old formula's cash term, kept soft so cash alone never zeroes the count.
+ * - cash, on (cash + backing)/startCash: in the red 0.7 + 0.4·tanh, fading toward 0.3; above
+ *   zero 0.7 + 0.3·log2(1 + funds), so a flat-broke studio still greenlights at 70% of its
+ *   appetite (borrowing and the yearly shortfall test are what actually stop it), one with its
+ *   kind's starting cash at 1.0, and a war chest keeps lifting the slate ever more slowly
+ *   (2026-12-11: the old tanh topped out at 1.1, so cash past twice the start did nothing and
+ *   piled up — groups $1.8B to $43B a studio over 67 years). Backing is the parent's cash shared
+ *   over its film-making companies: a group's money reaches films through its studios.
  * - recent performance, 1 + 0.15·tanh(usualRoi − 1), 0.85 to 1.15: ROI is a ratio with
  *   breakeven at 1.0, so a studio whose films usually pay leans in and one whose films
  *   usually lose leans out. usualRoi 0 is the no-release-yet sentinel, read as neutral.
@@ -905,6 +908,9 @@ export interface GreenlightInputs {
   readonly riskAppetite: number;
   /** Cash $M, after the slate's borrow attempt. */
   readonly cash: number;
+  /** The owner's cash this studio can call on, $M: the parent's cash over the film-making companies it owns, which
+   * internal financing already pays a short subsidiary from. 0 for an independent studio. */
+  readonly backing: number;
   /** Usual film ROI ratio, breakeven 1.0; 0 = no release yet. */
   readonly usualRoi: number;
   /** Present value of the library $M (company_sale.ts studioLibraryValue). */
@@ -926,7 +932,10 @@ export interface GreenlightInputs {
 export function greenlightExpected(x: GreenlightInputs): number {
   if (!(x.filmsPerYear > 0)) return 0;
   const scale = x.startCash > 0 ? x.startCash : 1;
-  const cashFactor = 0.7 + 0.4 * Math.tanh(x.cash / scale);
+  // Spare cash goes to work (companies-plan §4.3): it keeps lifting the slate along a slowing curve, and the crowded
+  // market (seasons.ts crowdFactor) is what makes too many films cost the studio that made them.
+  const funds = (x.cash + Math.max(0, x.backing)) / scale;
+  const cashFactor = funds < 0 ? 0.7 + 0.4 * Math.tanh(funds) : 0.7 + 0.3 * Math.log2(1 + funds);
   const perfFactor = x.usualRoi === 0 ? 1 : 1 + 0.15 * Math.tanh(x.usualRoi - 1);
   const libRatio = Math.max(0, x.libraryValue) / scale;
   const libraryFactor = 0.9 + 0.25 * (libRatio / (1 + libRatio));
@@ -951,6 +960,16 @@ export function slate(d: WorldDraft, seed: number): void {
   // studio's genre is nudged down, never banned, when the parent's slate already
   // covers it (see the genre pick below).
   const pickedByParent = new Map<number, number[]>();
+  // Each parent's cash, shared over the open film-making companies it owns (GreenlightInputs.backing). One pass.
+  const owned = new Map<number, number>();
+  for (let st = 0; st < s.size; st++) {
+    const parent = ownerOf(s, st);
+    if (parent >= 0 && isOpen(s, st) && (STUDIO_KINDS[s.get('kind', st)]?.filmsPerYear ?? 0) > 0) owned.set(parent, (owned.get(parent) ?? 0) + 1);
+  }
+  const backingOf = (st: number): number => {
+    const parent = ownerOf(s, st);
+    return parent >= 0 && isOpen(s, parent) ? Math.max(0, s.get('cash', parent)) / (owned.get(parent) ?? 1) : 0;
+  };
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind || !isOpen(s, st)) continue;
@@ -1028,6 +1047,7 @@ export function slate(d: WorldDraft, seed: number): void {
       startCash: kind.startCash,
       riskAppetite: effectiveRiskAppetite(d, st),
       cash: s.get('cash', st),
+      backing: backingOf(st),
       usualRoi: s.get('usualRoi', st),
       libraryValue: profile().worth,
       debt: s.get('debt', st),

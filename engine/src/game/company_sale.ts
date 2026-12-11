@@ -70,6 +70,9 @@ export interface CompanySaleContext {
    * to the lenders offstage — no seller credit, to the owner company or the player alike. The
    * buyer's payment still happens. */
   readonly collapse?: boolean;
+  /** For a founding with no player: the NPC company that pays the capital and owns the new one (game/buyouts.ts
+   * newStudioFunder), or absent for outside money. */
+  readonly funder?: number;
 }
 
 export type CompanySaleResult = 'sold' | 'declined' | 'cannot_afford' | 'own_studio' | 'loop';
@@ -288,11 +291,13 @@ export function companyStartCost(kind: number): number {
 export function foundCompany(d: CompanyWrites, kind: number, year: number, ctx: CompanySaleContext): number {
   const cost = companyStartCost(kind);
   // With no player (ctx.playerId < 0) the founders are outside investors (companies-plan §4.6): the same capital,
-  // from outside the simulated economy, and the company is independent.
+  // from outside the simulated economy, and the company is independent; or an NPC company (ctx.funder) pays it and
+  // owns the new one.
   const mine = ctx.playerId >= 0;
+  const funder = !mine && ctx.funder !== undefined && ctx.funder >= 0 ? ctx.funder : -1;
   const s = d.studios.add();
   d.studios.set('kind', s, kind);
-  d.studios.set('owner', s, 0);
+  d.studios.set('owner', s, funder + 1);
   d.studios.set('since', s, year);
   d.studios.set('founded', s, year);
   d.studios.set('playerOwned', s, mine ? 1 : 0);
@@ -302,7 +307,8 @@ export function foundCompany(d: CompanyWrites, kind: number, year: number, ctx: 
   for (const track of ['techDist', 'techProd', 'techMkt', 'techMerch'] as const) d.studios.set(track, s, TECH_START);
   setCash(d, 'studio', s, cost);
   if (mine) addCash(d, 'person', ctx.playerId, -cost);
-  d.emit('company_founded', mine ? [ctx.playerId] : [], { studio: s, kind, cost }, ctx.cause >= 0 ? [ctx.cause] : []);
+  if (funder >= 0) addCash(d, 'studio', funder, -cost);
+  d.emit('company_founded', mine ? [ctx.playerId] : [], { studio: s, kind, cost, ...(funder >= 0 ? { owner: funder } : {}) }, ctx.cause >= 0 ? [ctx.cause] : []);
   return s;
 }
 

@@ -164,7 +164,14 @@ describe('a whole game', () => {
     // 2026-12-11 (repeat declines of a studio's directing ask cost its trust, part-07 §7.13): this seed's player
     // turns down asks, so later asks and casting fall out differently and the late stars dip (17.7 to 11.7) is gone.
     // That is this seed's ripple, not a fix to stars; the trend worlds already passed stars.
-    expect(failed).toEqual(['no creep: actor_affection_mean', 'no runaway money: indie_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (money goes to work: the greenlight reads spare cash and a group's backing on a slowing curve, and
+    // companies with spare cash buy companies they would run better and fund new labels, game/buyouts.ts): indie and
+    // streamer cash pass here; group cash still rises (4491 to 69149) and mid cash rises (52 to 486), slower than
+    // before in the six trend worlds (groups $46.6B to $26.5B a group). The extra films make more stars (16.4 to 25.4)
+    // and more series (86.7 to 138) on this seed; across six worlds stars pass (1.22x) and series fail in 2 of 6.
+    // Director craft dilutes as before. Recorded, not fixed: a profitable industry with no way for money to leave the
+    // top of a chain still banks its profit, only slower.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

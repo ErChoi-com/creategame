@@ -51,7 +51,7 @@ describe('a broke studio with no credit cuts its slate (game/market.ts greenligh
   // Guards the bankruptcy-cleanout retrenchment, now carried by the greenlight decision:
   // a studio that is broke and cannot borrow cuts its slate on a smooth slope, never to a
   // flat 30% floor it borrows to fill, and never by a gate.
-  const healthy: GreenlightInputs = { filmsPerYear: 8, startCash: 20, riskAppetite: 1, cash: 20, usualRoi: 1, libraryValue: 20, debt: 0, creditLimitRemaining: 20, borrowingRate: 0.065, baseRate: 0.065, heatAlignment: 1, prestige: 0 };
+  const healthy: GreenlightInputs = { filmsPerYear: 8, startCash: 20, riskAppetite: 1, cash: 20, backing: 0, usualRoi: 1, libraryValue: 20, debt: 0, creditLimitRemaining: 20, borrowingRate: 0.065, baseRate: 0.065, heatAlignment: 1, prestige: 0 };
   const broke = (overdraft: number): number => greenlightExpected({ ...healthy, cash: -overdraft, debt: 20, creditLimitRemaining: 0, borrowingRate: 0.2, libraryValue: 2 });
   it('the count falls smoothly with the overdraft against the studio\u2019s own scale', () => {
     expect(broke(0)).toBeLessThan(greenlightExpected(healthy));

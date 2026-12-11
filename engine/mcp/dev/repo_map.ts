@@ -75,7 +75,7 @@ export const AREAS: Area[] = [
     keywords: ['studio', 'tendencies', 'risk', 'taste', 'relationship', 'business', 'greenlight'],
     paths: ['callback/engine/studio/', 'callback/engine/simulation/_relationships.py', 'engine/src/studio/'],
     design: [D + 'part-08-the-studio.md'],
-    testWords: ['studios', 'companies', 'company', 'studio_economy', 'overhead', 'trends', 'genre_studio', 'tendencies', 'relationships', 'owner', 'money_audit', 'film_sale', 'bankruptcy', 'tech'],
+    testWords: ['studios', 'companies', 'company', 'studio_economy', 'overhead', 'trends', 'genre_studio', 'tendencies', 'relationships', 'owner', 'money_audit', 'film_sale', 'bankruptcy', 'tech', 'buyouts'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"studio", id:<id>}', for: 'one studio\'s tendencies, slate and director jail' },
     ],
