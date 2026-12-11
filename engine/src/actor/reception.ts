@@ -30,6 +30,19 @@ export interface ReceptionInputs {
   readonly window?: number;
   /** Animated (animation.ts): the opening is driven by brand/franchise demand, not one voice star's draw. False or omitted = live action. */
   readonly isAnimation?: boolean;
+  /** What the film is adapted from brings (game/production.ts): a built-in audience, in audience points. 0 or omitted = an original screenplay. */
+  readonly adaptationAudience?: number;
+  /** What the film is adapted from risks (game/production.ts): critics judging the fidelity, in critic points. 0 or omitted = an original screenplay. */
+  readonly adaptationCritic?: number;
+  /** What rushing back after the last film costs (game/production.ts, director/development.ts restFatigue): quality points lost to too little rest. 0 or omitted = rested. */
+  readonly fatigue?: number;
+  /** Effective budget after the releasing studio's production tech (game/tech.ts): what
+   * of the budget reaches the screen. Omitted = the nominal budget, as before. */
+  readonly effBudget?: number;
+  /** Effective marketing share after the releasing studio's marketing tech, against the
+   * effective budget: what the campaign actually delivers as awareness. Omitted = the
+   * nominal share passed to expectedOpening / resolveReception. */
+  readonly effMarketingShare?: number;
 }
 
 export interface Reception {
@@ -69,6 +82,9 @@ export function calculateRightsShare(
   distributionLeverage?: number,
   legs?: number,
   noise?: number,
+  /** Extra share from the releasing studio's distribution tech (game/tech.ts
+   * techRightsBonus), already scaled by budget level. 0 = no tech, as before. */
+  techBonus?: number,
 ): number;
 export function calculateRightsShare(
   genre: string,
@@ -80,6 +96,7 @@ export function calculateRightsShare(
   param2?: number,
   param3 = 0,
   param4 = 0,
+  techBonus = 0,
 ): number {
   let budget: number;
   let leverage: number;
@@ -105,7 +122,7 @@ export function calculateRightsShare(
   // Theatrical run dynamics: front-loaded runs (legs < 2.5) preserve higher early-week studio rental shares,
   // whereas leggy runs (legs > 2.5) shift late-stage gross toward theater exhibitors.
   const runDynamics = clamp(0.04 * (2.5 - legs) / 2.0, -0.05, 0.05);
-  const raw = leverage + budgetScale + runDynamics + noise;
+  const raw = leverage + budgetScale + runDynamics + noise + techBonus;
   return Math.round(clamp(raw, 0.45, 0.75) * 1000) / 1000;
 }
 
@@ -166,16 +183,21 @@ export function calculateMarketingShare(
  * The expected opening, before luck (part-09 §9.5, "The opening and its forecast"). The one home of this
  * number: releases, studio sequel decisions and sale prices all read it.
  */
-export function expectedOpening(i: Pick<ReceptionInputs, 'budget' | 'starPower' | 'demand' | 'series' | 'window' | 'isAnimation'>, marketingShare?: number): number {
+export function expectedOpening(i: Pick<ReceptionInputs, 'budget' | 'effBudget' | 'effMarketingShare' | 'starPower' | 'demand' | 'series' | 'window' | 'isAnimation'>, marketingShare?: number): number {
   // If marketingShare is explicitly passed, opening reflects promotional awareness:
   // heavily promoted films gain an opening lift (up to +12%), while dumped films open softer.
   // When marketingShare is omitted (parity test vectors), mktFactor is exactly 1.0.
-  const mktFactor = marketingShare !== undefined ? clamp(Math.pow(marketingShare / MARKETING_SHARE, 0.25), 0.82, 1.18) : 1.0;
+  // The effective share (after the studio's marketing tech, game/tech.ts) is what the
+  // campaign actually delivers; the passed share is the nominal one. Likewise the reach
+  // runs on the effective budget (after production tech), not the nominal one.
+  const share = i.effMarketingShare ?? marketingShare ?? MARKETING_SHARE;
+  const mktFactor = marketingShare === undefined && i.effMarketingShare === undefined ? 1.0 : clamp(Math.pow(share / MARKETING_SHARE, 0.25), 0.82, 1.18);
   // Animated: star power barely moves the opening, demand moves it more — same total weight
   // (0.001 + 0.009 = 0.005 + 0.005), a different mix, not a bigger opening.
   const starCoef = i.isAnimation ? ANIMATION_OPENING_STAR_POWER_COEF : LIVE_OPENING_STAR_POWER_COEF;
   const demandCoef = i.isAnimation ? ANIMATION_OPENING_DEMAND_COEF : LIVE_OPENING_DEMAND_COEF;
-  const reach = i.budget * (0.92 + starCoef * i.starPower + demandCoef * i.demand) * Math.pow(Math.max(i.budget, 0.01) / 30, -0.1);
+  const budget = i.effBudget ?? i.budget;
+  const reach = budget * (0.92 + starCoef * i.starPower + demandCoef * i.demand) * Math.pow(Math.max(budget, 0.01) / 30, -0.1);
   const s = i.series;
   // A series opens partly on the people it already has: a blend of what the money reaches and what the record shows.
   const base = s && s.weight > 0 && s.record > 0 ? Math.pow(reach, 1 - s.weight) * Math.pow(s.record, s.weight) : reach;
@@ -208,9 +230,13 @@ export function resolveReception(
   marketingShare?: number,
 ): Reception {
   const postLuck = 52 + 14 * z[0];
-  const quality = clamp(0.31 * i.script + 0.22 * i.directorSkill + 0.29 * i.craft + 0.08 * productionValue(i.budget) + 0.1 * postLuck, 0, 100);
-  const critic = clamp(quality + (GENRE_CRITIC_BIAS[i.genre] ?? 0) + 0.1 * (i.directorPrestige - 50) - i.staleness + 4.6 * z[1], 0, 100);
-  const audience = clamp(0.62 * quality + 0.17 * i.demand + 0.11 * i.starPower + 0.06 * (100 - quality) + 4.5 * z[2], 0, 100);
+  // Quality reads the effective budget (after the studio's production tech): what
+  // actually reached the screen. The cash side below stays nominal — the studio paid
+  // the full budget and the full marketing, and the profit accounts for that.
+  const perfBudget = i.effBudget ?? i.budget;
+  const quality = clamp(0.31 * i.script + 0.22 * i.directorSkill + 0.29 * i.craft + 0.08 * productionValue(perfBudget) + 0.1 * postLuck - (i.fatigue ?? 0), 0, 100);
+  const critic = clamp(quality + (GENRE_CRITIC_BIAS[i.genre] ?? 0) + 0.1 * (i.directorPrestige - 50) - i.staleness + (i.adaptationCritic ?? 0) + 4.6 * z[1], 0, 100);
+  const audience = clamp(0.62 * quality + 0.17 * i.demand + 0.11 * i.starPower + 0.06 * (100 - quality) + (i.adaptationAudience ?? 0) + 4.5 * z[2], 0, 100);
   const mShare = marketingShare ?? MARKETING_SHARE;
   const marketing = mShare * i.budget;
   const opening = expectedOpening(i, marketingShare) * (i.miss ?? 1);

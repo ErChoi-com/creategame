@@ -689,12 +689,13 @@ describe('lean replies over stdio', () => {
   }, 60_000);
 
   // Bug guard: the tool list is sent with every request, so what it costs is a budget.
+  // 2026-12-10 (adaptations + time package): 9,000 → 9,100 for perform's new source parameter.
   it('keeps the tool list small', async () => {
     const { server } = await import('../mcp/play/server.ts');
     const size = () => JSON.stringify((server.handle({ method: 'tools/list' }) as any).tools).length;
     try {
       server.lazy('');
-      expect(size()).toBeLessThan(9_000);
+      expect(size()).toBeLessThan(9_100);
       server.lazy('directing');
       expect(size()).toBeLessThan(13_000);
     } finally { server.enableAll(); }

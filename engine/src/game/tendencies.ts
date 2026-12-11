@@ -119,7 +119,7 @@ export function addTendencies(t: PlayerTendencies, add: Partial<PlayerTendencies
 
 /**
  * Credit: each late payment multiplies the history factor by 0.95 (capped at 20 counted) and
- * adds 0.02 to the rate multiplier (capped at 10 counted). A borrower who always pays on
+ * adds 0.05 to the rate multiplier (capped at 20 counted). A borrower who always pays on
  * time pays the clean rate the debt system already gives; one who misses and repays anyway
  * now pays for the misses too. Applied in game/debt.ts, which owns the formulas.
  */
@@ -127,7 +127,7 @@ export function latePaymentHistoryFactor(latePayments: number): number {
   return Math.pow(0.95, clamp(latePayments, 0, 20));
 }
 export function latePaymentRateAdd(latePayments: number): number {
-  return 0.02 * clamp(latePayments, 0, 10);
+  return 0.05 * clamp(latePayments, 0, 20);
 }
 
 /**
@@ -202,4 +202,42 @@ export function rewriteDrag(rewrites: number): number {
  */
 export function flipReluctance(flips: number): number {
   return 0.02 * clamp(flips, 0, 10);
+}
+
+/**
+ * Rescue (companies-plan §3 "Down"): −1 (always let close) to +1 (always rescued) from
+ * an owner's own STUDIOS counters (ownerRescues / ownerLetClose), 0 with no history
+ * (neutral). The lean, and the chance below, are the same shape as the loops above:
+ * counts of things done, fed back as a shift to a percentage chance, never a verdict.
+ */
+export function rescueLean(rescues: number, letClose: number): number {
+  const n = rescues + letClose;
+  // (rescues − letClose) / n is already in [−1, 1] for counts ≥ 0, so no clamp is needed.
+  return n > 0 ? (rescues - letClose) / n : 0;
+}
+
+/**
+ * The chance an owner that CAN pay an insolvency gap (cash and library both cover it —
+ * affordability stays a hard gate, as companies-plan §3) actually pays it. Base 0.85:
+ * an owner with no history usually pays a gap it can afford, as the old deterministic
+ * rule did. The lean shifts it by up to ±0.10 — a rescuer pays about 95% of the time,
+ * an owner that has only ever let studios close about 75% — and luck stays on top:
+ * neither ever always pays nor always lets close. Applied in yearly.ts.
+ */
+export function rescueChance(rescues: number, letClose: number): number {
+  // 0.85 ± 0.10 × a lean in [−1, 1] is already in [0.75, 0.95], so no clamp is needed:
+  // neither a lifelong rescuer nor a lifelong closer ever always pays or always lets close.
+  return 0.85 + 0.10 * rescueLean(rescues, letClose);
+}
+
+/**
+ * Distressed sale: a seller deep in its own defaults holds a company less hard —
+ * reluctance falls 0.02 per default on the seller's own record (STUDIOS debtDefaults,
+ * a counter the engine already tracks), capped at 10 counted (−0.20). The same
+ * 0.02-per-count shape as flipReluctance, in the other direction: a seller that has
+ * defaulted ten times is that much readier to let a subsidiary go. Applied in
+ * Company.saleChanceAt.
+ */
+export function distressSaleShift(defaults: number): number {
+  return 0.02 * clamp(defaults, 0, 10);
 }

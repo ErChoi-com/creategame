@@ -24,8 +24,8 @@ describe('debt formulas hold for every profile', () => {
     bounded(creditLimit, profile, { lo: () => 0 });
   });
 
-  it('the history factor stays within 0.1-1.25', () => {
-    bounded(historyFactor, profile, { lo: () => 0.1, hi: () => 1.25 });
+  it('the history factor stays within 0-1.25', () => {
+    bounded(historyFactor, profile, { lo: () => 0, hi: () => 1.25 });
   });
 
   it('a yearly rate stays within 3%-30%', () => {

@@ -16,12 +16,15 @@ import { canFileBankruptcy, SPENDING_MIN } from '../life/money.ts';
 import { acceptChance, type Job, type Terms } from '../life/team.ts';
 import { ensure, nudge, slotsOf, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { makesFilms, sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
-import { isAbove, isOpen } from '../studio/companies.ts';
+import { isAbove, isOpen, ownerOf } from '../studio/companies.ts';
 import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
 import { buyoutRefusalChance } from '../genre/franchise.ts';
 import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { bestBuyerForStudio, buyableStudio, companyBidUncapped, companyStartCost, foundCompany, isPlayerOwned, reparentStudio, studioActors, transferStudio } from './company_sale.ts';
 import { Company } from './company.ts';
+import { studioShortfall } from './insolvency.ts';
+import { closeSubsidiary, type AssetDisposition } from './owner_closure.ts';
+import { investTech, playerTechInvestPrice } from './tech.ts';
 import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
 import { personName, studioName } from '../core/names.ts';
 import { money } from '../story/money.ts';
@@ -37,6 +40,7 @@ import { addCash, setCash, earn } from './cash.ts';
 import { borrow, creditLimit, negotiateLoan, personProfile, planAcquisitionBorrow, repay, scheduledPayment, studioProfile, writeOffDebt } from './debt.ts';
 import { addTendencies, companyFlips, failedFiringExtraMomentum, fireRate, type PlayerTendencies } from './tendencies.ts';
 import { worldBooks } from '../studio/books.ts';
+import { drawSourcePop, optionMomentum, rightsCost, SOURCE_NAMES, SOURCE_POPS, sourceCode, type SourceName } from '../genre/adaptation.ts';
 import { addStat } from './stats.ts';
 import { bookQuarters } from './calendar.ts';
 import { addRole, livingWith, setAgent } from './identity.ts';
@@ -67,8 +71,8 @@ function recordBudgetChoice(d: WorldDraft, budget: number): void {
   if (budget > 0) tally(d, { budgetLogSum: Math.log10(budget), budgetN: 1 });
 }
 
-/** The most quarters quartersFor gives a film. */
-const LONGEST_SHOOT = 3;
+/** The most quarters quartersFor gives a film: 2 since the time package capped shoots. */
+const LONGEST_SHOOT = 2;
 
 /** `booked` is a u16: one bit for each of the next sixteen quarters. */
 const BOOKED_BITS = 16;
@@ -508,7 +512,7 @@ export class SelfFinanceFilm extends BudgetAction {
   constructor(readonly budget: number | null, readonly animated = false) { super(); this.id = animated ? 'pitch:self_finance:animated' : 'pitch:self_finance'; }
   override cost(): Cost { return { quarters: 1, money: this.budget ?? 0 }; }
   override blocked(w: World): string | null {
-    return noRoomForFilm(w) ?? shortOfCash(w, this.budget);
+    return noRoomForFilm(w) ?? shortOfCash(w, this.budget) ?? (hasOpenStudio(w) ? null : 'No studio is open to put it out.');
   }
   describe(w: World): ActionView {
     const cash = w.people.get('cash', w.player.id);
@@ -521,9 +525,16 @@ export class SelfFinanceFilm extends BudgetAction {
   apply(d: WorldDraft, r: Rng): void {
     const budget = this.budget!;
     const i = player(d).id;
+    // No outlet at all (every studio closed): outletFor falls through to studio 0, which
+    // is closed, so newFilm would return -1 — refuse before charging or booking, so no
+    // phantom film -1 is ever directed, calendared or booked.
+    const studio = outletFor(d, r, budget);
+    if (!isOpen(d.studios, studio)) {
+      d.emit('pitched', [i], { scale: 'self_finance', budget, success: false, film: -1, reason: 'no_outlet' });
+      return;
+    }
     book(d, 1);
     // Nobody has to be talked into paying: someone only has to put it out, and the ones who handle films this size do.
-    const studio = outletFor(d, r, budget);
     addCash(d, 'person', i, -budget);
     const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, false, this.animated);
     recordBudgetChoice(d, budget);
@@ -570,6 +581,10 @@ export class SelfFinanceSequel extends BudgetAction {
     book(d, 1);
     addCash(d, 'person', i, -budget);
     const film = newSequel(d, r, k, budget, this.kind, false);
+    // Unreachable via blocked() — a series you own makes its sequel with no studio behind
+    // it when its studio has closed (newSequel studio -1) — but a -1 here must never be
+    // directed, calendared or booked: refund the budget and stop.
+    if (film < 0) { addCash(d, 'person', i, budget); return; }
     recordBudgetChoice(d, budget);
     d.films.set('director', film, i);
     d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS.selfFinanced | FILM_FLAGS.finalCut);
@@ -722,6 +737,99 @@ export class SellCompany extends WorldAction {
   }
 }
 
+/**
+ * Close a studio you own, at any time — the player's half of the NPC loss-cutting in
+ * yearly.ts: an insolvent NPC studio is now offered for distressed sale before it closes,
+ * so the player can likewise cut a studio of theirs on purpose, through the same
+ * closeSubsidiary the NPC yearly review uses (game/owner_closure.ts), with the same
+ * consequences and the same choices. Unlike LetStudioClose (insolvency.ts), which only
+ * answers an insolvency ask, this needs no shortfall: a solvent but losing studio can be
+ * cut on purpose. The disposition defaults to keeping the assets at the studio's owner
+ * and letting that owner assume the debt; a studio you own directly has no parent to keep
+ * anything or assume anything, so a keep there falls back to selling what can be sold
+ * and leaving the debt to closure resolution — the old closeStudio behaviour. It counts
+ * as a let-close on the owner's row only when the studio had an NPC owner, which a studio
+ * of yours never does.
+ */
+export class CloseCompany extends WorldAction {
+  readonly key = 'close_company';
+  readonly id: string;
+  constructor(
+    readonly studio: number,
+    readonly disposition: AssetDisposition = 'keep',
+    readonly destination: number = -1,
+    readonly assumeDebt: boolean = true,
+  ) { super(); this.id = `company:close-now:${studio}`; }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio)) return 'Not yours to close.';
+    if (!isOpen(w.studios, this.studio)) return 'It is already closed.';
+    return null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
+    const owner = ownerOf(w.studios, this.studio);
+    return {
+      id: this.id, group: 'company', label: `Close ${name}`,
+      detail: `Close ${name} on purpose: its unmade films fall through, its series and companies under it are ${this.disposition === 'keep' && owner >= 0 ? `kept by ${studioName(w.seed, owner)}` : this.disposition === 'keep' ? 'sold or ended' : this.disposition === 'sell' ? 'sold or ended' : 'ended or freed'}, its library (worth about ${money(worth)} against ${money(debt)} owed) ${this.disposition === 'keep' && owner >= 0 ? 'moves with them' : 'is discarded'}${this.assumeDebt && owner >= 0 ? `, and ${studioName(w.seed, owner)} takes on its debt` : ', and its debt is left to closure resolution'}. A costly studio you would rather cut than sell.`,
+      cost: 'free',
+    };
+  }
+  apply(d: WorldDraft): void {
+    if (!isPlayerOwned(d.studios, this.studio) || !isOpen(d.studios, this.studio)) return;
+    const owner = ownerOf(d.studios, this.studio);
+    closeSubsidiary(d, this.studio, owner, yearOf(d.field('q')), d.field('seed'), {
+      assets: this.disposition,
+      destination: this.destination,
+      assumeDebt: owner >= 0 && this.assumeDebt,
+    });
+  }
+}
+
+/**
+ * Invest in a studio's tech (game/tech.ts): the same spend an NPC studio's yearly
+ * books make, on the same terms — half the kind's starting cash, split across
+ * distribution, production, marketing and merchandising (lowest track first), about
+ * +0.25 on each track when all four have room. A studio that never invests decays
+ * a little every year the world moves on, so this is maintenance as much as
+ * improvement: better rights share, films that perform at their full budget and
+ * marketing, stronger merch. The cash comes from the studio, not from you.
+ */
+export class InvestTech extends WorldAction {
+  readonly key = 'invest_tech';
+  readonly id: string;
+  constructor(readonly studio: number) { super(); this.id = `company:invest-tech:${studio}`; }
+  private price(studios: { get(c: 'kind', i: number): number }): number {
+    return playerTechInvestPrice(STUDIO_KINDS[studios.get('kind', this.studio)]?.startCash ?? 0);
+  }
+  override cost(): Cost { return { quarters: 0, money: 0 }; }
+  override blocked(w: World): string | null {
+    if (!isPlayerOwned(w.studios, this.studio)) return 'Not your studio.';
+    if (!isOpen(w.studios, this.studio)) return 'It is already closed.';
+    const price = this.price(w.studios);
+    if (w.studios.get('cash', this.studio) < price) return `Your studio only has ${money(w.studios.get('cash', this.studio))}.`;
+    return null;
+  }
+  describe(w: World): ActionView {
+    const name = studioName(w.seed, this.studio);
+    const t = w.studios;
+    const tech = (c: 'techDist' | 'techProd' | 'techMkt' | 'techMerch'): string => `${Math.round(t.get(c, this.studio) * 100)}%`;
+    return {
+      id: this.id, group: 'company', label: `Invest in tech at ${name}`,
+      detail: `Spend ${money(this.price(w.studios))} from ${name}'s cash on distribution, production, marketing and merchandising tech (about +0.25 on each track that has room): a bigger share of the gross, films that perform at their full budget and marketing, stronger merch. Tech decays every year, so a studio that stops investing falls behind. Current levels — distribution ${tech('techDist')}, production ${tech('techProd')}, marketing ${tech('techMkt')}, merchandising ${tech('techMerch')}. Studio cash: ${money(w.studios.get('cash', this.studio))}.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft): void {
+    if (!isPlayerOwned(d.studios, this.studio) || !isOpen(d.studios, this.studio)) return;
+    const price = this.price(d.studios);
+    if (d.studios.get('cash', this.studio) < price) return;
+    addCash(d, 'studio', this.studio, -price);
+    investTech(d, this.studio, price);
+  }
+}
+
 /** Have one of your studios buy another studio outright, with the buyer's own cash, at the price-scaled chance in company_sale.ts. A studio short on cash may borrow the shortfall to its uncapped bid under the shared debt rules (game/debt.ts planAcquisitionBorrow): gain at least 1.1, utilisation under 50%, debt service covered by library plus film profit, at most one acquisition borrow a studio per year, and a score against the studio's goal that learns from past buys. A failed sale repays the borrowed cash at once, the same quarter, with no interest for the idle period. */
 export class AcquireCompany extends WorldAction {
   readonly key = 'acquire_company';
@@ -853,6 +961,10 @@ export class StudioFilm extends BudgetAction {
     const budget = this.budget!;
     const i = player(d).id;
     const studio = this.studio;
+    // Unreachable via blocked() — closeStudio clears playerOwned, so a closed studio is
+    // never yours to greenlight at — but a -1 from newFilm must never be directed,
+    // calendared or booked: stop before charging the studio or booking the quarter.
+    if (!isOpen(d.studios, studio)) return;
     book(d, 1);
     addCash(d, 'studio', studio, -budget);
     const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, true, this.animated);
@@ -1149,23 +1261,40 @@ export class OwnerSetStrategy extends WorldAction {
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
     if (!isPlayerOwned(w.studios, this.studio)) return 'Not your studio.';
-    if (!makesFilms(w.studios.get('kind', this.studio))) return 'A media group has no slate to steer.';
+    // A media group has no slate of its own, but its strategy is the strategy of the
+    // studios under it: setting it fans out to every film-making subsidiary below.
     // riskShift is stored as f32, so compare at that precision: 0.2 reads back as 0.2000000030.
+    if (!makesFilms(w.studios.get('kind', this.studio))) {
+      const subs = Company.forRow(w, this.studio).subsidiaries.filter((c) => c.makesFilms);
+      if (subs.length === 0) return 'A media group with no studios has no slate to steer.';
+      if (subs.every((c) => w.studios.get('riskShift', c.id) === Math.fround(this.shift))) return 'That is already its strategy.';
+      return null;
+    }
     if (w.studios.get('riskShift', this.studio) === Math.fround(this.shift)) return 'That is already its strategy.';
     return null;
   }
   describe(w: World): ActionView {
     const name = studioName(w.seed, this.studio);
     const word = this.shift > 0 ? 'bolder' : this.shift < 0 ? 'more cautious' : 'back to its usual appetite';
+    const isGroup = !makesFilms(w.studios.get('kind', this.studio));
     return {
       id: this.id, group: 'company', label: `Set ${name} ${word}`,
-      detail: `Moves its risk appetite by ${this.shift > 0 ? '+' : ''}${this.shift}: a bolder studio greenlights harder packages and gives a troubled project more rope, a cautious one waits for safer packages and pulls the plug sooner. Genre taste, marketing and distribution stay its own.`,
+      detail: isGroup
+        ? `Sets the same strategy at every studio under ${name}: moves each one's risk appetite by ${this.shift > 0 ? '+' : ''}${this.shift}. A bolder studio greenlights harder packages and gives a troubled project more rope, a cautious one waits for safer packages and pulls the plug sooner. Genre taste, marketing and distribution stay each studio's own.`
+        : `Moves its risk appetite by ${this.shift > 0 ? '+' : ''}${this.shift}: a bolder studio greenlights harder packages and gives a troubled project more rope, a cautious one waits for safer packages and pulls the plug sooner. Genre taste, marketing and distribution stay its own.`,
       cost: 'free',
     };
   }
   apply(d: WorldDraft): void {
+    // A group's strategy fans out to its film-making subsidiaries (and is recorded on
+    // the group's own row too, so its status shows what its studios run); a studio's
+    // strategy is just its own.
+    const targets = makesFilms(d.studios.get('kind', this.studio))
+      ? [this.studio]
+      : Company.forRow(d, this.studio).subsidiaries.filter((c) => c.makesFilms).map((c) => c.id);
+    for (const t of targets) d.studios.set('riskShift', t, this.shift);
     d.studios.set('riskShift', this.studio, this.shift);
-    d.emit('strategy_set', [player(d).id], { studio: this.studio, riskShift: this.shift });
+    d.emit('strategy_set', [player(d).id], { studio: this.studio, riskShift: this.shift, ...(targets.length > 1 ? { subsidiaries: targets } : {}) });
   }
 }
 
@@ -1250,6 +1379,62 @@ export class PolishScript extends WorldAction {
     const moved = changeScript(d, this.film, gain);
     setMomentum(d, this.film, clamp(f.get('momentum', this.film) + 0.12, 0.1, 0.98));
     d.emit('script_note', [i], { film: this.film, choice: 'polish', scriptDelta: Math.round(moved), goodwillDelta: 0 });
+  }
+}
+
+
+
+/** Option a source for a film of yours still in development (part-09 §9.4): you name the source, pay the rights ceiling from your own money, and the project gains momentum from the source's pull. The source is named when you perform it, like a budget — ChoiceView.source. */
+export class OptionSource extends WorldAction {
+  readonly key = 'option_source';
+  readonly id: string;
+  constructor(readonly film: number, readonly source: string | null = null) { super(); this.id = `develop:option:${film}`; }
+  override cost(): Cost { return { quarters: 1, money: 0 }; }
+  override blocked(w: World): string | null {
+    const f = w.films;
+    if (f.get('stage', this.film) !== STAGE.development || f.get('director', this.film) !== w.player.id) {
+      return 'Project is no longer in development.';
+    }
+    if (f.get('franchise', this.film) >= 0) return 'A franchise film already has its source.';
+    if (f.get('source', this.film) !== 0) return 'This film already has a source.';
+    if (this.source !== null && !(SOURCE_NAMES as readonly string[]).includes(this.source)) return `No such source: ${this.source}.`;
+    if (!freeNow(w)) return bookedWhy(w);
+    if (this.source !== null) {
+      const cost = rightsCost(this.source as SourceName, f.get('budget', this.film));
+      if (w.people.get('cash', w.player.id) < cost) return `Requires ${money(cost)} in personal cash for the rights.`;
+    }
+    return null;
+  }
+  describe(w: World): ActionView {
+    const title = titleOf(w, this.film);
+    const budget = w.films.get('budget', this.film);
+    if (this.source === null) {
+      const prices = SOURCE_NAMES.map((s) => `${s} ${money(rightsCost(s, budget))}`).join(', ');
+      return {
+        id: this.id, group: 'directing', label: `Option a source for ${title}`,
+        detail: `Name the source to adapt: ${prices}. The rights come from your own money and take a quarter; the source's following joins the project.`,
+        cost: costWords(this.cost()),
+      };
+    }
+    const source = this.source as SourceName;
+    return {
+      id: this.id, group: 'directing', label: `Option the ${source} rights for ${title}`,
+      detail: `Option the ${source} rights for ${title} for ${money(rightsCost(source, budget))} of your own money. The source's following joins the project.`,
+      cost: costWords(this.cost()),
+    };
+  }
+  apply(d: WorldDraft, r: Rng): void {
+    const source = this.source as SourceName;
+    const i = player(d).id;
+    const f = d.films;
+    book(d, 1);
+    const cost = rightsCost(source, f.get('budget', this.film));
+    addCash(d, 'person', i, -cost);
+    const pop = drawSourcePop(r);
+    f.set('source', this.film, sourceCode(source));
+    f.set('sourcePop', this.film, SOURCE_POPS.indexOf(pop));
+    setMomentum(d, this.film, clamp(f.get('momentum', this.film) + optionMomentum(source), 0.1, 0.98));
+    d.emit('optioned', [i], { film: this.film, source, popularity: pop, cost: Math.round(cost * 1000) / 1000 });
   }
 }
 
@@ -1355,6 +1540,12 @@ export class AttachStar extends WorldAction {
   }
 }
 
+/** Whether any studio is open to put a film out (outletFor's filter, without the pick). */
+function hasOpenStudio(w: World | WorldDraft): boolean {
+  for (let s = 0; s < w.studios.count; s++) if (isOpen(w.studios, s)) return true;
+  return false;
+}
+
 /** A studio that puts out a film of this size, picked among those that make films that size (a media group makes none). */
 function outletFor(d: WorldDraft, r: Rng, budget: number): number {
   const outlets: [string, number][] = [];
@@ -1378,11 +1569,19 @@ export class CallInFavour extends WorldAction {
   }
   apply(d: WorldDraft, r: Rng): void {
     const i = player(d).id;
-    const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
-    changeOwed(d.edges, row, -1);
     const p = d.people;
     const budget = Math.exp(r.uniform(Math.log(1), Math.log(15)));
-    const film = newFilm(d, r, outletFor(d, r, budget), r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), budget);
+    // No outlet at all (every studio closed): outletFor falls through to studio 0, which
+    // is closed, so newFilm would return -1 — refuse before spending the favour, so no
+    // phantom film -1 is ever directed or booked for them.
+    const outlet = outletFor(d, r, budget);
+    if (!isOpen(d.studios, outlet)) {
+      d.emit('favour_called', [i, this.from], { from: this.from, film: -1 });
+      return;
+    }
+    const row = ensure(d.edges, this.from, i, yearOf(d.field('q')));
+    changeOwed(d.edges, row, -1);
+    const film = newFilm(d, r, outlet, r.chance(0.5) ? 'indie' : 'prestige', topIndex(Array.from({ length: 10 }, (_, k) => p.get(`g${k}` as Col, this.from))), budget);
     d.films.set('director', film, this.from);
     bookQuarters(d, this.from, bookingMask(d.field('q'), d.films.get('start', film), d.films.get('quarters', film)));
     d.films.set('reserved', film, i);
@@ -1554,7 +1753,7 @@ export class Refocus extends WorldAction {
 }
 
 /** Every action open to the player right now, by relevance (§2 goal 4). */
-export function playerActions(w: World, budget: number | null = null): WorldAction[] {
+export function playerActions(w: World, budget: number | null = null, source: string | null = null): WorldAction[] {
   const pl = w.player;
   if (pl.id < 0 || pl.endedAt !== null) return [];
   const p = w.people;
@@ -1574,7 +1773,7 @@ export function playerActions(w: World, budget: number | null = null): WorldActi
   for (let k = 0; k < STUDIO_KINDS.length; k++) out.push(new StartCompany(k));
   for (let s = 0; s < w.studios.count; s++) {
     if (isPlayerOwned(w.studios, s)) {
-      out.push(new SellCompany(s), new StudioFilm(s, budget), new StudioFilm(s, budget, true));
+      out.push(new SellCompany(s), new CloseCompany(s), new InvestTech(s), new StudioFilm(s, budget), new StudioFilm(s, budget, true));
       for (const shift of OWNER_STRATEGY_SHIFTS) out.push(new OwnerSetStrategy(s, shift));
       // Candidates are listed in entity-id order: every other player-owned studio as a
       // possible parent for each of your studios, then every buyable studio as a target.
@@ -1640,6 +1839,9 @@ export function playerActions(w: World, budget: number | null = null): WorldActi
     for (const writer of [i, ...writersFor(w, film)]) if (w.films.get('writer', film) !== writer) out.push(new HireWriter(film, writer));
     if (stage === STAGE.development) {
       out.push(new PolishScript(film));
+      // Optioning a source: the source is named when it is performed. Franchise films and films already
+      // sourced stay listed and refuse in blocked(), like any other action that cannot be taken now.
+      out.push(new OptionSource(film, source));
       for (const row of slotsOf(w.edges, i)) {
         const other = w.edges.get('other', row);
         if (owedBy(w, other, i) > 0 && (p.get('flags', other) & (FLAG.alive | FLAG.retired)) === FLAG.alive) {

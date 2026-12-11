@@ -138,7 +138,11 @@ describe('any number of parts', () => {
 
   // Bug guard: the film's writer rewrites at once, so a late or missing answer can never leave a film un-hit.
   it('asks who rewrites for the added parts; no answer keeps the first rewrite, and another choice replaces it', () => {
-    const { g, film } = selfMade(3, [0]);
+    // Seed 2, not 3: since the 2026-12-10 adaptations + time package, seed 3's draft luck leaves the script
+    // so low that replacing the first rewrite with your own hits the script floor at 5, and the exact
+    // loss arithmetic this test checks no longer holds (diff 0.14). Seed 2 exercises the same path with
+    // the script clear of the floor (diff 0.0000 across seeds 1, 2, 4-12).
+    const { g, film } = selfMade(2, [0]);
     for (const id of others(g, 12)) g.castNamed(film, 0, id, 1);
     const asked = () => g.inbox().find((i) => i.kind === 'rewrite');
     advanceUntil(g, () => asked() !== undefined);

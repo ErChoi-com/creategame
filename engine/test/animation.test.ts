@@ -58,11 +58,11 @@ describe('animation phases', () => {
       expect(totalProductionQuarters(budget, false, true))
         .toBeGreaterThan(totalProductionQuarters(budget, false, false));
     }
-    // At $100M: live 3 shoot + 1 post = 4; animated 2 shoot + 3 post = 5.
-    expect(shootQuarters(100, false, false)).toBe(3);
-    expect(shootQuarters(100, false, true)).toBe(2);
-    expect(totalProductionQuarters(100, false, false)).toBe(4);
-    expect(totalProductionQuarters(100, false, true)).toBe(5);
+    // At $100M: live 2 shoot + 1 post = 3; animated 1 shoot + 3 post = 4.
+    expect(shootQuarters(100, false, false)).toBe(2);
+    expect(shootQuarters(100, false, true)).toBe(1);
+    expect(totalProductionQuarters(100, false, false)).toBe(3);
+    expect(totalProductionQuarters(100, false, true)).toBe(4);
   });
   it('a voice gig costs the actor 1 quarter for a film and 2 for a series season', () => {
     expect(voiceQuarters(3, false, true)).toBe(1);

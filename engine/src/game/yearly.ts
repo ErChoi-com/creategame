@@ -5,7 +5,7 @@
  * (genre cycle and the Era, pillar 5), agents signing by their own utility (§11.3, §12.3), and the
  * year's summary fact for the player. Every outcome is a fact in the log; no prose.
  */
-import { payout, worldBooks } from '../studio/books.ts';
+import { payout, payoutDebtFactor, worldBooks } from '../studio/books.ts';
 import { ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_STEP, borrow, creditLimit, negotiateLoan, payToDebt, personProfile, serviceDebt, studioProfile } from './debt.ts';
 import { awardsMemory, crowdOf, releaseMarket } from '../world/seasons.ts';
 import { clamp } from '../core/util.ts';
@@ -20,12 +20,14 @@ import { forcedCut, forcedSpendCut, npcMoneyYear, playerNet, spendingBonus, spen
 import { clashed } from '../contacts/edges.ts';
 import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
-import { foundCompany } from './company_sale.ts';
+import { foundCompany, bestBuyerForStudio, transferStudio } from './company_sale.ts';
 import { isOpen, ownerTake } from '../studio/companies.ts';
 import { Company } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
-import { closeStudio, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
-import { withTendencies } from './tendencies.ts';
+import { closeStudio, insolvencyDeMinimis, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
+import { ownerReview } from './owner_closure.ts';
+import { rescueChance, withTendencies } from './tendencies.ts';
+import { techYearStep } from './tech.ts';
 import type { WorldDraft } from './draft.ts';
 import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
@@ -48,6 +50,20 @@ function standing(p: Reader, i: number): Standing {
 }
 
 interface Entry { row: number; person: number; film: number; buzz: number; category: 'lead' | 'supporting' }
+
+/** How much of the payout reserve debt service may dip into (borrowing-cycle fix,
+ * 2026-12-10): a studio services its debt from cash above a QUARTER of its operating
+ * reserve, while the payout still draws from the full reserve — lenders before
+ * dividends, the real-world seniority order. 0.25 is low enough that the nonsense
+ * defaults stop: a studio holding cash at its full reserve still has 75% of that
+ * reserve available to service, and a scheduled slice is small against it (a mid-major's
+ * reserve is 1–2 years of slate spend, hundreds of $M; a slice on a $15–77M loan is
+ * $1–15M a year), so a studio like the seed-7 studio 15 — cash at its reserve, tiny
+ * slices, $19.6B of film profit — pays in full in the normal case. Only a studio whose
+ * cash is genuinely near zero still misses, which is what a miss should mean. The
+ * studio keeps a quarter-reserve of operating cushion before the lender's claim bites,
+ * so service does not strip the cash its next slate needs first. */
+export const DEBT_SERVICE_RESERVE_FRACTION = 0.25;
 
 /** Every lead and supporting performance released this year, with its buzz before campaigns. */
 function entries(d: WorldDraft, seed: number, year: number): Entry[] {
@@ -503,24 +519,53 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // Debt service on borrowed principal (game/debt.ts): the same shared system as a
     // person's, at the studio's own history-based rate — not the flat world rate above,
     // which is only the overdraft on negative cash. Interest at the agreed rate, then the scheduled
-    // payment from cash above the operating reserve the payout keeps, then a missed
-    // payment renegotiates once and a second miss or the pay-by year repossesses. The
-    // year-end books do NOT borrow to cover a shortfall: a studio's negative cash is its
-    // borrowing already (studio books charge interest on it), and a solvent one stays
-    // negative, as the books test expects. Explicit borrowing happens in the slate, where
-    // a studio needs cash to make its films (market.ts slate).
-    const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, wb.reserveYears * Math.max(studioSpend[st] as number, startCash), pid);
+    // payment from cash above a LOWER floor than the payout keeps, then a missed
+    // payment renegotiates once and a second miss or the pay-by year repossesses. Lenders
+    // before dividends (borrowing-cycle fix, 2026-12-10): the payout below still draws
+    // from the full operating reserve, but debt service draws from cash above only a
+    // quarter of it (DEBT_SERVICE_RESERVE_FRACTION) — so a studio sitting at its reserve
+    // still pays its slices instead of repaying nothing, ever, while the owner takes the
+    // excess above the full reserve. The year-end books do NOT borrow to cover a
+    // shortfall: a studio's negative cash is its borrowing already (studio books charge
+    // interest on it), and a solvent one stays negative, as the books test expects.
+    // Explicit borrowing happens in the slate, where a studio needs cash to make its
+    // films (market.ts slate).
+    const payoutReserve = wb.reserveYears * Math.max(studioSpend[st] as number, startCash);
+    const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, pid);
     const debtInterest = svc.interest;
-    const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, wb.payout);
+    // Studio tech (game/tech.ts, user 2026-12-10): the world moves on — every tech
+    // track decays each year, and the studio reinvests a share of its excess cash above
+    // the payout reserve to keep up. A rich studio stays sharp; a studio with no excess
+    // falls behind a little more every year. The spend comes before the payout, so
+    // investment competes with dividends: money a studio puts into tech is money its
+    // owner does not take out this year.
+    const techInvested = techYearStep(d, st, payoutReserve, seed);
+    // Lever 4 (borrowing-cycle fix, 2026-12-10; floored at 0.5 in round 3): the payout
+    // share itself is scaled down by the debt the studio still carries AFTER service
+    // (studio/books.ts payoutDebtFactor) — a dividend covenant, so an indebted studio
+    // keeps more of its surplus to fund its own slate and clear its debt instead of
+    // sweeping it all up to a parent that then has to lend it back. The floor is 0.5,
+    // not 0: deeply indebted studios still pay materially less, but the upward flow
+    // never dies — with the floor at 0, round 2 starved the top of the chain (player
+    // cash $8,388M → $210.9M) and the player stopped buying and rescuing. The debt-free
+    // payout is unchanged: same reserve, same share, same amount. Expect player payouts
+    // to fall while its studios owe — that is the point, the empire keeps its capital
+    // in the studios that earn it. Covers are NOT made loans: the subsidiary keeps its
+    // own capital, so the parent never strips it dry first.
+    const owner = company.owner;
+    const playerOwned = company.playerOwned;
+    // An independent studio (zero parent) keeps its own cash flows (user 2026-12-10):
+    // there are no outside shareholders in the sim, so a payout from one would just
+    // delete money from the world and the books would not balance. Only a studio with
+    // an owner, or the player, pays a dividend up.
+    const paid = owner < 0 && !playerOwned ? 0 : payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, wb.payout * payoutDebtFactor(Math.max(0, s.get('debt', st)), payoutReserve));
     addCash(d, 'studio', st, -paid);
-    // An owned company pays its owner its share of the payout; the rest, and all an independent pays, goes to outside shareholders.
+    // An owned company pays its owner its share of the payout.
     // A player-owned company has no studio owner: the player is its sole owner, so the whole payout is theirs.
     // A subsidiary pays its whole payout up to its parent studio instead: there are no outside
     // shareholders inside the player's empire, and the parent's own payout then carries it to
     // the player. Subsidiaries close their books before their owners (depth order above), so
     // what they pay up is in the parent's cash the same year.
-    const owner = company.owner;
-    const playerOwned = company.playerOwned;
     const up = owner >= 0 ? paid * ownerTake(seed, owner) : 0;
     // A payout to an owner who owes goes to the debt first (game/debt.ts payToDebt): a loan
     // taken to found a studio is paid down from that studio's payouts, before the owner
@@ -548,7 +593,11 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // solvent studio whose cash covers its principal is never closed, and an overdraft and a
     // principal that each fit under the library but not together are not missed.
     const { debt, worth, short } = studioShortfall(d, st, seed);
-    if (short > 0) {
+    // Insolvency de minimis (game/insolvency.ts): a shortfall that is dust relative to
+    // the studio's own scale — under 1% of its operating floor — is not insolvency, so
+    // a newborn blockbuster is not closed over a $7.5M residual on $1,500M of scale.
+    // Genuinely distressed studios (short above 1% of scale) still trigger as before.
+    if (short > insolvencyDeMinimis(startCash)) {
       if (playerOwned && pid >= 0) {
         // Yours: you decide (§3 "Down" asks the owner, and the owner is you). The money comes from the company that
         // owns it when it is one of yours, else from your own pocket. With nobody able to pay, there is nothing to ask.
@@ -556,12 +605,30 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         if (payer >= short && !player(d).inbox.some((x) => x.kind === 'studio_rescue' && x.about === String(st))) {
           const ev = d.emit('studio_insolvent', [pid], { studio: st, year, debt: r1(debt), library: r1(worth), short: r1(short) });
           pushItem(d, { kind: 'studio_rescue', film: -1, about: String(st), options: [new RescueStudio(st), new LetStudioClose(st)], defaultIndex: 1, deadline: d.field('q') }, [ev]);
-        } else if (payer < short) closeStudio(d, st, year, seed, debt, worth);
-      } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short) {
+        } else if (payer < short) {
+          // You cannot pay the gap, so there is nothing to ask — but the studio is offered to
+          // the best buyer first, exactly as an NPC-owned one is below: a sale puts the price
+          // in your pocket (company_sale.ts) instead of the lenders closing it. Only with no
+          // buyer, or a refused sale, does it close.
+          const best = bestBuyerForStudio(d, st, year, seed);
+          if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 5), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+        }
+      } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short
+        && stream(seed, Purpose.companies, st, year, 1).chance(rescueChance(s.get('ownerRescues', owner), s.get('ownerLetClose', owner)))) {
         // Before closing, it asks its owner (§3, "Down"): the owner pays off what the library cannot cover, when it has
-        // the cash and the library is worth more than what that costs it. Otherwise it lets it fall.
+        // the cash and the library is worth more than what that costs it. Affordability stays a hard gate, but whether
+        // it pays is now a chance, shifted by what the owner has done before (game/tendencies.ts rescueChance): a
+        // rescuer pays about 95% of the time, an owner that has only ever let studios close about 75%, and luck
+        // stays on top. Otherwise it lets it fall — to a buyer first, below.
         rescueStudio(d, st, owner, short, year);
-      } else closeStudio(d, st, year, seed, debt, worth);
+      } else {
+        // Distressed sale first (companies-plan §4.2, as a small extension of this block): before the lenders close
+        // it, the best NPC buyer gets its price-scaled chance through the one sale path (company_sale.ts). A sale
+        // moves the whole company, debt included, to a buyer that values it more; only with no buyer, or a refused
+        // sale, does it close.
+        const best = bestBuyerForStudio(d, st, year, seed);
+        if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 4), { playerId: pid, cause: -1, seed }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
+      }
     }
     studioCashTotal += s.get('cash', st);
     // Acquisition learning (game/debt.ts): a studio that borrowed to buy another company
@@ -577,10 +644,18 @@ export function worldTurn(d: WorldDraft, seed: number): void {
       }
     }
     // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − interest − payout.
-    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up) };
+    const tech2 = (x: number): number => Math.round(x * 100) / 100;
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
+
+  // The yearly owner review (game/owner_closure.ts): after the year's books, every NPC
+  // owner judges its own subsidiaries — a chronic loser may be closed voluntarily, with
+  // the parent deciding the disposition — before new companies open into the room a
+  // closure left. Player-owned subsidiaries are never touched here; the player decides
+  // for their own via CloseCompany.
+  ownerReview(d, seed);
 
   // New companies (companies-plan §4.6): where a kind's films made money this year and it has fewer open studios than
   // the world began with, new money opens one, into the room a closure left. A kind losing money gets none until it

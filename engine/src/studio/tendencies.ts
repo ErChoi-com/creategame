@@ -42,6 +42,19 @@ export function studioTendencies(seed: number, studio: number, kindIndex: number
   return t;
 }
 
+/**
+ * The distribution umbrella (companies-plan §3): a studio under a media group releases
+ * on the group's terms as well as its own. The blend is pulled three-quarters of the
+ * way toward whichever of the two is stronger, so a weak studio is lifted toward its
+ * group and a strong studio is only mildly dragged toward a weaker one — a smooth
+ * blend, never a gate, and never below the weaker of the two.
+ */
+export function umbrellaBlend(own: number, group: number): number {
+  const hi = Math.max(own, group);
+  const lo = Math.min(own, group);
+  return 0.75 * hi + 0.25 * lo;
+}
+
 function buildTendencies(seed: number, studio: number, kindIndex: number): StudioTendencies {
   const kind: StudioKind = STUDIO_KINDS[kindIndex] ?? STUDIO_KINDS[0]!;
   const k = kind.key;

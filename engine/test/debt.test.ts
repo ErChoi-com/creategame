@@ -11,6 +11,7 @@ import { slate } from '../src/game/market.ts';
 import { borrow, borrowRate, chargeInterest, creditLimit, decodeRate, historyFactor, negotiateLoan, negotiateTerm, personProfile, planAcquisitionBorrow, repossess, repay, serviceDebt, writeOffDebt, studioProfile, type DebtProfile } from '../src/game/debt.ts';
 import { companyBidUncapped } from '../src/game/company_sale.ts';
 import { studioTendencies } from '../src/studio/tendencies.ts';
+import { STUDIO_KINDS } from '../src/studio/studios.ts';
 import { worldBooks } from '../src/studio/books.ts';
 import { familyValue } from '../src/game/franchise_sale.ts';
 import { studioFranchiseValue, studioLibraryValue } from '../src/game/company_sale.ts';
@@ -146,6 +147,73 @@ describe('studios and NPCs borrow on the same system', () => {
     expect(d.studios.get('borrowedTot', st)).toBeGreaterThan(before);
     expect(d.studios.get('debt', st)).toBeGreaterThan(0);
     expect(d.studios.get('cash', st)).toBeGreaterThanOrEqual(-0.001);
+  });
+
+  // Internal financing (market.ts slate): a studio under a media group is covered
+  // out of the group's cash before it borrows outside, and only the remainder is
+  // borrowed. The group's cash is the constraint — a broke group covers nothing.
+  it('a subsidiary short of cash is covered by its rich media-group parent before borrowing outside', () => {
+    const g = richGame();
+    const d = new WorldDraft(g.state);
+    const st = 0;
+    const group = Array.from({ length: d.studios.size }, (_, i) => i).find((i) => d.studios.get('kind', i) === STUDIO_KINDS.findIndex((k) => k.key === 'group'))!;
+    expect(group).toBeGreaterThanOrEqual(0);
+    // No other studio may draw on the group first: keep every other cash non-negative.
+    for (let i = 0; i < d.studios.size; i++) if (i !== st && d.studios.get('cash', i) < 0) d.studios.set('cash', i, 50);
+    d.studios.set('owner', st, group + 1);
+    d.studios.set('cash', st, -30);
+    d.studios.set('library', st, 20);
+    d.studios.set('cash', group, 100);
+    const before = d.studios.get('borrowedTot', st);
+    slate(d, 7);
+    expect(d.studios.get('cash', group)).toBeCloseTo(70, 6);
+    expect(d.studios.get('borrowedTot', st)).toBeCloseTo(before, 6);
+    expect(d.studios.get('cash', st)).toBeGreaterThanOrEqual(-0.001);
+    const covered = d.seal().log.toArray().find((e) => e.kind === 'group_covered' && e.data.studio === st);
+    expect(covered?.data.group).toBe(group);
+    expect(covered?.data.amount).toBeCloseTo(30, 6);
+  });
+
+  it('a subsidiary borrows only the remainder when its media-group parent can cover just part', () => {
+    const g = richGame();
+    const d = new WorldDraft(g.state);
+    const st = 0;
+    const group = Array.from({ length: d.studios.size }, (_, i) => i).find((i) => d.studios.get('kind', i) === STUDIO_KINDS.findIndex((k) => k.key === 'group'))!;
+    expect(group).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < d.studios.size; i++) if (i !== st && d.studios.get('cash', i) < 0) d.studios.set('cash', i, 50);
+    d.studios.set('owner', st, group + 1);
+    d.studios.set('cash', st, -30);
+    d.studios.set('library', st, 20);
+    d.studios.set('cash', group, 10);
+    const before = d.studios.get('borrowedTot', st);
+    slate(d, 7);
+    expect(d.studios.get('cash', group)).toBeCloseTo(0, 6);
+    const borrowed = d.studios.get('borrowedTot', st) - before;
+    expect(borrowed).toBeGreaterThan(19);
+    expect(borrowed).toBeLessThan(21);
+    expect(d.studios.get('cash', st)).toBeGreaterThanOrEqual(-0.001);
+    const covered = d.seal().log.toArray().find((e) => e.kind === 'group_covered' && e.data.studio === st);
+    expect(covered?.data.amount).toBeCloseTo(10, 6);
+  });
+
+  it('a subsidiary borrows the whole shortfall when its media-group parent is broke', () => {
+    const g = richGame();
+    const d = new WorldDraft(g.state);
+    const st = 0;
+    const group = Array.from({ length: d.studios.size }, (_, i) => i).find((i) => d.studios.get('kind', i) === STUDIO_KINDS.findIndex((k) => k.key === 'group'))!;
+    expect(group).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < d.studios.size; i++) if (i !== st && d.studios.get('cash', i) < 0) d.studios.set('cash', i, 50);
+    d.studios.set('owner', st, group + 1);
+    d.studios.set('cash', st, -30);
+    d.studios.set('library', st, 20);
+    d.studios.set('cash', group, 0);
+    const before = d.studios.get('borrowedTot', st);
+    slate(d, 7);
+    const borrowed = d.studios.get('borrowedTot', st) - before;
+    expect(borrowed).toBeGreaterThan(29);
+    expect(borrowed).toBeLessThan(31);
+    expect(d.studios.get('cash', st)).toBeGreaterThanOrEqual(-0.001);
+    expect(d.seal().log.toArray().some((e) => e.kind === 'group_covered' && e.data.studio === st)).toBe(false);
   });
 
   it('a studio with a borrowed principal pays interest on it in the yearly books', () => {

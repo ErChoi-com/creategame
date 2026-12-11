@@ -14,7 +14,8 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Game, type CreateOptions } from '../src/game/game.ts';
-import { BudgetAction, playerActions } from '../src/game/playeractions.ts';
+import { BudgetAction, OptionSource, playerActions } from '../src/game/playeractions.ts';
+import { SOURCE_NAMES } from '../src/genre/adaptation.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { SHOOT_STYLES } from '../src/director/shoot_style.ts';
 import { GENRES } from '../src/actor/persona.ts';
@@ -23,7 +24,7 @@ import { genreTrait } from '../src/genre/traits.ts';
 import { handle, server, TOOLS } from '../mcp/play/server.ts';
 
 export type Move =
-  | { op: 'perform'; id: string; budget?: number }
+  | { op: 'perform'; id: string; budget?: number; source?: string }
   | { op: 'answer'; item: string; option: string }
   | { op: 'advance' }
   | { op: 'stance'; key: string }
@@ -184,7 +185,7 @@ function performable(g: Game): Map<string, { key: string }> {
 /** Applies one move to a game. Throws whatever the engine throws. */
 export function applyMove(g: Game, m: Move): void {
   switch (m.op) {
-    case 'perform': checkPlain(g.perform(m.id, m.budget), 'perform news'); return;
+    case 'perform': checkPlain(g.perform(m.id, m.budget, m.source), 'perform news'); return;
     case 'answer': checkPlain(g.answer(m.item, m.option), 'answer news'); return;
     case 'advance': checkPlain(g.advance(), 'advance'); return;
     case 'stance': g.setStance(m.key as never); return;
@@ -414,8 +415,10 @@ const BUDGETS = [0, 0.001, 0.5, 2, 30, 120, 400, 100000];
 // An action that takes an amount is judged at each amount, not at none: borrowing is blocked until you name one.
 const performs = (g: Game): Choice[] => g.availableActions().flatMap((a) => {
   const x = performable(g).get(a.id);
-  if (!x || (a.blocked !== null && !(x instanceof BudgetAction))) return [];
+  if (!x || (a.blocked !== null && !(x instanceof BudgetAction) && !(x instanceof OptionSource))) return [];
   const units = [`option:action: ${shapeOf(x)}`, `action:${x.key}`];
+  // An action that takes a source is judged at each source, not at none: optioning is blocked until you name one.
+  if (x instanceof OptionSource) return SOURCE_NAMES.filter((s) => g.preview(a.id, undefined, s).blocked === null).map((source) => ({ move: { op: 'perform' as const, id: a.id, source }, units: [...units, `source:${source}`] }));
   if (!(x instanceof BudgetAction)) return [{ move: { op: 'perform' as const, id: a.id }, units }];
   return BUDGETS.filter((b) => g.preview(a.id, b).blocked === null).map((budget) => ({ move: { op: 'perform' as const, id: a.id, budget }, units: [...units, `budget:${budget}`] }));
 });
@@ -754,8 +757,8 @@ export function mcpSweep(cov: Coverage, rounds = 3): Failure | null {
         const item = look.inbox?.[0];
         if (item) { json('answer', { game_id: id, item_id: item.id, option_id: item.defaultOption }); continue; }
         const next = (look.actions as { id: string; group: string; blocked: string | null }[]).find((a) => !a.blocked && a.group === 'directing' && !tried.has(a.id));
-        // The actions that make a film of your size also take an amount; the rest refuse one.
-        if (next) { tried.add(next.id); json('perform', { game_id: id, action_id: next.id, ...(/^pitch$|^develop:project$|self_finance/.test(next.id) ? { budget: 2 } : {}) }); continue; }
+        // The actions that make a film of your size also take an amount; the rest refuse one. Optioning also takes a source.
+        if (next) { tried.add(next.id); json('perform', { game_id: id, action_id: next.id, ...(/^pitch$|^develop:project$|self_finance/.test(next.id) ? { budget: 2 } : {}), ...(/^develop:option:/.test(next.id) ? { source: 'novel' } : {}) }); continue; }
         tried.clear();
         json('debug_patch', { game_id: id, table: 'people', id: player, fields: famous });
         json('advance', { game_id: id });

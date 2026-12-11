@@ -24,7 +24,11 @@ describe('studio standing', () => {
 
 describe('a falling-out that leaks', () => {
   let w: World;
-  beforeAll(() => { w = runYears(createWorld(9, SMALL), 30); }, 300_000);
+  // Fifty years, not thirty: since the 2026-12-10 adaptations + time package, films spend quarters in
+  // development before they shoot, so a 30-year small world holds no feud at all (the clean base held 2);
+  // the mechanism is intact — feuds occur (1 at 40 years, 4 at 50) — but the rare on-set event needs a
+  // longer window to show up. The reputation test below reads the same world.
+  beforeAll(() => { w = runYears(createWorld(9, SMALL), 50); }, 300_000);
 
   // A clash fades like any memory (contacts/edges.ts keepScore), so only recent feuds must still show.
   it('happens in a world left to run, and each one is a clash', () => {

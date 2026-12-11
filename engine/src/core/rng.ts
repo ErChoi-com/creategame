@@ -63,6 +63,8 @@ export const Purpose = {
   books: 35,
   companies: 36,
   cycles: 37,
+  /** Whether a fresh slate original is an adaptation, and how well known its source is. */
+  adaptation: 38,
 } as const;
 
 function fmix32(h: number): number {

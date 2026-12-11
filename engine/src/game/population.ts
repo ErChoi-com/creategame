@@ -9,6 +9,7 @@ import { EventLog } from '../core/events.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { addSlots } from '../contacts/edges.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
+import { TECH_START } from '../studio/tech.ts';
 import { COMPANY_RANGES } from '../studio/companies.ts';
 import { eraYears, initialHeat } from '../world/genres.ts';
 import { WorldDraft } from './draft.ts';
@@ -170,6 +171,10 @@ export function createWorld(seed: number, size: WorldSize): World {
       const s = d.studios.add();
       d.studios.set('kind', s, k);
       setCash(d, 'studio', s, kind.startCash * (makesFilms(k) ? r : rc).uniform(0.6, 1.4));
+      // Tech (game/tech.ts): a world is born at the current state of the art, middling
+      // on all four tracks — studios must invest to reach the frontier, and fall behind
+      // when they stop.
+      for (const track of ['techDist', 'techProd', 'techMkt', 'techMerch'] as const) d.studios.set(track, s, TECH_START);
       if (!makesFilms(k)) groups.push(s);
     }
   }

@@ -23,25 +23,45 @@
  *   historyFactor  = (0.6 + 0.4 × repaymentRatio) × 0.75^defaults × 0.5^bankruptcies
  *                    × 0.95^latePayments,
  *                    +0.25 when a real repayment record is clean (ratio ≥ 0.9 on >0 borrowed),
- *                    clamped to [0.1, 1.25]; repaymentRatio = repaid/borrowed, 1 with no
+ *                    clamped to [0, 1.25]; repaymentRatio = repaid/borrowed, 1 with no
  *                    borrowing history (neutral — no history is neither clean nor dirty).
  *                    latePayments is the player's cumulative missed scheduled payments
  *                    (game/tendencies.ts): a miss that was later repaid still costs, where the
  *                    dollar totals alone would forget it. 0 for everyone else.
+ *   There is NO floor under historyFactor (serial-defaulter fix, companies-plan §3,
+ *   studio-economy-plan §3): the old 0.1 clamp let a studio with 26 defaults still borrow
+ *   a tenth of a clean studio's limit, loan after loan, at undiminished size. Now the
+ *   0.75^defaults decay runs all the way down — 10 defaults leave about 6% of the clean
+ *   factor, 26 leave about 0.06% — so a serial defaulter's limit shrinks toward zero
+ *   smoothly, never by a binary gate: there is no "N defaults = no loans" cutoff, and a
+ *   defaulter that repays and rebuilds its library still borrows again, at the small
+ *   limit its record earns. The rate punishment is steepened, not the limit: defaults now
+ *   raise the rate much faster (borrowRate) as well as shortening the term (negotiateTerm).
  * libraryValue is what the entity's library will still earn (studios: library/decay plus
  * its universes; people: owned studios' libraries plus owned franchises' value).
  * cashFlow is this year's income (a person's yIncome, a studio's library income).
  * starYears is leadYears for a person, 0 for a studio.
  *
- * Interest rate — also history-based, also never flat:
- *   rate = baseRate × (1 + 0.5 × utilisation + 0.25 × defaults + 0.5 × bankruptcies
- *                      + 0.02 × latePayments (capped at 10)
- *                      − 0.2 × cleanRecord − 0.2 × standing/100), clamped to [0.03, 0.30]
+ * Interest rate — also history-based, also never flat, and steepened so a chronic
+ * defaulter pays materially more (2026-12-10: studios borrowed $6,193M and repaid $208M
+ * in cash in the seed 7 closure sim, one studio borrowing 43 times and repaying $9.3M on
+ * schedule, every loan ending in repossession — the old slope barely bit):
+ *   rate = baseRate × (1 + 0.5 × utilisation + 0.5 × defaults + 1.5 × bankruptcies
+ *                      + 0.05 × latePayments (capped at 20)
+ *                      − 0.2 × cleanRecord − 0.2 × standing/100), clamped to [0.03, 0.20]
  *   utilisation = amount / totalLimit (the loan against the whole limit, debt included),
  *   baseRate = this world's studio interest from worldBooks (0.04–0.09, drawn per world).
  * So a clean-history, high-standing borrower pays less; a defaulted or bankrupt borrower
- * pays more; and a large loan taken at once costs more than a small one, and — because the
- * limit is net of current debt — pushes the limit down for the next loan.
+ * pays more — a borrower with about four or five defaults already sits at the 0.20 ceiling,
+ * roughly three times the base — and a large loan taken at once costs more than a small
+ * one, and — because the limit is net of current debt — pushes the limit down for the next
+ * loan. The slope is linear and smooth throughout: no cutoff, no gate, the punishment is
+ * the borrower's own history, and a borrower who repays and rebuilds earns the clean rate
+ * back. The 0.20 ceiling is the top of distressed high-yield corporate borrowing in the
+ * real world (about 15–20%): 50% would be loan-shark territory, not a studio loan, and
+ * the punishment for a chronic defaulter is sitting AT that ceiling for years while its
+ * credit limit decays toward zero and the closure trigger watches it — not a cartoon
+ * rate. 0.20 is well inside what the u8 storage survives (255/500 = 0.51).
  *
  * No binary gate on borrowing beyond the credit limit, and no static chance anywhere: a
  * loan inside the limit always goes through; a loan above it is refused, not rolled for.
@@ -86,10 +106,14 @@
  *   scheduled = interest + debt / max(1, due − year).
  *   Paid on time, the loan amortises to zero by the pay-by year. serviceDebt (yearly.ts)
  *   sweeps the borrower's surplus cash — cash above a reserve (a year's living costs for
- *   a person, a studio's operating reserve) — toward the debt, so a flush borrower pays
- *   down early and a loan to found a studio is paid from that studio's payouts, which
- *   the yearly books divert to the owner's debt before they reach the owner's cash.
- *   A year the payment falls short of the scheduled slice counts as missed (`debtMissed`).
+ *   a person; for a studio, a quarter of its operating reserve, so the lender is paid
+ *   before the owner takes a payout — lenders before dividends) — toward the debt, so a
+ *   flush borrower pays down early and a loan to found a studio is paid from that studio's
+ *   payouts, which the yearly books divert to the owner's debt before they reach the
+ *   owner's cash.
+ *   A year the payment falls short of the scheduled slice counts as missed (`debtMissed`),
+ *   unless the shortfall is dust (DEBT_MISS_DE_MINIMIS): a remainder under $50k or 1% of
+ *   the slice is not a miss at all, and the remainder stays owed for next year.
  *
  * Missed payments and the end of the term — renegotiation, then repossession:
  *   1st consecutive miss: the lender renegotiates once — the term extends by
@@ -158,7 +182,10 @@ export function historyFactor(p: Pick<DebtProfile, 'borrowedTotal' | 'repaidTota
   f *= Math.pow(0.75, p.defaults) * Math.pow(0.5, p.bankruptcies);
   // A miss that was later repaid still counts: each late payment costs 5% of the factor.
   f *= latePaymentHistoryFactor(p.latePayments ?? 0);
-  return clamp(f, 0.1, 1.25);
+  // No floor: the 0.75^defaults decay runs to zero, so a serial defaulter's limit
+  // shrinks toward zero smoothly (see the header). The factor is never negative, and
+  // the 1.25 ceiling for a clean record is unchanged.
+  return clamp(f, 0, 1.25);
 }
 
 export function standingFactor(standing: number): number {
@@ -178,17 +205,30 @@ function utilisation(p: DebtProfile, amount: number): number {
   return totalLimit > 0 ? clamp(amount / totalLimit, 0, 1) : 1;
 }
 
+/** Ceiling on the negotiated rate: 0.20, the top of distressed high-yield corporate
+ * borrowing in the real world (about 15–20%). The old 0.50 was loan-shark territory, not
+ * a studio loan: a chronic defaulter's punishment is sitting at this ceiling for years
+ * while its credit limit decays toward zero, not a cartoon rate. 0.20 is well inside what
+ * the u8 storage (RATE_SCALE 500) survives (255/500 = 0.51). */
+export const RATE_MAX = 0.20;
+/** Floor on the negotiated rate: a clean borrower never pays less than this. */
+export const RATE_MIN = 0.03;
+
 /** The yearly rate on a loan of `amount`, as a fraction (0.04–0.09 base, per world). */
 export function borrowRate(p: DebtProfile, amount: number, baseRate: number): number {
   const util = utilisation(p, amount);
   const clean = cleanRecord(p) ? 1 : 0;
-  const raw = baseRate * (1 + 0.5 * util + 0.25 * p.defaults + 0.5 * p.bankruptcies
+  // History bites hard: each default adds half the base again, each bankruptcy one and a
+  // half times it, each late payment 0.05 (up to 20 counted) — so a 10-default borrower
+  // pays several times the base while a clean borrower stays near it. Linear and smooth
+  // throughout: no cutoff, no gate, just a steeper slope on the borrower's own record.
+  const raw = baseRate * (1 + 0.5 * util + 0.5 * p.defaults + 1.5 * p.bankruptcies
     + latePaymentRateAdd(p.latePayments ?? 0)
     - 0.2 * clean - 0.2 * clamp(p.standing, 0, 100) / 100);
-  return clamp(raw, 0.03, 0.3);
+  return clamp(raw, RATE_MIN, RATE_MAX);
 }
 
-/** The stored loan rate is a u8 scaled by this (rate × 500): 0.03–0.30 fits in 15–150, precision 0.002, and a byte a row instead of four — the save budget (§16.5) is that tight. */
+/** The stored loan rate is a u8 scaled by this (rate × 500): 0.03–0.20 fits in 15–100, precision 0.002, and a byte a row instead of four — the save budget (§16.5) is that tight. */
 export const RATE_SCALE = 500;
 export function encodeRate(rate: number): number { return clamp(Math.round(rate * RATE_SCALE), 1, 255); }
 export function decodeRate(stored: number): number { return stored / RATE_SCALE; }
@@ -196,6 +236,16 @@ export function decodeRate(stored: number): number { return stored / RATE_SCALE;
 export const RENEG_EXTENSION_YEARS = 3;
 /** Consecutive missed scheduled payments before repossession (the first miss renegotiates). */
 export const MAX_MISSED = 2;
+/** A shortfall is dust, not a default (borrowing-cycle fix, 2026-12-10): the unpaid
+ * remainder of a scheduled principal slice counts as a miss only when it is more than
+ * $50k AND more than 1% of the slice, whichever is larger. Real loans have grace periods
+ * and materiality — a $30k remainder on a $10M slice is not a default event, and neither
+ * is a studio dying in its founding year on a sub-$50k shortfall (the same family as that
+ * wart). The remainder stays owed — it is not written off, it just does not count as a
+ * miss, so it is picked up by next year's scheduled slice. Small and smooth: a shortfall
+ * just over the line still counts in full, there is no cliff in how much is owed. */
+export const DEBT_MISS_DE_MINIMIS = 0.05;
+export const DEBT_MISS_DE_MINIMIS_FRACTION = 0.01;
 /** Shortest and longest negotiated loan term, in years. */
 export const TERM_MIN_YEARS = 5;
 export const TERM_MAX_YEARS = 20;
@@ -335,7 +385,7 @@ export interface AcquisitionFeatures {
   genreFit: number;
   /** Debt utilisation after the loan, 0..1. */
   debtUtil: number;
-  /** The loan's rate against the 0.30 cap, 0..1. */
+  /** The loan's rate against the RATE_MAX ceiling, 0..1. */
   rate: number;
   /** Risk appetite for growth/profit, caution for prestige, 0..1. */
   risk: number;
@@ -409,7 +459,7 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
     profitTrend: r.studios.get('usualRoi', target) > 0 ? clamp(r.studios.get('usualRoi', target) - 1, -1, 1) : 0,
     genreFit: clamp(gain / 2, 0, 1),
     debtUtil: clamp((Math.max(0, profile.currentDebt) + amount) / totalLimit, 0, 1),
-    rate: clamp(loan.rate / 0.30, 0, 1),
+    rate: clamp(loan.rate / RATE_MAX, 0, 1),
     risk: goal === 'prestige' ? 1 - clamp(tend.riskAppetite / 1.6, 0, 1) : clamp(tend.riskAppetite / 1.6, 0, 1),
     learned: clamp(r.studios.get('acqLearn', buyer), -ACQUISITION_LEARN_MAX, ACQUISITION_LEARN_MAX),
   };
@@ -644,6 +694,16 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
   }
   if (t.get('debt', id) <= 0) return { ...none, interest, paid, scheduled: sched.total };
   if (paid >= sched.principal - 1e-9) {
+    t.set('debtMissed', id, 0);
+    return { ...none, interest, paid, scheduled: sched.total };
+  }
+  // De minimis (DEBT_MISS_DE_MINIMIS, above): a dust remainder is not a miss at all — the
+  // payment counts as on time, the miss count resets, and there is no renegotiation and
+  // no repossession trigger. The remainder stays in the debt and is picked up next year.
+  // This is what stops the nonsense defaults: a profitable studio whose cash ran $30k
+  // short of a $10M slice is not in distress, and the engine must not say it is.
+  const shortfall = sched.principal - paid;
+  if (shortfall <= Math.max(DEBT_MISS_DE_MINIMIS, DEBT_MISS_DE_MINIMIS_FRACTION * sched.principal)) {
     t.set('debtMissed', id, 0);
     return { ...none, interest, paid, scheduled: sched.total };
   }
