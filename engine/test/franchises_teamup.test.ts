@@ -60,6 +60,7 @@ describe('team-ups', () => {
   });
 
   // One fee rule: a visitor is paid their usual fee, moved by the series they lead, all of it past the usual cast.
+  // Bug (2026-12-11): a visitor who then traded part of the fee for points kept the whole fee on the budget.
   it('charge each visitor in full, at the price of the series they lead', () => {
     const { d, film, visitors, beforeCasting } = cast;
     const rewrites = d.seal().log.toArray().filter((e) => e.kind === 'script_rewrite' && e.data.film === film);

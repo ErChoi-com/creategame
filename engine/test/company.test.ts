@@ -366,7 +366,9 @@ describe('running a company in a real game', () => {
     for (let f = films; f < later.films.count; f++) expect(later.films.get('studio', f)).not.toBe(studio);
   });
 
-  it('greenlighting a film at your own studio spends the studio’s cash, not yours', () => {
+  // Bug (2026-12-11): the studio paid the budget here and again at the release, as every studio film is paid. Now it
+  // pays once, at the release, so greenlighting books the film and leaves both purses alone until it comes out.
+  it('greenlighting a film at your own studio puts it on the studio’s books, not yours', () => {
     const g = Game.create({ seed: 7, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 });
     g.adminSetPlayer({ cash: 100 });
     g.perform('company:start:0');
@@ -374,7 +376,7 @@ describe('running a company in a real game', () => {
     const cashBefore = (g.status() as any).cash;
     g.perform(`company:film:${studio}`, 5);
     const companies = (g.status() as any).companies;
-    expect(companies[0].cash).toBeCloseTo(15, 5);
+    expect(companies[0].cash).toBeCloseTo(20, 5);
     expect((g.status() as any).cash).toBeCloseTo(cashBefore, 5);
     expect(g.projects().length).toBeGreaterThan(0);
   });

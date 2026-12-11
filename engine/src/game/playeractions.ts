@@ -966,7 +966,7 @@ export class StudioFilm extends BudgetAction {
     // calendared or booked: stop before charging the studio or booking the quarter.
     if (!isOpen(d.studios, studio)) return;
     book(d, 1);
-    addCash(d, 'studio', studio, -budget);
+    // The studio pays the making when the film comes out (production.ts release), as every studio film is paid.
     const film = newFilm(d, r, studio, featureKind(r, d.studios.get('kind', studio)), favouriteGenre(d.people, i), budget, -1, 0, true, this.animated);
     recordBudgetChoice(d, budget);
     d.films.set('director', film, i);
@@ -1179,10 +1179,9 @@ export class OwnerSetBudget extends BudgetAction {
     const f = d.films;
     const studio = f.get('studio', this.film);
     const old = f.get('budget', this.film);
-    // Who pays the rise is who paid for the film: a film you financed yourself comes out
-    // of your pocket, a studio film out of the studio's. A cut returns the money the same way.
+    // A film you financed yourself you paid for up front, so the rise comes out of your pocket now and a cut comes
+    // back now. A studio film is paid at its release (production.ts), at whatever its budget is then.
     if (paidYourself(f.get('honours', this.film))) addCash(d, 'person', player(d).id, old - this.budget!);
-    else addCash(d, 'studio', studio, old - this.budget!);
     setBudget(d, this.film, this.budget!);
     setMomentum(d, this.film, clamp(f.get('momentum', this.film) - 0.03, 0.1, 0.98));
     recordBudgetChoice(d, this.budget!);

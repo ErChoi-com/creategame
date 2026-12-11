@@ -197,7 +197,7 @@ function credit(seed: number, titled: Titler, person: number, e: WorldEvent): Cr
     gross: num(d.gross), roi: num(d.roi), forecast: typeof d.forecast === 'number' ? d.forecast : null, window: typeof d.window === 'number' ? d.window : null, rivals: typeof d.rivals === 'number' ? d.rivals : null, merch: typeof d.merch === 'number' ? d.merch : 0, animated: d.animated === true, opening: typeof d.opening === 'number' ? d.opening : null, edit: num(d.edit), directing, acting: !!mine, billing: mine ? (mine[1] as Num) : -1, type: mine ? (mine[2] as Num) : -1,
     notices: mine ? (mine[3] as Num) : 0, performance: mine ? (mine[4] as Num) : 0, fee: total(5), billings: parts.map((x) => x[1] as Num), flags: mine ? (mine[6] as Num) : 0,
     heatDelta: mine ? (mine[7] as Num) : 0, marketing: typeof d.marketing === 'number' ? d.marketing : null,
-    profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' ? studioName(seed, num(d.studio)) : null,
+    profit: typeof d.profit === 'number' ? d.profit : null, studioName: typeof d.studio === 'number' && d.studio >= 0 ? studioName(seed, num(d.studio)) : null,
     bonus: mine && typeof mine[8] === 'number' ? total(8) : null, points: total(9), selfFinanced: d.selfFinanced === true,
     ...revenueSplit(seed, num(d.film), KINDS[num(d.kind)] ?? '', GENRES[num(d.genre)] ?? ''),
     cast, causes: e.causes,

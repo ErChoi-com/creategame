@@ -350,7 +350,9 @@ describe('owner killing a project', () => {
 });
 
 describe('owner budget, release, recast and strategy', () => {
-  it('sets the budget out of the studio’s pocket and shakes the package', () => {
+  // Bug (2026-12-11): a re-budget moved the studio's cash now, and the release charged the new budget again. A studio
+  // film is paid once, at its release, at whatever its budget is then; a film you financed yourself still pays now.
+  it('sets the budget the studio will pay at release and shakes the package', () => {
     const { g, studio } = ownedGame();
     const { g: g2, film } = devFilm(g, studio);
     const oldBudget = g2.state.films.get('budget', film);
@@ -358,7 +360,8 @@ describe('owner budget, release, recast and strategy', () => {
     const oldMom = g2.state.films.get('momentum', film);
     g2.perform(`owner:budget:${film}`, 60);
     expect(g2.state.films.get('budget', film)).toBeCloseTo(60, 6);
-    expect(g2.state.studios.get('cash', studio)).toBeCloseTo(oldCash - (60 - oldBudget), 6);
+    expect(oldBudget).not.toBeCloseTo(60, 6);
+    expect(g2.state.studios.get('cash', studio)).toBeCloseTo(oldCash, 6);
     expect(g2.state.films.get('momentum', film)).toBeLessThan(oldMom);
     expect(g2.events().some((e) => e.kind === 'budget_changed' && e.data.film === film)).toBe(true);
   });

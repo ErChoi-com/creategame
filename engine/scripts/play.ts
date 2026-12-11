@@ -3,12 +3,15 @@
  * §11.8's playtest aid): the hub each year, every inbox card with its options, the choice made,
  * the news, the reveals and the Recap. The choice policy is the scripted UI-like player
  * (scripts/player.ts) or always-the-default.
- *   npx vite-node scripts/play.ts [seed=7] [years=10] [ambition=prize] [background=drama_school] [policy=ui|default] [size=medium]
+ *   npx vite-node scripts/play.ts [seed=7] [years=10] [ambition=prize] [background=drama_school] [policy=ui|default|mogul] [size=medium] [cash=$M at the start]
  */
 import { Game, type Ambition, type BackgroundKey } from '../src/game/index.ts';
-import { pick } from './player.ts';
+import { mogulMoves, pick } from './player.ts';
+import { titleOf, yearOf } from '../src/game/world.ts';
+import { GENRES } from '../src/actor/persona.ts';
+import { studioName } from '../src/core/names.ts';
 
-const [seedArg, yearsArg, ambArg, bgArg, policyArg, sizeArg] = process.argv.slice(2);
+const [seedArg, yearsArg, ambArg, bgArg, policyArg, sizeArg, cashArg] = process.argv.slice(2);
 const seed = Number(seedArg ?? 7);
 const years = Number(yearsArg ?? 10);
 const ambition = (ambArg ?? 'prize') as Ambition;
@@ -16,6 +19,8 @@ const background = (bgArg ?? 'drama_school') as BackgroundKey;
 const policy = policyArg ?? 'ui';
 const g = Game.create({ seed, background, ambition, size: (sizeArg ?? 'medium') as 'medium' });
 const say = (s: string) => console.log(s);
+if (cashArg !== undefined) g.debugger.patchEntity('people', g.state.player.id, { cash: Number(cashArg) });
+const mogul = (): void => { if (policy === 'mogul') for (const m of mogulMoves(g)) say(`  ◆ You: ${m}`); };
 
 function hub(): void {
   const s = g.status();
@@ -29,7 +34,12 @@ function hub(): void {
   say(`You could: ${g.availableActions().filter((a) => !a.blocked).map((a) => `${a.label} [${a.cost}]`).join('; ')}`);
 }
 
+const yourReleases: ReturnType<Game['events']> = [];
+const STATS = ['heat', 'prestige', 'affection', 'notoriety', 'recognition', 'craft', 'gift', 'cash'] as const;
+const statsNow = (): string => STATS.map((k) => `${k} ${Math.round(g.state.people.get(k, g.state.player.id) * 10) / 10}`).join(', ');
+const startStats = statsNow();
 hub();
+mogul();
 let done = 0;
 for (let guard = 0; guard < years * 80 && done < years && !g.isOver(); guard++) {
   // Re-read the inbox after each answer, as a screen redraws: one answer can make another item's options clash
@@ -48,7 +58,11 @@ for (let guard = 0; guard < years * 80 && done < years && !g.isOver(); guard++) 
     const a = free.find((x) => x.id === 'small:theatre') ?? free.find((x) => x.id === 'small:student');
     if (a) { say(`  ◆ You: ${a.label}`); for (const n of g.perform(a.id)) say(`    · ${n.text}`); }
   }
+  const owned = new Set(g.status().companies.map((c) => c.id));
+  const seen = g.logSize();
   const out = g.advance();
+  // The films a company of yours put out while it was yours, read as they come out.
+  if (policy === 'mogul') for (const e of g.events(seen)) if (e.kind === 'released' && owned.has(e.data.studio as number)) yourReleases.push(e);
   for (const n of out.news) say(`  · ${n.kind === 'quiet' ? '' : `${n.when}: `}${n.text}${n.lines.length ? `\n${n.lines.map(([k, v]) => `      ${k}: ${v}`).join('\n')}` : ''}`);
   if (out.recap) {
     const r = out.recap;
@@ -56,13 +70,26 @@ for (let guard = 0; guard < years * 80 && done < years && !g.isOver(); guard++) 
     const t = g.trades();
     if (t.length) say(`  The trades: ${t.slice(0, 3).join(' / ')}`);
     done++;
-    if (done < years) hub();
+    if (done < years) { hub(); mogul(); }
   }
 }
 say('\n════ Your career so far ════');
+say(`  Stats at the start: ${startStats}\n  Stats now: ${statsNow()}`);
 for (const f of g.filmography()) say(`  ${f.year} (${f.age}) ${f.title} — ${f.part}, ${f.kind}, dir. ${f.director}. ${f.reviews}, ${f.boxOffice}.${f.awards.length ? ` ${f.awards.join(', ')}.` : ''}${f.whatItDid ? ` ${f.whatItDid}` : ''}`);
 say('  Timeline:');
 for (const m of g.timeline()) say(`    ${m.year} (${m.age}): ${m.text}`);
 const road = g.roadNotTaken();
 if (road.length) { say('  The road not taken:'); for (const r of road.slice(-6)) say(`    ${r.year}: ${r.title} (${r.part}) — ${r.tookIt} took it. ${r.outcome}`); }
 if (g.isOver()) { const ob = g.obituary(); say(`\n════ Obituary ════\n${JSON.stringify(ob.ambition)}\n${ob.others.join('\n')}`); }
+if (policy === 'mogul') {
+  const w = g.state;
+  say('\n════ Your companies ════');
+  for (const c of g.status().companies) say(`  ${c.name} (${c.kind})${c.owner ? ` under ${c.owner}` : ''}: cash $${c.cash.toFixed(1)}M, library $${c.library.toFixed(1)}M${w.studios.get('closed', c.id) ? ', closed' : ''}`);
+  say('  Films your companies released while yours (year, studio, title, genre, budget, gross, profit, ROI, critics, audience):');
+  for (const e of yourReleases) {
+    const st = e.data.studio as number;
+    const f = e.data.film as number;
+    const n = (k: string) => (e.data[k] as number).toFixed(1);
+    say(`    ${yearOf(e.t)} ${studioName(w.seed, st)}: ${titleOf(w, f)} — ${GENRES[e.data.genre as number] ?? '?'}, $${n('budget')}M → $${n('gross')}M, profit $${n('profit')}M, ROI ${e.data.roi}, critics ${e.data.critic}, audience ${e.data.audience}`);
+  }
+}

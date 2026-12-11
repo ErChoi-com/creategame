@@ -55,7 +55,8 @@ describe('age and casting', () => {
   // Bug: no part type but romantic started below 24, so with a public breakdown a 22-year-old drew half the offers.
   it('at the same standing, a 22-year-old is not starved next to a 30-year-old', () => {
     const count = { 22: 0, 30: 0 };
-    for (const seed of [3, 4, 5, 6]) {
+    // Twelve worlds, not four: four drew 20 to 35 offers, few enough that one world's luck crossed the line (2026-12-11).
+    for (let seed = 3; seed < 15; seed++) {
       const base = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
       base.adminSetPlayer({ heat: 45, prestige: 40 });
       for (const age of [22, 30] as const) count[age] += offers(aged(base.save(), age)).length;

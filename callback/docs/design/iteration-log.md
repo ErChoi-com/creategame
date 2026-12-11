@@ -1299,3 +1299,20 @@ model made poor company words ("Father", "Xylograpet"), so studio heads add root
 (companies-plan §4.6, "Names"): 150 heads become 1,640, where 450 of a long world's first 600 studios used to
 reuse one. Names are a pure function of seed and id over the whole name space, so a save made before this
 change shows different names for the same people and studios.
+
+## 2026-12-11 — a studio pays for a film once
+
+Found running a $50M media-mogul career (scripts/play.ts, new `mogul` policy and starting-cash argument). The
+mogul's first indie went bankrupt in its first year after buying a few finished films. Cause: a film bought
+finished (part-08 §8.3, film_sale.ts) was charged its price at the sale and again at the release, where the
+studio's cash took the film's profit (rentals less the price). A film the player greenlit at their own studio
+was charged its budget at the greenlight and again at the release, and an owner's re-budget moved the studio's
+cash at once and again at the release. Rule now: a studio pays for a film once — its own film at the release, as
+every studio film always was, and a bought film at the sale. The player's own studio films follow it, so the
+greenlight and the re-budget move no studio cash (a film you financed yourself still pays as it goes).
+Also: a team-up visitor who traded part of the fee for back-end points kept the whole fee on the budget, so
+the traded part paid nobody. Points are now settled before the off-screen pay is booked.
+Six medium worlds: the hidden sink is gone, so studios that buy films keep what they earn. Streamers end at
+$27.6B each (was $13.7B) and groups at $32.0B (was $20.0B); concentration falls (top five 0.64, gross HHI passes
+in 6 of 6) and 86 newcomers reach the top five (was 79). The money pile-up at the top of chains is the open
+fault recorded under "money goes to work"; this change makes it visible, not worse.

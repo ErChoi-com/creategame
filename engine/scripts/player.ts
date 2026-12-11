@@ -5,7 +5,12 @@
  * player wants, the way a person reads an offer card.
  */
 import type { Ambition, ChoiceView, Game, InboxView } from '../src/game/index.ts';
-import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
+import { FILM_FLAGS, STAGE, yearOf } from '../src/game/world.ts';
+import { Company } from '../src/game/company.ts';
+import { buyableStudio, companyBidUncapped, companyStartCost, isPlayerOwned } from '../src/game/company_sale.ts';
+import { PLAYER } from '../src/game/franchise_sale.ts';
+import { isOpen } from '../src/studio/companies.ts';
+import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { rewriteTerms } from '../src/game/market.ts';
 
 function offerScore(o: ChoiceView, ambition: Ambition): number {
@@ -278,4 +283,69 @@ function leadKept(g: Game): readonly [number, number] {
 /** Each ambition's milestone count for this career, from the obituary's readings. */
 function scoreAll(g: Game): Record<string, number> {
   return g.ambitionScores();
+}
+
+/**
+ * A media mogul's company moves, once a game year (§8.2 of the companies plan): found an indie if
+ * you own nothing, buy the cheapest company your cash covers with room to spare, found a media group
+ * once you can, put every parentless company of yours under it, have each film-making company of
+ * yours try the best target its own cash (or a planned borrow) covers, and keep everyone's tech up.
+ * Returns the moves it made, for the log.
+ */
+export function mogulMoves(g: Game): string[] {
+  const did: string[] = [];
+  const act = (id: string): void => {
+    const a = g.availableActions().find((x) => x.id === id && !x.blocked);
+    if (!a) return;
+    const news = g.perform(id);
+    did.push(`${a.label}${news.length ? ` — ${news.map((n) => n.text).join(' ')}` : ''}`);
+  };
+  const w = g.state;
+  const year = yearOf(w.q);
+  const mine = () => g.status().companies;
+  if (!mine().length) act('company:start:0');
+  const cheapest = cheapestBuy(g.state, year, g.status().cash);
+  if (cheapest >= 0) act(`company:buy:${cheapest}`);
+  const groupKind = STUDIO_KINDS.findIndex((k) => k.key === 'group');
+  let group = mine().find((c) => w.studios.get('kind', c.id) === groupKind && isOpen(w.studios, c.id));
+  if (!group && g.status().cash >= 2 * companyStartCost(groupKind)) { act(`company:start:${groupKind}`); group = mine().find((c) => w.studios.get('kind', c.id) === groupKind); }
+  if (group) for (const c of mine()) if (c.ownerId === null && c.id !== group.id) act(`company:assign-parent:${c.id}:${group.id}`);
+  // Each film-making company bids on the one target that would gain it most per dollar.
+  for (const c of mine()) {
+    if (!makesFilms(w.studios.get('kind', c.id)) || !isOpen(w.studios, c.id)) continue;
+    const target = bestAcquisition(w, year, c.id);
+    if (target >= 0) act(`company:acquire:${c.id}:${target}`);
+  }
+  for (const c of mine()) act(`company:invest-tech:${c.id}`);
+  return did;
+}
+
+/** Whether the player could bid for company `s` at all: open and not already theirs. */
+function forSale(w: Game['state'], s: number): boolean {
+  return !isPlayerOwned(w.studios, s) && buyableStudio(w, s);
+}
+
+/** The cheapest company the player can buy outright with a third of their cash left over, or -1. */
+function cheapestBuy(w: Game['state'], year: number, cash: number): number {
+  let best = -1, low = Infinity;
+  for (let s = 0; s < w.studios.count; s++) {
+    if (!forSale(w, s)) continue;
+    const c = Company.forRow(w, s);
+    const price = c.bidAt(PLAYER, c.value(year, w.seed), w.seed);
+    if (price > 0 && price <= (2 / 3) * cash && price < low) { best = s; low = price; }
+  }
+  return best;
+}
+
+/** The company `buyer` could pay for from its own cash that is worth most per dollar of its bid, or -1. */
+function bestAcquisition(w: Game['state'], year: number, buyer: number): number {
+  let best = -1, per = 0;
+  for (let s = 0; s < w.studios.count; s++) {
+    if (!forSale(w, s)) continue;
+    const price = companyBidUncapped(w, s, year, buyer, w.seed);
+    if (!(price > 0) || price > w.studios.get('cash', buyer)) continue;
+    const value = Company.forRow(w, s).value(year, w.seed) / price;
+    if (value > per) { best = s; per = value; }
+  }
+  return best;
 }

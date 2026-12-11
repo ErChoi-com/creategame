@@ -9,6 +9,7 @@ import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { bidsFor, KeepFilm, sellFilm, SellFilm } from '../src/game/film_sale.ts';
+import { release } from '../src/game/production.ts';
 import { FILM_FLAGS, STAGE, type World } from '../src/game/world.ts';
 
 type CashTable = { get(col: 'cash', i: number): number; size?: number; count?: number };
@@ -47,6 +48,24 @@ describe('finished films change hands', () => {
     sellFilm(d, film!, bids[0]!.buyer, bids[0]!.price, 0);
     // The buyer's price goes to the seller; the seller pays the making it had not yet paid.
     expect(worldCash(d.seal())).toBeCloseTo(before - spent, 2);
+  });
+
+  // Bug (2026-12-11): the buyer paid the price at the sale and again at the release, where the studio's cash took the
+  // film's profit (rentals less the price), so a young studio that bought a few films went bankrupt in a year.
+  it('the buyer pays the price once: at the release its cash takes the rentals, not the price again', () => {
+    const d = new WorldDraft(w);
+    const q = d.field('q');
+    const film = Array.from({ length: d.films.size }, (_, i) => i).find((i) => d.films.get('stage', i) === STAGE.post && d.films.get('studio', i) >= 0 && d.films.get('franchise', i) < 0 && !(d.films.get('honours', i) & FILM_FLAGS.selfFinanced) && bidsFor(d, w.seed, i, d.films.get('studio', i)).length > 0);
+    expect(film).toBeDefined();
+    const bid = bidsFor(d, w.seed, film!, d.films.get('studio', film!))[0]!;
+    sellFilm(d, film!, bid.buyer, bid.price, 0);
+    // Only this film comes out this quarter, so the buyer's cash moves by this film alone.
+    for (const other of d.field('live')) if (other !== film && d.films.get('stage', other) === STAGE.post) d.films.set('release', other, q + 1);
+    d.films.set('release', film!, q);
+    const cash0 = d.studios.get('cash', bid.buyer);
+    release(d, w.seed);
+    expect(d.films.get('stage', film!)).toBe(STAGE.released);
+    expect(d.studios.get('cash', bid.buyer) - cash0).toBeCloseTo(d.films.get('profit', film!) + bid.price, 3);
   });
 });
 

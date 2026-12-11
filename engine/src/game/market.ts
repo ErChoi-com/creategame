@@ -1378,6 +1378,9 @@ export class TakeRole extends WorldAction {
     const mask = bookingMask(d.field('q'), f.get('start', film), partQuarters(f, film));
     bookQuarters(d, this.person, mask);
     const ask = this.agreed ? 1 : leadAsk(d, this.castRow, this.person, player(d).id);
+    // Fee for points first, so the pay booked below is the pay they took: a visitor who traded a quarter of
+    // the fee for points had the whole fee put on the budget, and the quarter paid nobody (bug, 2026-12-11).
+    if (!isPlayer(d, this.person)) npcBackendPoints(d, this.castRow, this.person);
     if (c.get('flags', this.castRow) & CAST_FLAGS.crossover) {
       payOffScreen(d, film, c.get('fee', this.castRow));
       const rise = ensembleChaos(bankability(standing(d.people, this.person), 50));
@@ -1388,7 +1391,6 @@ export class TakeRole extends WorldAction {
       c.set('fee', this.castRow, c.get('fee', this.castRow) + more);
       payOffScreen(d, film, more);
     }
-    if (!isPlayer(d, this.person)) npcBackendPoints(d, this.castRow, this.person);
     learn(d.people, this.person, f.get('kind', film), true);
     if (isPlayer(d, this.person)) {
       const offer = player(d).offers[this.castRow];

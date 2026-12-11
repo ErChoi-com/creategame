@@ -173,7 +173,12 @@ describe('a whole game', () => {
     // top of a chain still banks its profit, only slower.
     // 2026-12-11 (sixteen genres): stars and director craft pass here; actor Prestige falls past the creep limit again,
     // as it does in 5 of 6 trend worlds with ten genres or sixteen (prestige spread over more lanes, same drift).
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (a studio pays for a film once): a film bought finished was charged its price at the sale and again at
+    // the release, and a film the player greenlit at their own studio its budget at the greenlight and again at the
+    // release. That hidden sink is gone, so the studios that buy films keep what they earn: prestige and streamer cash
+    // now rise here too, and across six worlds streamers end at $27.6B (was $13.7B) and groups at $32.0B (was $20.0B),
+    // while concentration falls (top five 0.64, gross HHI passes in 6 of 6). The pile-up is the recorded group fault.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: prestige_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

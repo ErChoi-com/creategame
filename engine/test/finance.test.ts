@@ -8,6 +8,9 @@ import { Game } from '../src/game/index.ts';
 import { domesticGross, financeLines, revenueSplit, SPLIT, type CreditFact } from '../src/story/history.ts';
 import { Purpose, stream } from '../src/core/rng.ts';
 import { money } from '../src/story/money.ts';
+import { WorldDraft } from '../src/game/draft.ts';
+import { toSave } from '../src/game/save.ts';
+import { FILM_FLAGS, STAGE } from '../src/game/world.ts';
 
 function playUntilCredit(seed: number): Game {
   const g = Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
@@ -143,5 +146,29 @@ describe('release finances', () => {
         }
       }
     }
+  });
+});
+
+// Bug (2026-12-11, fuzz seed 105): a film left with no studio (studio -1: you paid for it yourself and its distributor
+// closed with nothing to take it on, owner_closure.ts) was released, and its money card named the studio
+// "undefined Features". A film with no studio shows no Studio line.
+describe('a film with no studio', () => {
+  it('shows no studio on its money card', () => {
+    const g0 = Game.create({ seed: 21, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1 });
+    g0.adminSetPlayer({ cash: 50 });
+    g0.selfFinanceFilm(2);
+    const d = new WorldDraft(g0.state);
+    const film = d.field('live').find((f) => d.films.get('honours', f) & FILM_FLAGS.selfFinanced)!;
+    expect(film).toBeDefined();
+    d.films.set('studio', film, -1);
+    const g = Game.load(toSave(d.seal()));
+    for (let guard = 0; guard < 80 && g.state.films.get('stage', film) !== STAGE.released && !g.isOver(); guard++) {
+      for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
+      g.advance(1);
+    }
+    const own = g.filmography().find((f) => f.finance.some(([k]) => k === 'Your profit'));
+    expect(own).toBeDefined();
+    expect(own!.finance.some(([k]) => k === 'Studio')).toBe(false);
+    expect(own!.finance.every(([, v]) => !v.includes('undefined'))).toBe(true);
   });
 });

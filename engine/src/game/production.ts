@@ -993,7 +993,9 @@ export function release(d: WorldDraft, seed: number): void {
     f.set('profit', film, profit);
     if (!yours) {
       const studio = f.get('studio', film);
-      addCash(d, 'studio', studio, profit);
+      // A studio pays for a film once. Its own film it pays now, at release, as every studio's making is paid; a film it
+      // bought finished it paid for at the sale (film_sale.ts sellFilm), so only the rentals less the points come in.
+      addCash(d, 'studio', studio, f.get('salePrice', film) > 0 ? profit + cost : profit);
       // The film earns again for years after its run (studio-economy phase 1): its studio's library grows.
       // How much it adds, and how slowly it then decays, depend on the film: an excellent franchise
       // film stays (libraryStaying ~1.8), a mediocre standalone fades (~0.8). The studio's libraryStay
