@@ -188,7 +188,7 @@ export class RescueStudio extends WorldAction {
     const up = this.payer(w);
     return {
       id: this.id, group: 'company', label: `Pay ${money(this.gap(w))} to keep ${name} open`,
-      detail: `${name} owes ${money(debt)} and its films will only earn about ${money(worth)} more. Its lenders will close it unless the gap is paid${up >= 0 ? `, from ${studioName(w.seed, up)}’s cash` : ', from your own pocket'}.`,
+      detail: `${name} owes ${money(debt)}, and its films, series and companies are worth about ${money(worth)}. Its lenders will close it unless the gap is paid${up >= 0 ? `, from ${studioName(w.seed, up)}’s cash` : ', from your own pocket'}.`,
       cost: up >= 0 ? 'free' : costWords(this.cost(w)),
     };
   }
