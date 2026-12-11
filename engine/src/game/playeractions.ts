@@ -28,7 +28,7 @@ import { investTech, playerTechInvestPrice } from './tech.ts';
 import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
 import { personName, studioName } from '../core/names.ts';
 import { money } from '../story/money.ts';
-import { quarterName } from '../story/words.ts';
+import { quarterName, withArticle } from '../story/words.ts';
 import type { FilmKind } from '../actor/ambition.ts';
 import { WorldAction, costWords } from './actions.ts';
 import type { WorldDraft } from './draft.ts';
@@ -650,7 +650,7 @@ export class StartCompany extends WorldAction {
       ? ' It makes no films and holds no library: assign studios under it and it lives on what they pay up.'
       : ' Its slate, its library and its payout are yours.';
     return {
-      id: this.id, group: 'company', label: `Found a ${kind.name}`,
+      id: this.id, group: 'company', label: `Found ${withArticle(kind.name)}`,
       detail: `Start your own ${kind.name}. You put up ${money(this.foundingCost())} as its capital and it starts with that cash.${groupNote} Cash: ${money(w.people.get('cash', w.player.id))}.`,
       cost: costWords(this.cost()),
     };

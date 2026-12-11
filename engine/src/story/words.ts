@@ -9,6 +9,8 @@ import { money } from './money.ts';
 export const performanceWord = (v: number): string => band(v, [[0, 'rough'], [35, 'uneven'], [50, 'solid'], [65, 'strong'], [80, 'extraordinary']]);
 export const criticWord = (v: number): string => band(v, [[0, 'savaged'], [35, 'cold reviews'], [50, 'mixed reviews'], [65, 'warm reviews'], [80, 'raves']]);
 export const audienceWord = (v: number): string => band(v, [[0, 'nobody came'], [35, 'soft'], [50, 'steady'], [65, 'a real draw'], [80, 'a phenomenon']]);
+/** A noun with its indefinite article, by how it is written: "an indie house", "a mid-major". */
+export const withArticle = (noun: string): string => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 export const festivalName = (key: unknown): string => ({ sundance: 'Sundance', cannes: 'Cannes', venice: 'Venice' } as Record<string, string>)[String(key)] ?? String(key);
 /** Festival buzz (game/production.ts: 0 when only a buyer came, about 2.6–16 when critics loved it). */
 export const festivalBuzzWord = (v: number): string => band(v, [[0, 'quiet'], [1, 'polite'], [5, 'warm'], [8, 'strong'], [11, 'furious']]);
