@@ -28,7 +28,7 @@ import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/w
 import { WorldDraft } from './draft.ts';
 import { changeLiving, setPlayer } from './inbox.ts';
 import { runYears, step } from './loop.ts';
-import { payWords, playerActions, BudgetAction, HireWriter } from './playeractions.ts';
+import { payWords, playerActions, BudgetAction, HireWriter, OptionSource } from './playeractions.ts';
 import { checkBudget } from './pitching.ts';
 import { NameCast } from './market.ts';
 import { search, searchFields, type SearchKind, type SearchOptions, type SearchRow, type Where, saleRows, type SaleRow, filmSaleRows, type FilmSaleRow } from './search.ts';
@@ -64,7 +64,7 @@ function teamLines(w: World): string[] {
 export { BACKGROUNDS, CUSTOM };
 export type { BackgroundKey, CustomStart };
 
-export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null; /** Set only when perform() needs a budget in $M. */ readonly budget?: true }
+export interface ChoiceView { readonly id: string; readonly label: string; readonly detail: string; readonly cost: string; readonly group: string; readonly blocked: string | null; /** Set only when perform() needs a budget in $M. */ readonly budget?: true; /** Set only when perform() needs a source type to option. */ readonly source?: true }
 export interface ProjectSlot { readonly part: string; readonly person: string | null; readonly personId: number | null }
 export interface ProjectView { readonly film: number; readonly title: string; readonly kind: string; readonly budget: string; readonly writer: string | null;
   /** Where the film is: development, casting, booked (cast, waiting to shoot), shooting or post. Only casting takes cast(). */
@@ -376,22 +376,24 @@ export class Game {
     this.w = d.seal();
   }
 
-  /** The listed action at the budget you name, in $M. Only the actions that make a film of your size take one, and they need it. */
-  private actionAt(actionId: string, budget: number | undefined) {
-    const a = playerActions(this.w, budget === undefined ? null : checkBudget(budget)).find((x) => x.id === actionId);
+  /** The listed action at the budget you name, in $M. Only the actions that make a film of your size take one, and they need it. The source is named the same way, for the one action that options one (develop:option). */
+  private actionAt(actionId: string, budget: number | undefined, source: string | undefined) {
+    const a = playerActions(this.w, budget === undefined ? null : checkBudget(budget), source === undefined ? null : source).find((x) => x.id === actionId);
     if (!a) throw new Error(`no such action right now: ${actionId}`);
     if (budget !== undefined && !(a instanceof BudgetAction)) throw new Error(`${actionId} takes no budget`);
+    if (source !== undefined && !(a instanceof OptionSource)) throw new Error(`${actionId} takes no source`);
     return a;
   }
 
   /** What an action would be at this budget, the odds in words, without doing it. */
-  preview(actionId: string, budget?: number): ChoiceView {
-    return this.view(this.actionAt(actionId, budget));
+  preview(actionId: string, budget?: number, source?: string): ChoiceView {
+    return this.view(this.actionAt(actionId, budget, source));
   }
 
-  perform(actionId: string, budget?: number): NewsView[] {
-    const a = this.actionAt(actionId, budget);
+  perform(actionId: string, budget?: number, source?: string): NewsView[] {
+    const a = this.actionAt(actionId, budget, source);
     if (a instanceof BudgetAction && a.budget === null) throw new Error(`${actionId} needs a budget in $M, any amount: 0.5 is $500K, 120 is $120M`);
+    if (a instanceof OptionSource && a.source === null) throw new Error(`${actionId} needs a source: novel, comic, true_story, video_game or stage`);
     const why = a.blocked(this.w);
     if (why) throw new Error(why);
     this.w = a.perform(this.w, this.rngFor(actionId)).state;
@@ -789,7 +791,7 @@ export class Game {
   }
 
   private view(a: WorldAction): ChoiceView {
-    return { ...a.describe(this.w), blocked: a.blocked(this.w), ...(a instanceof BudgetAction ? { budget: true as const } : {}) };
+    return { ...a.describe(this.w), blocked: a.blocked(this.w), ...(a instanceof BudgetAction ? { budget: true as const } : {}), ...(a instanceof OptionSource ? { source: true as const } : {}) };
   }
 
   private rngFor(id: string) {

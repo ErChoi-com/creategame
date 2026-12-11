@@ -43,6 +43,9 @@ export const PEOPLE = {
   agent: 'i32', clients: 'u16', booked: 'u16',
   credits: 'u16', workYears: 'u8', leadYears: 'u8', lastCredit: 'i16', noms: 'u8', wins: 'u8', honours: 'f32',
   noticesSum: 'f32', noticesN: 'u16', dirCredits: 'u8', dirCriticSum: 'f32', bestFranchise: 'f32',
+  /** The quarter of this person's last directed release, and that film's budget in $M
+   * (director/development.ts): how much rest they are owed before the next one. 0 = never directed. */
+  lastDirRelQ: 'i16', lastDirBudget: 'f32',
   // Year scratch: reset every year; the inputs of drive and Heat decay, not stats.
   yIncome: 'f64', yNotices: 'f32', yBilling: 'u8', yFlags: 'u8', yHonours: 'f32', peakCash: 'f64',
 } as const satisfies Schema;
@@ -67,8 +70,12 @@ export const FILMS = {
   profit: 'f32',
   /** What it opened with, in $M: what a sequel can carry over (part-09 §9.5). 0 on a save from before. */
   opening: 'f32',
-  /** 1 when the film is animated (actor/animation.ts): orthogonal to genre, not a genre. 0 on old saves. */
+  /** 1 when this film is animated (actor/animation.ts): orthogonal to genre, not a genre. 0 on old saves. */
   animation: 'u8',
+  /** What the film is adapted from (genre/adaptation.ts), 0 = an original screenplay. 0 on old saves. */
+  source: 'u8',
+  /** How well known that source is (genre/adaptation.ts): 0 obscure, 1 known, 2 beloved. 0 on old saves. */
+  sourcePop: 'u8',
   /** Who sold it finished (game/film_sale.ts): its studio + 1, -1 for the player, 0 when nobody did. */
   soldBy: 'i16',
   /** What its buyer paid for it finished, in $M; 0 when it was never sold. */
@@ -125,6 +132,21 @@ export const STUDIOS = {
   /** The year it closed, 0 = open, as in old saves (companies-plan §2, §4.5): a closed company's row stays so its
    * films keep their studio, but it makes, buys, bids and borrows nothing. `founded`: the year it opened, 0 = there from the start. */
   closed: 'u16', founded: 'u16',
+  /** What this company has done as an owner: rescues it paid and subsidiaries it let
+   * close (game/tendencies.ts rescueChance). The only two new counters in this change,
+   * and only because no counter the engine already tracks reads them: a rescue or a
+   * let-close left no trace anywhere before. All 0 on old saves, which reads as no
+   * history (neutral), exactly like the player tendencies (game/tendencies.ts) and
+   * acqLearn above. u16: a long-lived group can pass 255. */
+  ownerRescues: 'u16', ownerLetClose: 'u16',
+  /** Studio tech (user 2026-12-10): four capability levels, each 0..1 — distribution
+   * (what share of the gross the studio takes home), production (how much of a film's
+   * budget reaches the screen), marketing (how much of a campaign's spend lands as
+   * awareness), merchandising (how strongly a film's merch sells). All 0 on old saves,
+   * which reads as never invested (the low end); new studios open at TECH_START
+   * (studio/tech.ts). Written only by game/tech.ts (decay, investment) and the player
+   * InvestTech action, which both go through investTech. */
+  techDist: 'f32', techProd: 'f32', techMkt: 'f32', techMerch: 'f32',
 } as const satisfies Schema;
 
 export const FRANCHISES = {

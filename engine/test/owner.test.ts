@@ -27,7 +27,8 @@
  * - debt / borrowing: the shared debt system (game/debt.ts) already covers every studio kind
  *   including groups, in slate() and yearly.ts.
  * What is still NOT settable: genre taste, marketing push and distribution leverage stay
- * derived per studio; a media group has no slate of its own to steer.
+ * derived per studio; a media group has no slate of its own, so its strategy is its
+ * subsidiaries' — OwnerSetStrategy on a group fans out to every studio under it.
  */
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game/game.ts';
@@ -37,9 +38,10 @@ import { Purpose, Rng, stream } from '../src/core/rng.ts';
 import { bookingMask, FLAG, ROLE, STAGE } from '../src/game/world.ts';
 import { setMomentum, setScript } from '../src/game/inbox.ts';
 import { STUDIO_KINDS, makesFilms } from '../src/studio/studios.ts';
+import { studioTendencies } from '../src/studio/tendencies.ts';
 import { Company, MediaGroup, Studio } from '../src/game/company.ts';
 import {
-  commissionDraft, filmNeedsRecast, fireChance, fireFactorsFor,
+  commissionDraft, effectiveRiskAppetite, filmNeedsRecast, fireChance, fireFactorsFor,
   killProject, newFilm, orderRewrite, stepDevelopment, type FireFactors,
 } from '../src/game/market.ts';
 import {
@@ -96,13 +98,34 @@ describe('audit: which company kinds can do what', () => {
     expect(makesFilms(5)).toBe(false);
   });
 
-  it('a media group has no slate strategy to set', () => {
+  it('a media group strategy fans out to the studios under it', () => {
     const { g, studio } = ownedGame();
-    // Turn the player's studio into a group for the gate: same row, no films per year.
+    // A group with no studios still has no slate to steer.
+    const d0 = new WorldDraft(g.state);
+    d0.studios.set('kind', studio, 5);
+    const gEmpty = Game.load(toSave(d0.seal()));
+    expect(new OwnerSetStrategy(studio, 0.2).blocked(gEmpty.state)).toBe('A media group with no studios has no slate to steer.');
+    // A second studio becomes the group's subsidiary, player-owned.
     const d = new WorldDraft(g.state);
     d.studios.set('kind', studio, 5);
+    let sub = -1;
+    for (let s = 0; s < d.studios.size; s++) {
+      if (s !== studio && makesFilms(d.studios.get('kind', s))) { sub = s; break; }
+    }
+    expect(sub).toBeGreaterThanOrEqual(0);
+    d.studios.set('playerOwned', sub, 1);
+    d.studios.set('owner', sub, studio + 1);
     const g2 = Game.load(toSave(d.seal()));
-    expect(new OwnerSetStrategy(studio, 0.2).blocked(g2.state)).toBe('A media group has no slate to steer.');
+    expect(new OwnerSetStrategy(studio, 0.2).blocked(g2.state)).toBeNull();
+    g2.perform(`owner:strategy:${studio}:0.2`);
+    expect(g2.state.studios.get('riskShift', studio)).toBeCloseTo(0.2, 6);
+    expect(g2.state.studios.get('riskShift', sub)).toBeCloseTo(0.2, 6);
+    expect(g2.events().some((e) => e.kind === 'strategy_set' && e.data.studio === studio)).toBe(true);
+    // The subsidiary's development loop now reads the group's strategy.
+    const d2 = new WorldDraft(g2.state);
+    expect(effectiveRiskAppetite(d2, sub)).toBeCloseTo(studioTendencies(7, sub, d2.studios.get('kind', sub)).riskAppetite + 0.2, 6);
+    // And setting it again is already its strategy.
+    expect(new OwnerSetStrategy(studio, 0.2).blocked(g2.state)).toBe('That is already its strategy.');
   });
 
   it('Company.forRow returns a Studio for film kinds and a MediaGroup for kind 5', () => {

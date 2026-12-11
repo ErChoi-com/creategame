@@ -711,6 +711,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
           ? 'You took meetings across town, but with your reputation in director jail, no studio would back a project of this scale.'
           : `You pitched it all quarter. Nobody bit.${d.odds ? ` Going in, it was ${String(d.odds)}. Standing, directing credits and people who like you raise the odds; a smaller budget does too.` : ''}`,
     };
+    case 'optioned': return { kind: 'work', text: `You optioned the ${String(d.source)} rights for ${h.titleOf(num(d.film))} for ${money(num(d.cost))}. Its ${String(d.popularity)} following joins the project.` };
     case 'series_resting': return { kind: 'work', text: `The studio is not making another ${h.titleOf(num(d.film))} for now: ${d.reason === 'audience' ? 'the audience for it has cooled' : 'the next one would not pay for itself'}.` };
     case 'series_ended': return { kind: 'work', text: d.cancelled ? `The studio did not renew ${h.titleOf(num(d.film))}. The show is cancelled.` : `${h.titleOf(num(d.film))} lost money and its audience. The studio has ended the series.` };
     case 'favour_called': return { kind: 'work', text: `${personName(s, num(d.from))} said yes. There’s a part for you in their next film.` };

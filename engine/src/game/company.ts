@@ -29,7 +29,7 @@ import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { familyProtectiveness, familyValue, PLAYER } from './franchise_sale.ts';
 import { rootOf } from './series.ts';
-import { flipReluctance } from './tendencies.ts';
+import { distressSaleShift, flipReluctance } from './tendencies.ts';
 
 /** Read-only table access. A World, a WorldDraft and the tiny test worlds all satisfy it. */
 export interface CompanyReads {
@@ -234,9 +234,9 @@ export class Company {
       * (fit ? 1 : 0.6);
   }
 
-  /** The price-scaled chance this company sells at this price and value, with the flipper premium when the buyer is the player or one of their studios. */
-  saleChanceAt(price: number, value: number, flips = 0): number {
-    return saleChance(price, value, this.reluctance() + flipReluctance(flips));
+  /** The price-scaled chance this company sells at this price and value, with the flipper premium when the buyer is the player or one of their studios, and the seller's own distress: a seller deep in its own defaults holds the next company less hard (game/tendencies.ts distressSaleShift, the same 0.02-per-count shape as flipReluctance). `sellerDefaults` is the selling owner's own debtDefaults, 0 when unknown. saleChance already clamps its output to [0, 1], so no clamp is needed here: a seller at the full 0.20 shift sells with certainty at full price, which is the shift's smooth endpoint. */
+  saleChanceAt(price: number, value: number, flips = 0, sellerDefaults = 0): number {
+    return saleChance(price, value, this.reluctance() + flipReluctance(flips) - distressSaleShift(sellerDefaults));
   }
 
   /** This kind's library share this world: of a film's first-run rentals, how much its studio keeps as library. A group has none of its own. */
@@ -270,7 +270,8 @@ export class Studio extends Company {
 
 /**
  * A MediaGroup is a Company that makes no films and owns a subtree of studios that do. It
- * has no library of its own and no slate to steer: it lives on what its subsidiaries pay
+ * has no library of its own and no slate of its own to steer — its strategy is its
+ * subsidiaries' (OwnerSetStrategy fans out to them): it lives on what its subsidiaries pay
  * up, and its worth is its consolidated books, its own cash plus every studio under it.
  */
 export class MediaGroup extends Company {

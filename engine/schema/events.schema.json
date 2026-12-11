@@ -73,6 +73,7 @@
     "franchise_sold",
     "franchise_started",
     "genres",
+    "group_covered",
     "hire",
     "holdout",
     "honour",
@@ -83,6 +84,8 @@
     "nominated",
     "offer",
     "own_money",
+    "owner_closed",
+    "parent_covered",
     "passed_role",
     "pitched",
     "prep",
@@ -1015,6 +1018,133 @@
    "if": {
     "properties": {
      "kind": {
+      "const": "group_covered"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "group",
+       "year",
+       "amount"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "group": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "amount": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A media group covers a studio it owns out of its own cash before the studio borrows outside (companies-plan §3)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "parent_covered"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "parent",
+       "year",
+       "amount"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "parent": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "amount": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A non-group parent studio covers a subsidiary it owns out of its own cash before the subsidiary borrows outside (owner-closure build 2026-12-10): the same cover as group_covered, generalised to any open parent."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "owner_closed"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "studio",
+       "owner",
+       "year",
+       "disposition",
+       "destination",
+       "debtAssumed",
+       "debt",
+       "library"
+      ],
+      "properties": {
+       "studio": {
+        "type": "integer"
+       },
+       "owner": {
+        "type": "integer"
+       },
+       "year": {
+        "type": "integer"
+       },
+       "disposition": {
+        "type": "string"
+       },
+       "destination": {
+        "type": "integer"
+       },
+       "debtAssumed": {
+        "type": "number"
+       },
+       "debt": {
+        "type": "number"
+       },
+       "library": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "An owner voluntarily closes one of its subsidiaries (owner-closure build 2026-12-10): the disposition of its assets (keep/sell/discard), where kept assets went (-1 unless keep), and the debt the parent assumed ($M, 0 when left to closure resolution)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
       "const": "agent_approached"
      }
     }
@@ -1713,6 +1843,21 @@
         "type": "number"
        },
        "received": {
+        "type": "number"
+       },
+       "techInvest": {
+        "type": "number"
+       },
+       "techDist": {
+        "type": "number"
+       },
+       "techProd": {
+        "type": "number"
+       },
+       "techMkt": {
+        "type": "number"
+       },
+       "techMerch": {
         "type": "number"
        }
       }

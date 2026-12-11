@@ -21,11 +21,15 @@ import { condition } from '../life/mortality.ts';
 import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
 import { kindBooks, libraryDecayFor, libraryStaying, merchShare, worldBooks } from '../studio/books.ts';
-import { ANIMATION_MERCH_MULT, ratingBand, ratingScore } from '../actor/animation.ts';
+import { ANIMATION_MERCH_MULT, postQuarters, ratingBand, ratingScore } from '../actor/animation.ts';
+import { adaptationEffects, sourceOf, sourcePopOf } from '../genre/adaptation.ts';
+import { restFatigue } from '../director/development.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
-import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
-import { studioTaste } from '../studio/companies.ts';
+import { calculateStudioFavorability, studioTendencies, umbrellaBlend } from '../studio/tendencies.ts';
+import { techFactor, techMerchMult, techRightsBonus } from '../studio/tech.ts';
+import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
+import { studioTechForRelease } from './tech.ts';
 import type { WorldDraft } from './draft.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { WorldAction } from './actions.ts';
@@ -260,7 +264,14 @@ function youDate(d: WorldDraft, film: number): boolean {
 function dateRelease(d: WorldDraft, seed: number, cal: Calendar, film: number): void {
   const options = dateValues(d, seed, cal, film);
   const best = options.reduce((a, b) => (b.value > a.value ? b : a));
+  const oldRelease = d.films.get('release', film);
   setRelease(d, cal, film, best.q);
+  // A later date holds the NPC director for the extra quarters: they were booked through the release, and the
+  // release just moved. Your own dates are governed by your Booking records, not by this.
+  const dir = d.films.get('director', film);
+  if (best.q > oldRelease && dir >= 0 && dir !== player(d).id) {
+    bookQuarters(d, dir, bookingMask(d.field('q'), oldRelease, best.q - oldRelease));
+  }
   if (!youDate(d, film)) return;
   const actions = [best, ...options.filter((o) => o !== best)].map((o) => new DateRelease(film, o.q, Math.round(100 * o.window) / 100, o === best));
   pushItem(d, { kind: 'release_date', film, about: 'release_date', options: actions, defaultIndex: 0, deadline: d.field('q') });
@@ -566,7 +577,9 @@ export const SCREENING_SPREAD = 6;
 export function filmRentals(d: WorldDraft, seed: number, film: number, rec: { readonly gross: number; readonly audience: number; readonly rightsShare: number; readonly marketing: number }): { merch: number; theatrical: number; rentals: number } {
   const f = d.films;
   const pull = (rec.audience / 100) * (f.get('franchise', film) >= 0 ? Math.max(1, f.get('installment', film)) : 1);
-  const merch = rec.gross * merchShare(worldBooks(seed).merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (f.get('animation', film) === 1 ? ANIMATION_MERCH_MULT : 1);
+  // Merchandising tech (game/tech.ts): a studio that invested in merch sells more of it — the multiplier
+  // grows with its level, on top of the animation uplift. A film's merch reads its own studio's tech.
+  const merch = rec.gross * merchShare(worldBooks(seed).merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (f.get('animation', film) === 1 ? ANIMATION_MERCH_MULT : 1) * techMerchMult(studioTechForRelease(d, f.get('studio', film)).merch);
   const theatrical = rec.rightsShare * rec.gross;
   return { merch, theatrical, rentals: theatrical - rec.marketing + merch };
 }
@@ -647,16 +660,33 @@ export function receptionBasis(d: WorldDraft, seed: number, film: number, window
   const draw = filmDraw(d, film);
   const z: [number, number, number, number] = [r.gauss(), r.gauss(), r.gauss(), r.gauss()];
   const demand = d.field('genreHeat')[f.get('genre', film)] ?? 50;
+  // Production tech (game/tech.ts): the budget that reaches the screen is the nominal
+  // budget times the releasing studio's production factor — the pyramid curve, so a
+  // $180M film at zero tech performs like a $120M one while a $5M film at zero tech
+  // performs at 0.95. The series pull and the reception inputs both read the
+  // effective budget; the cash side (what the studio paid) stays nominal everywhere.
+  const tech = studioTechForRelease(d, f.get('studio', film));
+  const effBudget = budget * techFactor(tech.prod, budget);
   // A sequel opens on what its series has shown as well as on its own budget (§9.5).
   const k0 = f.get('franchise', film);
   const series = k0 < 0 ? undefined : seriesPull(seriesReads(d), k0, {
-    installment: f.get('installment', film), release: f.get('release', film) > q ? f.get('release', film) : q, budget, lead,
+    installment: f.get('installment', film), release: f.get('release', film) > q ? f.get('release', film) : q, budget: effBudget, lead,
     spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
   });
   const isAnimation = f.get('animation', film) === 1;
+  // What the film is adapted from brings, and what rushing back costs: both are numbers computed here, in game,
+  // and passed into reception — actor/reception.ts never imports genre/adaptation (layering). The fatigue is
+  // owed from the director's last release: too little rest since a film of that size costs quality.
+  const source = sourceOf(f.get('source', film));
+  const { audience: adaptationAudience, critic: adaptationCritic } = source
+    ? adaptationEffects(source, sourcePopOf(f.get('sourcePop', film)))
+    : { audience: 0, critic: 0 };
+  const lastRelQ = dir >= 0 ? p.get('lastDirRelQ', dir) : 0;
+  const fatigue = lastRelQ > 0 ? restFatigue(p.get('lastDirBudget', dir), q - lastRelQ) : 0;
   const known: ReceptionInputs = {
-    script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
+    script: f.get('script', film), directorSkill: dirSkill, craft, genre, budget, effBudget, directorPrestige: dir >= 0 ? p.get('prestige', dir) : 40,
     staleness: lead >= 0 ? staleness(p.get('sameLane', lead)) : 0, starPower: draw, demand, extraPay, series, window, isAnimation,
+    adaptationAudience, adaptationCritic, fatigue,
   };
   return { kind, genre, spent, extraPay, budget, lead, dir, craft, dirSkill, draw, z, demand, isAnimation, known, c0, n, share };
 }
@@ -690,6 +720,9 @@ export function release(d: WorldDraft, seed: number): void {
         const i = c.get('person', f.get('cast0', film) + k);
         if (i >= 0 && i !== pid) freeQuarters(d, i, mask);
       }
+      // The director was booked through the release, not just the shoot: free the whole span.
+      const deadDir = f.get('director', film);
+      if (deadDir >= 0 && deadDir !== pid) freeQuarters(d, deadDir, bookingMask(q, f.get('start', film), f.get('quarters', film) + postQuarters(f.get('animation', film) === 1)));
       continue;
     }
     if (stage !== STAGE.post || f.get('release', film) > q) { keep.push(film); continue; }
@@ -702,8 +735,18 @@ export function release(d: WorldDraft, seed: number): void {
     const studio = f.get('studio', film);
     const studioKind = studio >= 0 ? d.studios.get('kind', studio) : 0;
     const tend = studio >= 0 ? studioTendencies(seed, studio, studioKind) : null;
-    const marketingPush = tend?.marketingPush ?? 1.0;
-    const distributionLeverage = tend?.distributionLeverage ?? 0.62;
+    let marketingPush = tend?.marketingPush ?? 1.0;
+    let distributionLeverage = tend?.distributionLeverage ?? 0.62;
+    // The distribution umbrella: a studio under a media group releases on the group's
+    // terms as well as its own — the group's marketing push and distribution leverage
+    // blend with the studio's (umbrellaBlend), so a group-owned film opens and earns
+    // differently from an independent twin. Same path for NPC and player groups.
+    const parent = studio >= 0 ? ownerOf(d.studios, studio) : -1;
+    if (parent >= 0 && d.studios.get('kind', parent) === 5 && isOpen(d.studios, parent)) {
+      const groupTend = studioTendencies(seed, parent, 5);
+      marketingPush = umbrellaBlend(marketingPush, groupTend.marketingPush);
+      distributionLeverage = umbrellaBlend(distributionLeverage, groupTend.distributionLeverage);
+    }
 
     const rSplit = stream(seed, Purpose.split, film);
     rSplit.gauss();
@@ -738,10 +781,19 @@ export function release(d: WorldDraft, seed: number): void {
     });
 
     const mktShare = calculateMarketingShare(budget, marketingPush, mktNoise, favorability);
-    const rightsShare = calculateRightsShare(budget, distributionLeverage, cut.legs, rightsNoise);
+    // Distribution tech (game/tech.ts): the more the studio invested, the more of the
+    // gross it takes home, with the gain scaled by budget level — tentpoles gain most.
+    const tech = studio >= 0 ? studioTechForRelease(d, studio) : { dist: 0, prod: 0, mkt: 0, merch: 0 };
+    const rightsShare = calculateRightsShare(budget, distributionLeverage, cut.legs, rightsNoise, techRightsBonus(tech.dist, budget));
+    // Marketing tech (game/tech.ts): the effective marketing share is the nominal share
+    // scaled by marketing tech against production tech — when both tracks match, the
+    // share is unchanged (a $180M/$100M film at zero tech on both performs like
+    // $120M/$70M: same share, smaller reach); when marketing lags production, the
+    // campaign lands softer and the opening falls.
+    const effKnown: ReceptionInputs = { ...known, effMarketingShare: mktShare * techFactor(tech.mkt, budget) / techFactor(tech.prod, budget) };
     // What the town expects, and what happens: the miss has its own draw (§9.5, "The opening and its forecast").
-    const forecast = expectedOpening(known, mktShare);
-    const inputs: ReceptionInputs = { ...known, miss: openingMiss(stream(seed, Purpose.opening, film).gauss(), openingSpread(budget)) };
+    const forecast = expectedOpening(effKnown, mktShare);
+    const inputs: ReceptionInputs = { ...effKnown, miss: openingMiss(stream(seed, Purpose.opening, film).gauss(), openingSpread(budget)) };
     const rec = resolveReception(inputs, z, rightsShare, mktShare);
     f.set('quality', film, rec.quality);
     f.set('critic', film, rec.critic);
@@ -897,6 +949,10 @@ export function release(d: WorldDraft, seed: number): void {
       if (!yours) earn(d, dir, dirBase + dirBackend);
       backendPaid += dirBackend;
       p.set('lastCredit', dir, year);
+      // The next film they direct is owed rest for this one (director/development.ts): when it came out, and how
+      // big it was. Set here, at release, so the film just out never counts against itself.
+      p.set('lastDirRelQ', dir, q);
+      p.set('lastDirBudget', dir, spent);
 
       // Studio expectation and director jail evaluation (§14.8)
       const studio = f.get('studio', film);
@@ -1020,8 +1076,9 @@ export function seriesFailed(d: WorldDraft, k: number, audience: number, roi: nu
   return audience < typical && roi < 1 - studioProtectiveness(fr.get('installments', k), audience) / 1000;
 }
 
-/** A film becomes installment 1 of a new series: on its own, or under the head of a universe. */
+/** A film becomes installment 1 of a new series: on its own, or under the head of a universe. A film finishing after its studio closed starts no series for it: the IP dies with the studio unless it is yours, in which case the series is yours. */
 function startSeries(d: WorldDraft, film: number, lead: number, audience: number, year: number, ev: number, studio: number, playerOwned: number, head: number): void {
+  if (studio >= 0 && !isOpen(d.studios, studio) && !playerOwned) return;
   const f = d.films;
   const fr = d.franchises;
   const id = fr.add();
@@ -1056,6 +1113,11 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     const head = rootOf(d, k);
     startSeries(d, film, lead, audience, year, ev, fr.get('studio', head), fr.get('playerOwned', head), head);
   } else if (k >= 0) {
+    // A series whose studio has closed is frozen: it was sold or ended at the closure, so a film
+    // finishing after it adds nothing to it — no installments, no trailing, no new last. Unless it
+    // is yours: you are the living holder, so your sequel still counts.
+    const frozen = fr.get('studio', k) >= 0 && !isOpen(d.studios, fr.get('studio', k)) && !fr.get('playerOwned', k);
+    if (!frozen) {
     // Films can come out of order: the count never goes backwards.
     fr.set('installments', k, Math.max(fr.get('installments', k), f.get('installment', film)));
     fr.set('audience', k, audience);
@@ -1085,6 +1147,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       fr.set('alive', k, 0);
       const face = fr.get('lead', k);
       if (d.near(face) || face === player(d).id) d.emit('series_ended', face >= 0 ? [face] : [], { franchise: k, film }, [inst]);
+    }
     }
   } else {
     // A TV season is ordered as a show: it is its series' first season from the start, and the studio's yearly

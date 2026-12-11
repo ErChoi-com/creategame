@@ -38,6 +38,7 @@
 import type { Rng } from '../core/rng.ts';
 import { isAbove, isOpen, ownerOf } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
+import { TECH_START } from '../studio/tech.ts';
 import { Company, saleChance } from './company.ts';
 import type { CompanyReads } from './company.ts';
 import { PLAYER } from './franchise_sale.ts';
@@ -65,6 +66,10 @@ export interface CompanySaleContext {
   /** Companies the buyer has already bought or sold (game/tendencies.ts companyFlips):
    * sellers grow wary of a flipper, so reluctance rises. 0 when unknown. */
   readonly flips?: number;
+  /** A sale at a collapse (game/insolvency.ts closeStudio): the seller is dead, so the price goes
+   * to the lenders offstage — no seller credit, to the owner company or the player alike. The
+   * buyer's payment still happens. */
+  readonly collapse?: boolean;
 }
 
 export type CompanySaleResult = 'sold' | 'declined' | 'cannot_afford' | 'own_studio' | 'loop';
@@ -194,20 +199,23 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
   // history only shows events that name the player, so all three must carry them.
   const actors = isPlayer || buyerIsPlayerStudio || wasPlayerOwned ? [ctx.playerId] : [];
 
+  const seller = ownerOf(d.studios, studio);
   if (buyerCash < price) return 'cannot_afford';
   // Sellers grow wary of a buyer who flips companies (game/tendencies.ts): when the buyer
   // is the player or one of their studios, reluctance rises with how many companies they
-  // have already bought or sold. An outside buyer pays no such premium.
-  const chance = company.saleChanceAt(price, value, isPlayer || buyerIsPlayerStudio ? ctx.flips ?? 0 : 0);
+  // have already bought or sold. An outside buyer pays no such premium. And a seller deep
+  // in its own defaults holds the next company less hard (game/tendencies.ts
+  // distressSaleShift, on the seller's already-tracked debtDefaults).
+  const sellerDefaults = seller >= 0 ? d.studios.get('debtDefaults', seller) : 0;
+  const chance = company.saleChanceAt(price, value, isPlayer || buyerIsPlayerStudio ? ctx.flips ?? 0 : 0, sellerDefaults);
   if (!rng.chance(chance)) {
     d.emit('company_sale_declined', actors,{ studio, buyer: bidder, price, value, chance, player: isPlayer ? 1 : 0 }, cause);
     return 'declined';
   }
 
-  const seller = ownerOf(d.studios, studio);
   if (isPlayer) {
     addCash(d, 'person', ctx.playerId, -price);
-    if (seller >= 0) addCash(d, 'studio', seller, price);
+    if (!ctx.collapse && seller >= 0) addCash(d, 'studio', seller, price);
     d.studios.set('owner', studio, 0);
     setSubtreePlayerOwned(d, studio, true);
   } else {
@@ -215,10 +223,13 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
     // The seller is the player when the studio was player-owned: the proceeds go to its
     // immediate owner studio when that owner is one of the player's, else to the player.
     // Otherwise the price goes to the current owner company, or out of the economy when independent.
-    if (wasPlayerOwned) {
-      if (seller >= 0 && isPlayerOwned(d.studios, seller)) addCash(d, 'studio', seller, price);
-      else addCash(d, 'person', ctx.playerId, price);
-    } else if (seller >= 0) addCash(d, 'studio', seller, price);
+    // At a collapse none of that fires: the price goes to the lenders offstage (see ctx.collapse).
+    if (!ctx.collapse) {
+      if (wasPlayerOwned) {
+        if (seller >= 0 && isPlayerOwned(d.studios, seller)) addCash(d, 'studio', seller, price);
+        else addCash(d, 'person', ctx.playerId, price);
+      } else if (seller >= 0) addCash(d, 'studio', seller, price);
+    }
     setSubtreePlayerOwned(d, studio, buyerIsPlayerStudio);
     d.studios.set('owner', studio, buyer + 1);
   }
@@ -286,6 +297,9 @@ export function foundCompany(d: CompanyWrites, kind: number, year: number, ctx: 
   d.studios.set('founded', s, year);
   d.studios.set('playerOwned', s, mine ? 1 : 0);
   d.studios.set('library', s, 0);
+  // Tech (game/tech.ts): a founded studio opens at the current state of the art, like
+  // the studios a world is born with.
+  for (const track of ['techDist', 'techProd', 'techMkt', 'techMerch'] as const) d.studios.set(track, s, TECH_START);
   setCash(d, 'studio', s, cost);
   if (mine) addCash(d, 'person', ctx.playerId, -cost);
   d.emit('company_founded', mine ? [ctx.playerId] : [], { studio: s, kind, cost }, ctx.cause >= 0 ? [ctx.cause] : []);

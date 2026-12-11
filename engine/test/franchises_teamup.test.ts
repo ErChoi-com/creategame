@@ -122,9 +122,13 @@ describe('team-ups', () => {
     expect(after.films.get('stage', film)).toBe(STAGE.released);
     expect(guests).not.toContain(after.franchises.get('lead', head));
     // Another installment of the series can come out after the team-up, with its own lead (the head's lead was busy
-    // on the team-up): the series takes the lead of whichever came out last.
+    // on the team-up): the series takes the lead of whichever came out last — while the series is still alive. A
+    // series that died before the team-up released keeps the face it closed with (production.ts: a film finished
+    // after its series ended does not change who led it), so this only asserts on a living series. (2026-12-10:
+    // the adaptations + time package's world search picks a team-up whose head series dies on the installment
+    // before it, so the dead-series case now shows up here.)
     const lastOut = after.log.toArray().filter((e) => e.kind === 'franchise_installment' && e.data.franchise === head).at(-1)!;
-    if (lastOut.data.film === film && rowsOf(after, film).some((row) => after.cast.get('person', row) === own)) expect(after.franchises.get('lead', head)).toBe(own);
+    if (lastOut.data.film === film && after.franchises.get('alive', head) && rowsOf(after, film).some((row) => after.cast.get('person', row) === own)) expect(after.franchises.get('lead', head)).toBe(own);
     const next = new WorldDraft(after);
     const sequel = newSequel(next, stream(world.seed, Purpose.franchise, head, 99), head, 100);
     const directors: number[] = [];

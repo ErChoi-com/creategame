@@ -28,6 +28,8 @@ import { decodeRate } from './debt.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, pushItem } from './inbox.ts';
 import { backEndOf, datedWindow, filmRentals, libraryGain, receptionBasis, SCREENING_SPREAD, type ReceptionBasis } from './production.ts';
+import { techFactor, techRightsBonus } from '../studio/tech.ts';
+import { studioTechForRelease } from './tech.ts';
 import { FILM_FLAGS, paidYourself, STAGE, titleOf, yearOf, type World } from './world.ts';
 
 /** One studio's offer for a finished film. */
@@ -62,8 +64,13 @@ export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x
   });
   const mktShare = calculateMarketingShare(basis.budget, tend.marketingPush, 0, favorability);
   const legs = legsFor(audience, audience + 0.5 * (basis.demand - 50));
-  const rightsShare = calculateRightsShare(basis.budget, tend.distributionLeverage, legs, 0);
-  const gross = expectedOpening(basis.known, mktShare) * legs;
+  // The buyer releases it, so the rights share and the opening's awareness read the
+  // buyer's tech (game/tech.ts); the film's quality is already baked in the basis,
+  // which reads the studio that shot it. The effective marketing share is the nominal
+  // share scaled by the buyer's marketing tech against its production tech.
+  const tech = studioTechForRelease(d, st);
+  const rightsShare = calculateRightsShare(basis.budget, tend.distributionLeverage, legs, 0, techRightsBonus(tech.dist, basis.budget));
+  const gross = expectedOpening({ ...basis.known, effMarketingShare: mktShare * techFactor(tech.mkt, basis.budget) / techFactor(tech.prod, basis.budget) }, mktShare) * legs;
   const { theatrical, rentals } = filmRentals(d, seed, film, { gross, audience, rightsShare, marketing: mktShare * basis.budget });
   // The buyer pays the people's points too.
   const backEnd = backEndOf(d, film, gross, filmRentals(d, seed, film, { gross, audience, rightsShare, marketing: 0 }).merch);

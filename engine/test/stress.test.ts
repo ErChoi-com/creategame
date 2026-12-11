@@ -16,8 +16,10 @@ function walk(seed: number, steps: number): void {
       // A film of your own needs a size (bug: the walk once called these with no budget and threw).
       const a = open[pick(open.length)];
       const budget = a?.budget ? 0.5 + pick(40) : undefined;
+      // Optioning a source needs one named, like a budget.
+      const source = a?.source ? 'novel' : undefined;
       // The size can make it unaffordable: the walk takes only what the game would let you do.
-      if (a && !g.preview(a.id, budget).blocked) g.perform(a.id, budget);
+      if (a && !g.preview(a.id, budget, source).blocked) g.perform(a.id, budget, source);
     } else if (r < 8) {
       for (const item of g.inbox()) g.answer(item.id, item.defaultOption);
     } else {

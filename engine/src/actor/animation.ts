@@ -54,8 +54,8 @@ export const LIVE_OPENING_DEMAND_COEF = 0.005;
  * - Development is LONGER too: an animated project greenlights slower
  *   (DEVELOPMENT_GREENLIGHT_MULT 0.7 on the greenlight chance in stepDevelopment, so it
  *   waits ~1.4x as long in development on average).
- * Total production time is still longer for animation (shoot 2 + post 3 = 5 quarters
- * against live action's 3 + 1 = 4 at a $100M budget), but the shape is the point: short
+ * Total production time is still longer for animation (shoot 1 + post 3 = 4 quarters
+ * against live action's 2 + 1 = 3 at a $100M budget), but the shape is the point: short
  * recording, long post, slow development — and the code keeps the three numbers separate.
  */
 export const ANIMATION_POST_QUARTERS = 3;

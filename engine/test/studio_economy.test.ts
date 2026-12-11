@@ -11,6 +11,7 @@ import { ROLE, FLAG, yearOf } from '../src/game/world.ts';
 import { worldTurn } from '../src/game/yearly.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { KIND_BOOK_RANGES, kindBooks, libraryDecayFor, libraryStaying, merchShare, payout, studioOverhead, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
+import { TECH_DECAY, TECH_INVEST_CAP_SCALE, TECH_INVEST_SHARE, TECH_START, techFullCost } from '../src/studio/tech.ts';
 
 describe('studio economy', () => {
   // Budgets were drawn with no look at demand, so a tentpole's genre drew no better than a micro film's.
@@ -153,11 +154,17 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     d.studios.set('library', 1, 30);
     d.studios.set('cash', 0, 0);
     worldTurn(d, w.seed);
-    // The library pays 50, less this year's overhead (the floor: no spend last year);
-    // whatever that puts past the reserve, the owners take their share of (payout).
+    // The library pays 50, less this year's overhead (the floor: no spend last year).
+    // Studio 0 is independent, so it pays out nothing (an independent keeps its own
+    // cash flows); what it does spend is tech (game/tech.ts): a share of its excess
+    // cash above the payout reserve, before any payout.
     const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
     const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, yearOf(w.q), 0, floor);
-    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - overhead0 - payout(50 - overhead0, 0, floor, books.reserveYears, books.payout), 3);
+    const reserve0 = books.reserveYears * Math.max(0, floor);
+    const excess0 = Math.max(0, 50 - overhead0 - reserve0);
+    const need0 = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
+    const techInvest0 = Math.min(TECH_INVEST_SHARE * excess0, TECH_INVEST_CAP_SCALE * floor, need0);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - overhead0 - techInvest0, 3);
     expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - books.libraryDecay), 3);
     const floor1 = STUDIO_KINDS[d.studios.get('kind', 1)]!.startCash;
     const overhead1 = studioOverhead(w.seed, d.studios.get('kind', 1), 1, yearOf(w.q), 0, floor1);

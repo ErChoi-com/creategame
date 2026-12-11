@@ -56,6 +56,47 @@ export function payout(cash: number, spend: number, floor: number, reserveYears:
   return share * Math.max(0, cash - reserveYears * Math.max(spend, floor));
 }
 
+/**
+ * How much of a studio's payout share survives its debt (borrowing-cycle fix lever 4,
+ * 2026-12-10): the dividend covenant. A studio must retain enough capital to fund its
+ * own slate, and the upward flow respects debt — while indebted, what flows up is debt
+ * repayment, not a dividend, so the payout share scales down smoothly as debt rises
+ * against the operating reserve (the cash the studio is supposed to keep for its slate):
+ * factor = 1 − debt / (2 × reserve), clamped to [0.5, 1]. Debt-free pays its full share;
+ * debt equal to the reserve pays half; debt twice the reserve or more still pays half —
+ * never zero. The floor is the fix-program round 3 correction (2026-12-10): with the
+ * floor at 0, an indebted studio paid nothing up, and round 2 proved that starves the
+ * top of the chain — the player/group (the economy's acquirer and rescuer) was starved
+ * of upward flow, player cash fell $8,388M → $210.9M, empire cash $12,304.6M → $1,056.0M,
+ * the player bought 22 fewer studios, and studios it would have rescued stayed
+ * independent, borrowed, and defaulted (defaults 59 → 129). The covenant keeps its
+ * shape (deeply indebted studios still pay materially less — half the share, not the
+ * full share), but the upward flow never dies: a parent that funds its subsidiary's
+ * slate with repayable cover still gets half the payout back, and the player still
+ * gets paid from its empire. No binary cliff: a $50M loan against a $450M reserve costs
+ * ~6% of the payout, not all of it. The reserve is the right scale — it is the studio's
+ * own slate funding, so debt measured against it is debt measured against the studio's
+ * operating size. A media group keeps no reserve (operating floor 0, spend 0): with no
+ * reserve to measure debt against, any debt at all pays the floor half, same as a studio
+ * deep in debt — the flow never dies for a group either. Applied in yearly.ts at the one payout
+ * call, so it covers subsidiary→parent, player-owned→player and independent→outside
+ * shareholders alike — the same covenant logic for any indebted company. Real-world
+ * analogue: debt covenants that bar dividends while a company is indebted or in
+ * default; the cash stays in the company that earned it until the debt clears.
+ *
+ * Example (reserveYears 1.5, spend $300M/yr, floor $200M, world payout share 0.45):
+ * reserve = 1.5 × max(300, 200) = $450M; cash $1,000M, surplus $550M. Debt-free:
+ * payout 0.45 × 550 = $247.5M. Debt $450M (1× reserve): share halved, $123.75M.
+ * Debt $900M (2× reserve): still $123.75M — the floor, half the share, so the upward
+ * flow never dies. Debt $100M: factor 0.89, payout ~$220M. Debt service itself (lever 2) is untouched
+ * and still draws first, from cash above a quarter of the reserve.
+ */
+export function payoutDebtFactor(debt: number, reserve: number): number {
+  if (!(debt > 0)) return 1;
+  if (!(reserve > 0)) return 0.5;
+  return clamp(1 - debt / (2 * reserve), 0.5, 1);
+}
+
 const draw = (seed: number, entity: number, range: Range): number => range[0] + (range[1] - range[0]) * stream(seed, Purpose.books, entity).float();
 
 /** This world's books for one kind of studio. */

@@ -15,6 +15,7 @@ import { Game, type SaveFile } from '../../src/game/index.ts';
 import { quarterOf, yearOf } from '../../src/game/world.ts';
 import { SEARCH_KINDS } from '../../src/game/search.ts';
 import { SHOOT_STYLES, type ShootStyleKey } from '../../src/director/shoot_style.ts';
+import { SOURCE_NAMES } from '../../src/genre/adaptation.ts';
 import { createServer, isEntry, loadConfig, runStdio, type Tool } from '../core/server.ts';
 
 
@@ -444,13 +445,13 @@ const TOOLS: Tool[] = [
   {
     name: 'perform',
     description: 'Do one of the available actions.',
-    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, action_id: str('Action id from look().'), budget: { type: 'number', description: '$M' }, preview: { type: 'boolean' } }, required: ['game_id', 'action_id'] },
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, action_id: str('Action id from look().'), budget: { type: 'number', description: '$M' }, source: { type: 'string', enum: [...SOURCE_NAMES] }, preview: { type: 'boolean' } }, required: ['game_id', 'action_id'] },
     run: (a) => {
       const g = game(a.game_id);
       // Left out and null both mean none; anything else must be a number, never read as 0.
       const budget = a.budget == null ? undefined : typeof a.budget === 'number' ? a.budget : NaN;
-      if (a.preview) return g.preview(a.action_id, budget);
-      const news = g.perform(a.action_id, budget);
+      if (a.preview) return g.preview(a.action_id, budget, a.source);
+      const news = g.perform(a.action_id, budget, a.source);
       return { news, ...hub(g, a) };
     },
   },

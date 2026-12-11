@@ -9,6 +9,7 @@ import { bookQuarters } from '../src/game/calendar.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { fromBase64, toBase64 } from '../src/core/store.ts';
 import { bookingMask, CAST_FLAGS, FLAG, STAGE, type World } from '../src/game/world.ts';
+import { die } from '../src/game/identity.ts';
 import { Rng } from '../src/core/rng.ts';
 
 /** A booked film with a filled supporting part, and the person in it. */
@@ -70,6 +71,9 @@ describe('a part someone leaves is recast', () => {
     const w = g.state;
     const d = new WorldDraft(w);
     loseFromFilm(d, film, person, 'died');
+    // The lead actually dies: casting must not be able to pick them again for the
+    // part they left. (loseFromFilm only frees the part; the death itself is die().)
+    die(d, person);
     expect(d.films.get('quarters', film)).toBe(w.films.get('quarters', film) + 1);
     expect(d.films.get('release', film)).toBe(w.films.get('release', film) + 1);
     expect(d.films.get('budget', film)).toBeGreaterThan(w.films.get('budget', film));

@@ -4,6 +4,9 @@ import { greenlightProbability, projectDifficulty } from '../src/director/develo
 import { calculateMarketingShare, calculateRightsShare } from '../src/actor/reception.ts';
 import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
+import { createWorld, SMALL } from '../src/game/population.ts';
+import { ownerOf } from '../src/studio/companies.ts';
+import { makesFilms } from '../src/studio/studios.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { Purpose, Rng, stream } from '../src/core/rng.ts';
 import { FLAG, ROLE, STAGE, yearOf } from '../src/game/world.ts';
@@ -419,6 +422,76 @@ describe('player tendencies: animation and genre offers', () => {
     const flat = slateMix(0, 10, 10);
     expect(tilted.family).toBeGreaterThan(flat.family * 2);
   }, 120000);
+});
+
+/** Same-quarter genre collisions among one parent's studios over 60 quarters of slate(). */
+function siblingCollisions(seed: number, coordinated: boolean, quarters = 60): { collisions: number; films: number; genres: Set<number> } | null {
+  const w = createWorld(seed, SMALL);
+  const d = new WorldDraft(w);
+  const s = d.studios;
+  // The parent with the most film-making subsidiaries.
+  const byParent = new Map<number, number[]>();
+  for (let i = 0; i < s.size; i++) {
+    const o = ownerOf(s, i);
+    if (o >= 0 && makesFilms(s.get('kind', i))) {
+      const arr = byParent.get(o) ?? [];
+      arr.push(i);
+      byParent.set(o, arr);
+    }
+  }
+  const subs = [...byParent.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+  if (subs.length < 3) return null;
+  const q0 = d.field('q');
+  // Cash is comfortable everywhere, so no borrow or group cover moves any slate.
+  for (let i = 0; i < s.size; i++) s.set('cash', i, 500);
+  let collisions = 0, films = 0;
+  const genres = new Set<number>();
+  for (let k = 0; k < quarters; k++) {
+    // Identical tastes in both twins: the coordinated twin's `since` is reset to
+    // this year every quarter, so the owner's taste pull stays zero; the
+    // uncoordinated twin frees the studios outright. Only the nudge differs.
+    if (coordinated) for (const i of subs) s.set('since', i, yearOf(q0 + k));
+    else if (k === 0) for (const i of subs) s.set('owner', i, 0);
+    const before = d.films.count;
+    d.set('q', q0 + k);
+    slate(d, seed);
+    const seen = new Map<number, number>();
+    for (let f = before; f < d.films.count; f++) {
+      if (!subs.includes(d.films.get('studio', f))) continue;
+      films++;
+      const g = d.films.get('genre', f);
+      genres.add(g);
+      collisions += seen.get(g) ?? 0;
+      seen.set(g, (seen.get(g) ?? 0) + 1);
+    }
+  }
+  return { collisions, films, genres };
+}
+
+describe('slate coordination under one parent', () => {
+  // A tendency, not an exact count: the same worlds, the same quarters, the same
+  // tastes — the only difference is the 0.8-per-sibling nudge on a genre already
+  // picked this quarter. Aggregated over five worlds so one quarter's luck cannot
+  // carry it. Nothing is banned: every genre still gets picked, and output holds up.
+  it('siblings under one parent collide on genre less than the same studios freed', () => {
+    let coord = { collisions: 0, films: 0, genres: new Set<number>() };
+    let free = { collisions: 0, films: 0, genres: new Set<number>() };
+    let worlds = 0;
+    for (let seed = 1; seed <= 5; seed++) {
+      const c = siblingCollisions(seed, true);
+      const f = siblingCollisions(seed, false);
+      if (!c || !f) continue;
+      worlds++;
+      coord.collisions += c.collisions; coord.films += c.films; c.genres.forEach((g) => coord.genres.add(g));
+      free.collisions += f.collisions; free.films += f.films; f.genres.forEach((g) => free.genres.add(g));
+    }
+    expect(worlds).toBeGreaterThan(0);
+    expect(coord.films).toBeGreaterThan(100);
+    expect(free.collisions).toBeGreaterThan(0);
+    expect(coord.collisions).toBeLessThan(free.collisions);
+    expect(coord.films).toBeGreaterThanOrEqual(free.films * 0.8);
+    expect(coord.genres.size).toBe(10);
+  }, 180000);
 });
 
 describe('player tendencies: firing', () => {

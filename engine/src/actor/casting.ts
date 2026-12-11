@@ -88,10 +88,10 @@ export function offerProbability(utilityValue: number, difficulty: number): numb
 /** §4.4: Utility − difficulty > 14 is a straight offer, no audition. */
 export const DIRECT_OFFER_MARGIN = 14;
 
-/** §4.8: an indie shoot is one quarter, a studio feature two, a tentpole three. */
+/** §4.8: an indie shoot is one quarter, a studio feature two — never three, however big the film (time package, 2026-12-07: shoots are capped at 2 quarters). */
 export function quartersFor(budget: number, isSeries: boolean): number {
   if (isSeries) return 2;
-  return Math.round(clamp(0.426 + 1.441 * Math.log10(Math.max(budget, 0.01) + 1), 1, 3));
+  return Math.round(clamp(0.426 + 1.441 * Math.log10(Math.max(budget, 0.01) + 1), 1, 2));
 }
 
 /** The fee band by billing, as a share of the film's budget (offers.BILLING_FEE_SHARE). */

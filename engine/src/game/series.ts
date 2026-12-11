@@ -12,6 +12,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drawTraits, FAMILY_RUSH, FAMILY_TRUST, MEMORY_KEEP, recordWeight, sequelPull, spacingPull, trendBacking, type SeriesTraits, FAMILY_OVERLAP } from '../genre/franchise.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
+import { techFactor, techRightsBonus } from '../studio/tech.ts';
 import { studioTaste, type OwnerReads } from '../studio/companies.ts';
 import { FILM_FLAGS, FLAG, paidYourself, STAGE, CAST_FLAGS } from './world.ts';
 import type { WorldDraft } from './draft.ts';
@@ -279,14 +280,19 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   const mkt = calculateMarketingShare(budget, tend.marketingPush);
   // A sequel inherits its series' medium (market.ts nextFilm), so its forecast does too.
   const last = w.franchises.get('last', k) - 1;
-  const inputs = { budget, starPower: star, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
+  // Tech (game/tech.ts): the forecast reads the studio's own levels — its production
+  // tech scales the effective budget, its marketing tech the effective share against
+  // it, its distribution tech the rights share. The cash cost below stays nominal.
+  const prodFactor = techFactor(w.studios.get('techProd', studio), budget);
+  const mktFactor = techFactor(w.studios.get('techMkt', studio), budget);
+  const inputs = { budget, effBudget: budget * prodFactor, effMarketingShare: mkt * mktFactor / prodFactor, starPower: star, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
   // A film greenlit now comes out in about six quarters.
   const series = seriesPull(w, k, { installment: w.franchises.get('installments', k) + 1, release: w.q + 6, budget, lead, spinoff: false, team });
   const open = expectedOpening({ ...inputs, starPower: draw, series }, mkt);
   const typical = (w.norms ?? DOC_NORMS).audience;
   const audience = (w.franchises.get('audience', k) + typical) / 2;
   const legs = legsFor(audience, audience + 0.5 * (demand - 50));
-  const rights = calculateRightsShare(budget, tend.distributionLeverage, legs);
+  const rights = calculateRightsShare(budget, tend.distributionLeverage, legs, 0, techRightsBonus(w.studios.get('techDist', studio), budget));
   const cost = budget * (1 + mkt) + visitors;
   const roi = (rights * open * legs) / cost;
   return { roi, edge: open / expectedOpening(inputs, mkt), cost, profit: (roi - 1) * cost, visitors };

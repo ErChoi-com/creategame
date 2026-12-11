@@ -115,6 +115,10 @@ in-name-only  → no fan bonus, no backlash, and you paid for a title
 
 For true stories you must acquire rights from the real person or their estate. They're an NPC with opinions about their own portrayal, approval over the script, and the ability to walk mid-production and take the rights with them. Playing a living person who is watching you play them is a great source of scenes and a real production risk.
 
+### TS note (2026-12-10, re-applied from the 2026-12-07 build)
+
+What the engine has, in `src/genre/adaptation.ts`: the five source types in the table above except foreign remakes, toy lines and public domain (novel, comic, true story, video game, stage); popularity tiers obscure / known / beloved at 0.45 / 0.40 / 0.15, scaling both effects ×0.4 / ×1.0 / ×2.0; 12% of fresh slate originals (non-franchise, non-TV) are adaptations; reception carries a built-in audience of +10 and a critic / fidelity risk of −5, both scaled by popularity; the player can option a source for a film of theirs in development (`develop:option:<film>`, naming the source), paying the rights ceiling from personal cash (3% of budget for novel / stage, 3.5% for true story, 7% for comic / video game) for 0.2 × the source's pull in momentum. What it does not have, deliberately: cross-medium animated / live-action pairs, the fidelity dial and fan backlash, life rights as an NPC, the marketing discount, and haggling.
+
 ## 9.5 The shapes a franchise can take
 
 The v1 sequel curve was wrong. Real data shows the **first two installments usually out-earn the third**, and audience reception bottoms out around the fifth or sixth. Corrected:

@@ -77,3 +77,34 @@ export function momentumWords(m: number): string {
   if (m >= MOMENTUM_DEATH_FLOOR) return 'fading';
   return 'dead';
 }
+
+/**
+ * How finished a draft must be before a non-player studio film leaves development on the
+ * strength of the script alone (time package, 2026-12-07): the gap, in script points, between
+ * the draft and its writer ceiling. A bigger film needs a more finished draft — $20M leaves
+ * within 4.8 points, $150M within 3.5, $600M within 1 — but the gap never closes to zero, so
+ * no film is held for a perfect draft. The greenlight roll stays as a fast path, and the
+ * player's own films use the roll only.
+ */
+export function developmentReadyGap(budget: number): number {
+  return clamp(5 - budget / 100, 1, 5);
+}
+
+/**
+ * The rest a director is owed after a film of this budget, in quarters (time package,
+ * 2026-12-07): about 2 after a $2M indie, 3 after $20M, 4 after $150M. Time, not a cap,
+ * limits directors — a shorter rest is allowed, it just costs quality (restFatigue).
+ */
+export function requiredRestQuarters(budget: number): number {
+  return clamp(Math.round(1.5 + Math.log10(Math.max(budget, 0.1))), 1, 6);
+}
+
+/**
+ * What rushing back costs a film's quality (time package, 2026-12-07): 2 points for each
+ * quarter short of the rest the last film earned, capped at 12. A graded cost, never a
+ * hard block — a director can always start, they just pay for it on screen.
+ */
+export function restFatigue(budget: number, quartersSinceLastRelease: number): number {
+  const short = Math.max(0, requiredRestQuarters(budget) - quartersSinceLastRelease);
+  return Math.min(12, 2 * short);
+}

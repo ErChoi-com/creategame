@@ -14,7 +14,7 @@ import { fee, fitScore, offerProbability, utility, DIRECT_OFFER_MARGIN, ageOdds,
 import { ANIMATION_DEVELOPMENT_GREENLIGHT_MULT, partQuarters, postQuarters, shootQuarters } from '../actor/animation.ts';
 import { animationChanceFor, animationGreenlightMult, animationShare, fireResistance, meanBudgetLog, rewriteDrag, slateBudgetCentre, slateGenreTilt, withTendencies } from './tendencies.ts';
 import { isPlayerOwned, studioActors, studioLibraryValue } from './company_sale.ts';
-import { borrow, creditLimit, negotiateLoan, studioProfile } from './debt.ts';
+import { borrow, borrowRate, creditLimit, negotiateLoan, studioProfile } from './debt.ts';
 import { worldBooks } from '../studio/books.ts';
 import { legibility, TYPES, GENRE_WORDS, GENRES, TYPE_WORDS } from '../actor/persona.ts';
 import { bankability, quote, standingScore, type Norms, type Standing } from '../actor/standing.ts';
@@ -25,12 +25,13 @@ import { agencyKind, agentBlend, agentReach } from '../leverage/agents.ts';
 import { calculateNegotiationLeverage, evaluateCounterOffer } from '../leverage/deals.ts';
 import { affinity, ensure, hasClash, slotsOf } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, sizePressure, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
+import { ADAPTATION_CHANCE, drawSourcePop, SOURCE_NAMES, SOURCE_POPS, sourceCode } from '../genre/adaptation.ts';
 import { renewalChance, sequelChance, spinoffChance, studioProtectiveness } from '../genre/franchise.ts';
 import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTeam } from './series.ts';
 import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
-import { greenlightProbability, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
+import { greenlightProbability, developmentReadyGap, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
-import { isOpen, studioTaste } from '../studio/companies.ts';
+import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -219,8 +220,16 @@ function pickWriter(d: WorldDraft, film: number): number {
   return writer;
 }
 
-/** `studioWriter` is false on a film you pay for or write: only you put people on it. `isAnimation` is the medium, orthogonal to genre: a shorter shoot, a longer post (animation.ts phase split), and no budget gate — any budget is allowed. */
+/** What a film's writer could write at their best (time package, 2026-12-07): the kind's script baseline plus the writer's craft, or +60 with no writer. Development climbs toward this ceiling, and a draft within the ready gap of it greenlights. */
+export function writerCeiling(d: WorldDraft, film: number): number {
+  const kind = KINDS[d.films.get('kind', film)] as FilmKind;
+  const writer = d.films.get('writer', film);
+  return KIND_SCRIPT[kind] + (writer >= 0 ? d.people.get('craft', writer) : 60);
+}
+
+/** The one way a new film is made: its writer, its first draft, its dates, its momentum. `studioWriter` is false on a film you pay for or write: only you put people on it. `isAnimation` is the medium, orthogonal to genre: a shorter shoot, a longer post (animation.ts phase split), and no budget gate — any budget is allowed. Returns -1 when the studio is closed: a dead studio starts nothing (design/companies-plan.md §4.5, iteration-log 2026-12-10). */
 export function newFilm(d: WorldDraft, r: Rng, studio: number, kind: FilmKind, genre: number, budget: number, franchise = -1, installment = 0, studioWriter = true, isAnimation = false): number {
+  if (studio >= 0 && !isOpen(d.studios, studio)) return -1;
   const f = d.films;
   const q = d.field('q');
   const id = f.add();
@@ -494,12 +503,15 @@ function isShow(d: WorldDraft, k: number): boolean {
 /** What a series' next film is: its main line, a supporting character's own, or its universe together. */
 export type SequelKind = 'main' | 'spinoff' | 'teamup';
 
-/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. A sequel inherits its series' medium: an animated series' next film is animated, a live-action one's is not. */
+/** The one way a series gets its next film, studio or owner. The kinds differ in their name and their cast. A sequel inherits its series' medium: an animated series' next film is animated, a live-action one's is not. Returns -1 when no film was made. A series you own on a studio that has since closed is still yours to continue: the sequel is yours, with no studio behind it. */
 export function newSequel(d: WorldDraft, r: Rng, k: number, budget: number, kind: SequelKind = 'main', studioWriter = true): number {
   const fr = d.franchises;
   const last = fr.get('last', k) - 1;
   const isAnimation = last >= 0 && d.films.get('animation', last) === 1;
-  const film = newFilm(d, r, fr.get('studio', k), isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter, isAnimation);
+  const studio = fr.get('studio', k);
+  const filmStudio = studio >= 0 && !isOpen(d.studios, studio) && fr.get('playerOwned', k) ? -1 : studio;
+  const film = newFilm(d, r, filmStudio, isShow(d, k) ? 'tv' : 'sequel', fr.get('genre', k), budget, k, nextInstallment(d, d.field('live'), k), studioWriter, isAnimation);
+  if (film < 0) return -1;
   if (kind !== 'main') d.films.set('honours', film, d.films.get('honours', film) | FILM_FLAGS[kind]);
   return film;
 }
@@ -677,6 +689,11 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
     const currentMom = f.get('momentum', film);
     const newMom = currentMom * MOMENTUM_DECAY * (1 + r.gauss(0, 0.01));
     setMomentum(d, film, newMom);
+    // Development buys script: each quarter the draft closes 40% of the remaining gap to what its writer could
+    // write. A draft already above its ceiling does not fall back toward it.
+    const ceiling = writerCeiling(d, film);
+    const scriptNow = f.get('script', film);
+    if (scriptNow < ceiling) setScript(d, film, scriptNow + 0.4 * (ceiling - scriptNow));
     // A studio boss gives a script note on a troubled project whose script is weak: the
     // director orders a rewrite through orderRewrite — the same company-level default the
     // player uses as owner — grounded in the director, with the draft a gamble and the fee
@@ -715,23 +732,34 @@ export function stepDevelopment(d: WorldDraft, seed: number): void {
       // (game/tendencies.ts): an animation player greenlights animated films almost as fast
       // as live action, a newcomer waits the full drag.
       const animMult = f.get('animation', film) === 1
-        ? (dir === pid ? animationGreenlightMult(animationShare(player(d).tendencies)) : ANIMATION_DEVELOPMENT_GREENLIGHT_MULT)
+        ? (pid >= 0 && dir === pid ? animationGreenlightMult(animationShare(player(d).tendencies)) : ANIMATION_DEVELOPMENT_GREENLIGHT_MULT)
         : 1;
       const pGreen = greenlightProbability(factors.packageStrength, factors.difficulty, momNow) * animMult;
-      if (r.chance(pGreen)) {
+      // A non-player studio film also greenlights when its draft is ready: within the budget-scaled gap of its
+      // writer ceiling. The player's own films use the roll only. During warmup the player id is -1 and
+      // directorless films also read -1, so "not the player's film" must test pid >= 0, not dir !== pid.
+      const playerDirecting = pid >= 0 && dir === pid;
+      const ready = !playerDirecting && f.get('script', film) >= writerCeiling(d, film) - developmentReadyGap(f.get('budget', film));
+      if (ready || r.chance(pGreen)) {
         let start = q + 1 + r.int(0, 1);
         // A film waits for its director's calendar: it shoots in their first free quarters (§14.9). The same
         // rule for you and for a director who took over in development (fireDirector, an owner's swap), who is
-        // booked for it here; your own booking, with its job list, is onBooked's below.
+        // booked for it here; your own booking, with its job list, is onBooked's below. An NPC director is
+        // booked through post and release, not just the shoot; your own span stays the shoot, governed by
+        // your Booking records.
         if (dir >= 0) {
-          start = firstFreeStart(q, p.get('booked', dir), dir === pid ? player(d).bookings : [], start, f.get('quarters', film));
+          const span = dir === pid ? f.get('quarters', film) : f.get('quarters', film) + postQuarters(f.get('animation', film) === 1);
+          start = firstFreeStart(q, p.get('booked', dir), dir === pid ? player(d).bookings : [], start, span);
           if (start < 0) continue;
-          if (dir !== pid) bookQuarters(d, dir, bookingMask(q, start, f.get('quarters', film)));
+          if (dir !== pid) bookQuarters(d, dir, bookingMask(q, start, span));
         }
         f.set('stage', film, STAGE.casting);
         f.set('start', film, start);
         f.set('release', film, start + f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
-        if (dir === pid) {
+        // The player's green light only: during warmup pid is -1 and directorless films also read -1,
+        // so this must test pid >= 0, not dir === pid — otherwise every directorless slate film logs a
+        // 'pitched' event and books a player directing job that does not exist.
+        if (pid >= 0 && dir === pid) {
           const ev = d.emit('pitched', [dir], { scale: 'development', success: true, film, start, quarters: f.get('quarters', film) });
           onBooked(d, -1, film, true, ev);
           // Casting runs right after the slate: wait here so you can name your cast first (§7).
@@ -814,12 +842,113 @@ export function originalKind(r: Rng, mix: Readonly<Partial<Record<FilmKind, numb
   return kind === 'sequel' ? 'studio' : kind;
 }
 
+/** How well a studio's taste lines up with this market: its taste-weighted mean heat over
+ * the market's mean heat. 1 is the market average, above 1 it likes what is hot, below 1
+ * what it likes is cold. Pure, so the greenlight decision can take it as a number. */
+export function heatAlignment(taste: readonly number[], heat: readonly number[]): number {
+  const mean = heat.reduce((a, b) => a + b, 0) / Math.max(1, heat.length);
+  if (!(mean > 0)) return 1;
+  const tasteSum = taste.reduce((a, b) => a + b, 0);
+  if (!(tasteSum > 0)) return 1;
+  return taste.reduce((a, t, g) => a + t * (heat[g] ?? mean), 0) / tasteSum / mean;
+}
+
+/**
+ * What a studio decides to greenlight this quarter, as an expected count (the slate then
+ * rounds it with the usual floor-plus-chance). The studio's own risk appetite comes first:
+ * the count is its kind's quarterly rate scaled by effectiveRiskAppetite (its derived
+ * nature, shifted by the owner's slate strategy through riskShift), and every other factor
+ * is a bounded smooth tilt on that — never a gate, never a force. Each tilt is justified
+ * by state the engine already tracks:
+ * - cash, 0.7 + 0.4·tanh(cash/startCash), 0.3 to 1.1: a flat-broke studio still greenlights
+ *   at 70% of its appetite (borrowing and the yearly shortfall test are what actually stop
+ *   it), a full war chest lifts it to ~1.0, and deep in the red it fades toward 0.3 — the
+ *   old formula's cash term, kept soft so cash alone never zeroes the count.
+ * - recent performance, 1 + 0.15·tanh(usualRoi − 1), 0.85 to 1.15: ROI is a ratio with
+ *   breakeven at 1.0, so a studio whose films usually pay leans in and one whose films
+ *   usually lose leans out. usualRoi 0 is the no-release-yet sentinel, read as neutral.
+ *   usualResult is left out: it is the same record in absolute dollars, so it would
+ *   double-count performance at different scales for different kinds.
+ * - library, 0.9 + 0.25·(value/(startCash + value)), 0.9 to 1.15: a catalogue worth its own
+ *   scale is steady income and borrowing collateral, so a gambler with a strong library
+ *   bets the company; a studio with nothing behind it holds back a little.
+ * - debt, 1 − 0.25·(debt / whole limit), 0.75 to 1.0: how much of its total credit (what it
+ *   can still borrow plus what it already owes) is already used. A studio with no limit at
+ *   all reads as fully used. The credit limit itself is untouched — this only reads it.
+ * - financing cost, 1 / (1 + 10·max(0, borrowingRate − baseRate)), 0.38 to 1.0: the
+ *   hurdle-rate tilt (borrowing-cycle fix, 2026-12-10) — a slate funded with borrowed
+ *   money has to earn its cost of capital, so a studio facing expensive debt greenlights
+ *   less. At the base rate the factor is 1 (a clean borrower barely moves — its
+ *   borrowRate sits at or under the base); at the 0.20 distressed ceiling against a
+ *   0.065 base it is ~0.43, so a chronic defaulter cuts its slate by more than half;
+ *   it never reaches zero by this factor alone. The rate is borrowRate on the studio's
+ *   own profile (debt.ts), so its history prices it — no second rate formula here.
+ * - heat alignment, clamp(0.7 + 0.3·alignment, 0.85, 1.15): a studio whose taste matches a
+ *   hot market leans in, one whose taste is cold sits some of it out.
+ * - standing, 0.9 + 0.2·(standing/100), 0.9 to 1.1: prestige shifted onto 0–100, so a
+ *   respected studio greenlights a little more freely than a disgraced one.
+ * The product is clamped to 0.02–2.0 times the kind rate: the floor keeps the count
+ * asymptotic (a broke, cautious, failing studio approaches zero films but is never
+ * forbidden one — only cash, borrowing and the yearly insolvency test can stop it), and
+ * the ceiling is development capacity, not a verdict. Deliberately left out: the owner's
+ * rescue lean (it is about paying an insolvency gap, not about making films — a rescuer
+ * does not greenlight more, it pays more when a slate goes wrong) and franchise value
+ * (sequels run on their own annual path, not the quarterly slate, so counting it here
+ * would double-count it).
+ */
+export interface GreenlightInputs {
+  readonly filmsPerYear: number;
+  readonly startCash: number;
+  /** Effective risk appetite, 0.3–2.0 (market.ts effectiveRiskAppetite). */
+  readonly riskAppetite: number;
+  /** Cash $M, after the slate's borrow attempt. */
+  readonly cash: number;
+  /** Usual film ROI ratio, breakeven 1.0; 0 = no release yet. */
+  readonly usualRoi: number;
+  /** Present value of the library $M (company_sale.ts studioLibraryValue). */
+  readonly libraryValue: number;
+  /** Outstanding borrowed principal $M. */
+  readonly debt: number;
+  /** What it can still borrow $M (debt.ts creditLimit, net of debt). */
+  readonly creditLimitRemaining: number;
+  /** The rate this studio would pay on new borrowing (debt.ts borrowRate on its own profile), as a fraction. */
+  readonly borrowingRate: number;
+  /** This world's base borrowing rate (worldBooks interest), 0.04–0.09. */
+  readonly baseRate: number;
+  /** Taste-weighted heat over mean heat, 1 = the market average. */
+  readonly heatAlignment: number;
+  /** Studio prestige (world.ts), about its last twenty films. */
+  readonly prestige: number;
+}
+
+export function greenlightExpected(x: GreenlightInputs): number {
+  if (!(x.filmsPerYear > 0)) return 0;
+  const scale = x.startCash > 0 ? x.startCash : 1;
+  const cashFactor = 0.7 + 0.4 * Math.tanh(x.cash / scale);
+  const perfFactor = x.usualRoi === 0 ? 1 : 1 + 0.15 * Math.tanh(x.usualRoi - 1);
+  const libRatio = Math.max(0, x.libraryValue) / scale;
+  const libraryFactor = 0.9 + 0.25 * (libRatio / (1 + libRatio));
+  const totalLimit = Math.max(0, x.creditLimitRemaining) + Math.max(0, x.debt);
+  const utilisation = totalLimit > 0 ? Math.min(1, Math.max(0, x.debt) / totalLimit) : 1;
+  const debtFactor = 1 - 0.25 * utilisation;
+  const rateFactor = 1 / (1 + 10 * Math.max(0, x.borrowingRate - x.baseRate));
+  const heatFactor = clamp(0.7 + 0.3 * x.heatAlignment, 0.85, 1.15);
+  const prestigeFactor = 0.9 + 0.2 * (clamp(50 + x.prestige, 0, 100) / 100);
+  const mult = clamp(x.riskAppetite * cashFactor * perfFactor * libraryFactor * debtFactor * rateFactor * heatFactor * prestigeFactor, 0.02, 2.0);
+  return (x.filmsPerYear / 4) * mult;
+}
+
 /** Studios greenlight this quarter's films (§5.1). Sequels are greenlit once a year, in winter. */
 export function slate(d: WorldDraft, seed: number): void {
   stepDevelopment(d, seed);
   const q = d.field('q');
   const s = d.studios;
   const heat = d.field('genreHeat');
+  // Slate coordination, per quarter: how many films each parent's studios have already
+  // put on each genre this quarter. Pass-local only — nothing is stored. A sibling
+  // studio's genre is nudged down, never banned, when the parent's slate already
+  // covers it (see the genre pick below).
+  const pickedByParent = new Map<number, number[]>();
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
     if (!kind || !isOpen(s, st)) continue;
@@ -841,10 +970,43 @@ export function slate(d: WorldDraft, seed: number): void {
     // is worth. It borrows to cover the shortfall, so its slate — and its health — is
     // judged on the cash it has, not the cash it wishes it had. The loan comes with a
     // negotiated pay-by year, like any other loan.
+    //
+    // Internal financing first: a studio under ANY open parent is covered out of the
+    // parent's own cash before it borrows outside, up to what the parent holds — a real
+    // cash constraint, not a guarantee. A media group is the common case, but a regular
+    // studio parent covers its subsidiaries the same way (owner-closure build,
+    // 2026-12-10): the debt moves up to the parent instead of disappearing, and a
+    // regular studio parent has its own slate to fund, unlike a group. Only the remainder
+    // is borrowed, and the need is recomputed after the transfer, so the parent never
+    // pays twice for the same gap. An independent studio has no parent to ask.
+    // The library value and credit limit are read once per studio per quarter and shared
+    // by the borrow above and the greenlight decision below: both judge the same books.
+    let prof: { worth: number; lim: number; sProf: ReturnType<typeof studioProfile> } | null = null;
+    const profile = () => {
+      if (!prof) {
+        const sProf = studioProfile(d, st, yearOf(q), seed);
+        prof = { worth: studioLibraryValue(d, st, seed), lim: creditLimit(sProf), sProf };
+      }
+      return prof;
+    };
     if (s.get('cash', st) < 0) {
-      const worth = studioLibraryValue(d, st, seed);
-      const sProf = studioProfile(d, st, yearOf(q), seed);
-      const lim = creditLimit(sProf);
+      const parent = ownerOf(s, st);
+      if (parent >= 0 && isOpen(s, parent)) {
+        const covered = Math.min(-s.get('cash', st), Math.max(0, s.get('cash', parent)));
+        if (covered > 0.01) {
+          addCash(d, 'studio', parent, -covered);
+          addCash(d, 'studio', st, covered);
+          const actors = [...new Set([...studioActors(s, st, player(d).id), ...studioActors(s, parent, player(d).id)])];
+          if (s.get('kind', parent) === 5) {
+            d.emit('group_covered', actors,
+              { studio: st, group: parent, year: yearOf(q), amount: Math.round(covered * 1000) / 1000 });
+          } else {
+            d.emit('parent_covered', actors,
+              { studio: st, parent, year: yearOf(q), amount: Math.round(covered * 1000) / 1000 });
+          }
+        }
+      }
+      const { worth, lim, sProf } = profile();
       const need = Math.min(-s.get('cash', st), lim, Math.max(0, worth - s.get('debt', st)));
       if (need > 0.01) {
         const loan = negotiateLoan(sProf, need, worldBooks(seed).interest, yearOf(q));
@@ -852,22 +1014,71 @@ export function slate(d: WorldDraft, seed: number): void {
         d.emit('studio_borrowed', studioActors(s, st, player(d).id), { studio: st, year: yearOf(q), amount: Math.round(need * 1000) / 1000, debt: Math.round(s.get('debt', st) * 1000) / 1000, due: loan.due });
       }
     }
-    const health = clamp(0.6 + s.get('cash', st) / (kind.startCash * 2), 0.3, 1.4);
-    const expected = (kind.filmsPerYear / 4) * health;
+    // The greenlight decision (greenlightExpected, above): the studio's own risk appetite
+    // first, tilted by its cash, record, library, debt, financing cost, heat alignment
+    // and standing. A media group makes no films, so it reads no books for this — its
+    // expected count is 0. Same path for NPC and player-owned studios: no player check
+    // anywhere in the decision. The financing cost is the rate this studio would pay to
+    // borrow its current debt again (borrowRate on the shared profile): a defaulter's
+    // history prices its next slate, not just its last loan.
+    const expected = kind.filmsPerYear > 0 ? greenlightExpected({
+      filmsPerYear: kind.filmsPerYear,
+      startCash: kind.startCash,
+      riskAppetite: effectiveRiskAppetite(d, st),
+      cash: s.get('cash', st),
+      usualRoi: s.get('usualRoi', st),
+      libraryValue: profile().worth,
+      debt: s.get('debt', st),
+      creditLimitRemaining: profile().lim,
+      borrowingRate: borrowRate(profile().sProf, Math.max(0, s.get('debt', st)), worldBooks(seed).interest),
+      baseRate: worldBooks(seed).interest,
+      heatAlignment: heatAlignment(taste, heat),
+      prestige: s.get('prestige', st),
+    }) : 0;
     const n = Math.floor(expected) + (r.chance(expected - Math.floor(expected)) ? 1 : 0);
     for (let k = 0; k < n; k++) {
       // The slate's sequel share is the room the studio keeps for its own series, greenlit once a year below: an
       // original drawn into it would put every sequel on top of a full slate, and the industry would only grow.
       if (pickWeighted(r, Object.entries(kind.mix) as [string, number][]) === 'sequel') continue;
       const fk = originalKind(r, kind.mix);
-      const genre = Number(pickWeighted(r, studioWeights));
+      // Slate coordination: a genre a sibling under the same parent already picked
+      // this quarter is nudged down, 0.8 per sibling already on it — a smooth
+      // multiplicative nudge, never zero, never a ban — so a group's studios spread
+      // across genres instead of all chasing the same heat. Same path for NPC and
+      // player groups; an independent studio has no parent and slates as before.
+      const parent = ownerOf(s, st);
+      const picked = parent >= 0 ? pickedByParent.get(parent) : undefined;
+      const pickFrom: [string, number][] = picked
+        ? studioWeights.map(([g, w]) => [g, w * Math.pow(0.8, picked[Number(g)] ?? 0)] as [string, number])
+        : studioWeights;
+      const genre = Number(pickWeighted(r, pickFrom));
+      if (parent >= 0) {
+        const counts = pickedByParent.get(parent) ?? new Array<number>(10).fill(0);
+        counts[genre] = (counts[genre] ?? 0) + 1;
+        pickedByParent.set(parent, counts);
+      }
       // About 10% of fresh slate listings are animation, rolled separately from genre
       // (animation.ts ANIMATION_CHANCE) — at whatever budget the slate drew. No budget gate:
       // a cheap animated short and a $200M animated feature are both possible. At a studio
       // the player owns, the share follows how much animation the player works in
       // (game/tendencies.ts animationChanceFor) instead of the flat roll.
       const isAnimation = r.chance(animationChanceFor(tend ? animationShare(tend) : 0, owned));
-      newFilm(d, r, st, fk, genre, slateBudget(studioSizes(kind, s.get('sizeShift', st)).budget, weights, heat, genre, r.float(), tend ? meanBudgetLog(tend) : null), -1, 0, true, isAnimation);
+      const film = newFilm(d, r, st, fk, genre, slateBudget(studioSizes(kind, s.get('sizeShift', st)).budget, weights, heat, genre, r.float(), tend ? meanBudgetLog(tend) : null), -1, 0, true, isAnimation);
+      if (fk !== 'tv') {
+        // A fresh original is developed before it is cast: it enters development at about 65% of what its writer
+        // could write, and the script climbs toward that ceiling while it waits (stepDevelopment). Sequels and
+        // TV go straight to casting, as before.
+        const writer = d.films.get('writer', film);
+        setScript(d, film, clamp(0.65 * writerCeiling(d, film) + (writer >= 0 ? 7 : 14) * r.gauss(0, 1), 5, 98));
+        d.films.set('stage', film, STAGE.development);
+        // And a fresh original can be an adaptation: 12%, rolled on its own stream so the slate draws do not
+        // move, with its source's popularity drawn on the same stream.
+        const ar = stream(seed, Purpose.adaptation, film, q);
+        if (ar.chance(ADAPTATION_CHANCE)) {
+          d.films.set('source', film, sourceCode(ar.pick(SOURCE_NAMES)));
+          d.films.set('sourcePop', film, SOURCE_POPS.indexOf(drawSourcePop(ar)));
+        }
+      }
     }
   }
   if (quarterOf(q) === 0) {
@@ -876,6 +1087,8 @@ export function slate(d: WorldDraft, seed: number): void {
     for (let k = 0; k < fr.size; k++) {
       if (!fr.get('alive', k)) continue;
       if (fr.get('playerOwned', k)) continue; // the studio does not make sequels to IP it does not own
+      // A series whose studio has closed makes no more sequels: it was sold or ended at the closure.
+      if (!isOpen(d.studios, fr.get('studio', k))) continue;
       // A show is judged once its season is out: not while the next one is still being made (§5.18).
       if (isShow(d, k) && nextInstallment(d, d.field('live'), k) > fr.get('installments', k) + 1) continue;
       const r = stream(seed, Purpose.franchise, k, year);
@@ -899,8 +1112,8 @@ export function slate(d: WorldDraft, seed: number): void {
         }
         continue;
       }
-      newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
-      setLastYear(d, k, year);
+      const film = newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
+      if (film >= 0) setLastYear(d, k, year);
     }
     // Rival studios bid for studio-owned franchises, once a year each: the best bid goes through the one sale path.
     for (let k = 0; k < fr.size; k++) {
@@ -1067,6 +1280,46 @@ export function offerFacts(w: World, castRow: number): OfferFacts {
   };
 }
 
+/**
+ * How often an NPC star even tries to trade fee for backend points, by negotiation leverage.
+ * Nobody below 0.8 tries at all; the chance rises linearly to 0.6 at leverage 2.0 and caps there,
+ * so even the biggest stars take points on barely half their roles. Same machinery as the player
+ * deal beats (leverage/deals.ts); the gate is the only NPC-specific part.
+ */
+export function npcPointsAttemptChance(lev: number): number {
+  return clamp((lev - 0.8) / 1.2, 0, 1) * 0.6;
+}
+
+/**
+ * An NPC taking a role may trade fee for backend points, exactly as the player can through the
+ * deal beats — but only stars try, and only sometimes. Leverage is computed the same way
+ * (beats.ts DemandGrossPoints): standing, agent reach, the studio's risk appetite, urgency 1.0,
+ * gauss noise. At leverage >= 1.4 the star demands first-dollar gross points; below that they
+ * trade for net points. A rejected gross demand leaves the standard fee and no points. Merch
+ * points are never offered: no deals strategy grants them. The roll draws from its own
+ * Purpose.negotiate stream per (film, castRow), so it never moves any other draw.
+ */
+export function npcBackendPoints(d: WorldDraft, castRow: number, person: number): void {
+  const c = d.cast;
+  const film = c.get('film', castRow);
+  const f = d.films;
+  const studio = f.get('studio', film);
+  if (studio < 0) return;
+  const p = d.people;
+  const agent = p.get('agent', person);
+  const reach = agent >= 0 ? p.get('heat', agent) : 0;
+  const tend = studioTendencies(d.field('seed'), studio, d.studios.get('kind', studio));
+  const r = stream(d.field('seed'), Purpose.negotiate, film, castRow);
+  const lev = calculateNegotiationLeverage(standingScore(standing(p, person)), reach, tend.riskAppetite, 1.0, r.gauss(0, 0.08));
+  if (!r.chance(npcPointsAttemptChance(lev))) return;
+  const result = evaluateCounterOffer(lev >= 1.4 ? 'demand_gross_points' : 'trade_net_points', c.get('fee', castRow), lev, f.get('budget', film), false, r);
+  c.set('fee', castRow, result.revisedTerms.fee);
+  c.set('points', castRow, result.revisedTerms.points);
+  if (result.revisedTerms.pointsKind === 'first_dollar_gross') {
+    c.set('flags', castRow, c.get('flags', castRow) | CAST_FLAGS.grossPoints);
+  }
+}
+
 export class TakeRole extends WorldAction {
   readonly key = 'take_role';
   readonly id: string;
@@ -1113,6 +1366,7 @@ export class TakeRole extends WorldAction {
       c.set('fee', this.castRow, c.get('fee', this.castRow) + more);
       payOffScreen(d, film, more);
     }
+    if (!isPlayer(d, this.person)) npcBackendPoints(d, this.castRow, this.person);
     learn(d.people, this.person, f.get('kind', film), true);
     if (isPlayer(d, this.person)) {
       const offer = player(d).offers[this.castRow];
@@ -1820,7 +2074,8 @@ function fillPart(d: WorldDraft, seed: number, call: PartCall, row: number, slot
   }
   if (billing === 0 && chosen < 0 && call.canDie) {
     f.set('stage', film, STAGE.dead);
-    freeQuarters(d, director, mask);
+    // The director was booked through the release, not just the shoot: free the whole span.
+    freeQuarters(d, director, bookingMask(q, f.get('start', film), f.get('quarters', film) + postQuarters(f.get('animation', film) === 1)));
     return false;
   }
   return true;
@@ -1844,7 +2099,10 @@ export function castFilm(d: WorldDraft, seed: number, film: number, pool: Pool, 
   // A sequel carries its characters on; a spin-off gives the best-reviewed supporting character the lead (§9.5).
   if (f.get('director', film) < 0) waitForLead(d, film, returningRows(d, film));
   const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
-  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, mask) !== 'ok') return offered;
+  // The director is booked through post and release, not just the shoot: the mask the studio picks them against
+  // spans start through release, while the cast reads the shoot alone.
+  const directorMask = bookingMask(q, f.get('start', film), f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
+  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, directorMask) !== 'ok') return offered;
   const director = f.get('director', film);
   const slots = usualBillings(kind);
   // Whoever you name beyond the usual cast is one more part. Added parts come last, so the usual draws do not move.
@@ -1995,8 +2253,9 @@ export function leaveFilm(d: WorldDraft, film: number, person: number, cause: 'd
     billing = c.get('billing', row);
   }
   if (billing === -2) return false;
-  // A part holds only its own quarters (a voice gig is shorter than the shoot); the director holds the whole shoot.
-  freeQuarters(d, person, bookingMask(d.field('q'), f.get('start', film), directed ? f.get('quarters', film) : partQuarters(f, film)));
+  // A part holds only its own quarters (a voice gig is shorter than the shoot); the director holds the whole shoot
+  // through post and release.
+  freeQuarters(d, person, bookingMask(d.field('q'), f.get('start', film), directed ? f.get('quarters', film) + postQuarters(f.get('animation', film) === 1) : partQuarters(f, film)));
   const pid = player(d).id;
   const yours = pid >= 0 && (f.get('director', film) === pid || holdersOn(d, film).has(pid));
   const shooting = f.get('stage', film) === STAGE.shooting;
@@ -2015,9 +2274,11 @@ function recast(d: WorldDraft, seed: number, film: number, pool: Pool, directors
   const offered: number[] = [];
   const r = stream(seed, Purpose.recast, film, q);
   const mask = bookingMask(q, f.get('start', film), f.get('quarters', film));
+  // The director is booked through post and release, not just the shoot (see castFilm).
+  const directorMask = bookingMask(q, f.get('start', film), f.get('quarters', film) + postQuarters(f.get('animation', film) === 1));
   // The studio does not put a film already in production to you: it picks among the directors free for it.
   const canDie = f.get('stage', film) !== STAGE.shooting;
-  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, mask, false, canDie) === 'dead' && canDie) return offered;
+  if (f.get('director', film) < 0 && pickDirector(d, seed, film, r, directors, directorMask, false, canDie) === 'dead' && canDie) return offered;
   const director = f.get('director', film);
   const cast0 = f.get('cast0', film);
   const call: PartCall = {
