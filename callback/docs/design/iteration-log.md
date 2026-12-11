@@ -1442,3 +1442,30 @@ Still open: worth still runs about 1.5× what the series later earns, sold and k
 curse: film forecasts are about 25% optimistic (`forecastSequel`); shows are forecast low but their renewal odds are
 counted twice (renewal and afford). Series are flipped (median hold 7 years, up to 9 sales of one series). Old saves
 have worth 0 until the next winter's pricing.
+
+## 2026-12-11 — a sequel's forecast as sequels really land
+
+The user asked to fix the series worth that ran about 1.5× what series later earn, and the series that sit dormant.
+part-09 §9.5 and §9.12a. Every gap was found by measuring the forecast against the release (seed 2112, medium).
+- **Series pull compared unlike budgets.** At release a sequel's size was its budget after production tech against the
+  last film's full budget, so big sequels opened smaller than forecast. Both are now the budget (production.ts).
+- **Measured, not assumed** (Norms, from each year's releases): the star comes back as often as sequels' stars do (89%
+  of films' faces who still work); the typical release's share of the audience (about 0.93; the forecast had none); a
+  run averaged over the talk's swing (`expectedLegs`, also used by a finished film's sale); and the share of a film's
+  reception a sequel keeps (0.12 for films, 0.30 for shows; the forecast had 0.5). Kept as running sums, so a year of
+  few sequels moves them little: read from one small year, a world measured a carry of 1.9 and a series' worth ran to
+  infinity (found by the fuzzer). A forecast audience score stays on the 0–100 scale.
+- **Each later film is read from the one before it** as that one is expected to land, not from the last real film.
+  Real series open about a fifth lower with each film from the third on; the old chain kept a hit's pull for ever and
+  expected three times the films that came.
+- Tried and taken back: reading the holder's cash into worth, as its sequel call does. Paying for a series cuts the
+  buyer's cash, so it then valued the series below what it paid and sold it on: median hold fell from 12 years to 3.
+Seed 2112, worth against what series later earned (profit, merchandise, library, discounted): every band now within a
+few percent ($26M vs $25M, $87M vs $88M, $220M vs $221M), was 1.5–2.3× high. Next film's value: $14.0B forecast vs
+$14.2B real across 357 film sequels. Series sales 1,906 → 1,663, paid $156B → $67B, median hold 7 → 10 years.
+Ms per year 1,389 → 782: chains end sooner. Six medium worlds: owner and gross HHI pass in 6 of 6; live series fail
+"no runaway" in 5 of 6 (was 4), streamer cash in 3 of 6 (was 1), director craft in 3 of 6 (was 0).
+Dormant series, measured: after 7–12 idle years 9% a year come back, 13–20 years 2.7%, over 20 years 1.4%. They are
+alive because they do return; no end rule was added. The count climbs because a world starts with none.
+Still open: a buyer may spend the cash it needs to make the film (the worst sale paid $811M for a series it never
+made); one series sold 10 times; shows' next season is valued about 13% low.

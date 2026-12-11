@@ -378,9 +378,19 @@ died). The price is now what the series is expected to earn, the way a buyer of 
     it earns less than its bar (§9.5, seriesFailed). The chance of both comes from how widely this world's films land:
     the spread of audience scores and of the log of returns, and how they move together, measured each year like the
     other norms.
-  - *Later films* are forecast as the series further on: every film the audience has had pulls a little less
-    (sequelPull), so a long run ends by itself. (A first draft priced every later film like the next one and valued
-    top shows at fifteen more seasons where they really got two or three.)
+  - *Later films* are forecast one at a time, each from the one before it as that one is expected to land: it opens
+    partly on its own money and partly on that film's expected opening, keeps only part of how it was liked, and every
+    film the audience has had pulls a little less (sequelPull), so a long run ends by itself. (A first draft priced every
+    later film like the next one; a second read every later film from the last real one, skipping those between, so a
+    hit's pull never faded. Real series open about a fifth lower with each film from the third on.)
+  - *The forecast itself* (`forecastSequel`, which the sequel call reads too) expects what the world measures each year:
+    the series' star back as often as sequels' stars come back while they still work (films and shows apart); the share
+    of the audience a typical release gets against its season and the films out with it; a run averaged over how widely
+    talk swings it (a breakout runs longer than a dud runs short); and only the part of how far the last film was liked
+    from typical that sequels really keep (seed 2112: about an eighth for films, a third for shows, where the forecast
+    had assumed half). These are running sums, each year's added to the faded earlier ones, so a year of few sequels
+    moves them little. (Read from one small year alone, a world once measured a carry above 1, and the chain's audience
+    ran past the scale.) A sequel's series pull weighs its size against the last film's on the budgets of both.
   - *Discount* = the world's interest rate; a sequel greenlit now comes out about six quarters later.
   - Worked out for every living series each winter before rivals bid, and after each of its releases. A series whose
     studio has closed keeps the worth it had.

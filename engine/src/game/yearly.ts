@@ -35,7 +35,8 @@ import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
 import { CAST_FLAGS, FLAG, MAX_AGE, paidYourself, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
-import { billingShares, bookedFilms, filledBillings, loseFromFilm } from './production.ts';
+import { billingShares, bookedFilms, filledBillings, loseFromFilm, typicalWindow } from './production.ts';
+import { sequelNorms } from './series.ts';
 import { addCash, setCash, setFloor } from './cash.ts';
 import { addStat, setStat, setStudioMeter } from './stats.ts';
 import { addRole, die, setAgent } from './identity.ts';
@@ -423,11 +424,14 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const rois: number[] = [];
   /** Each release's audience score and the log of its return: how widely films land (Norms.spread). */
   const landed: [number, number][] = [];
+  /** This year's releases, for the share of the audience the typical one got (Norms.window). */
+  const out: number[] = [];
   const cast = d.cast;
 
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
     filmsReleasedYear++;
+    out.push(film);
     rois.push(f.get('roi', film));
     if (f.get('roi', film) > 0) landed.push([f.get('audience', film), Math.log(f.get('roi', film))]);
     const gross = f.get('gross', film);
@@ -496,7 +500,10 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const roi = move(was?.roi ?? medianRoi, medianRoi);
     const seen = spreadOf(landed);
     const spread = seen && (was?.spread ? { audience: move(was.spread.audience, seen.audience), roi: move(was.spread.roi, seen.roi), link: move(was.spread.link, seen.link) } : seen);
-    const extra = { voice, command, crowd, roi, ...(spread ? { spread } : {}) };
+    const seenWindow = typicalWindow(d, seed, out);
+    const window = seenWindow === undefined ? was?.window : move(was?.window ?? seenWindow, seenWindow);
+    const sequels = sequelNorms(d, out, was?.audience ?? now.audience, was?.sequels, 1 - NORM_BLEND);
+    const extra = { voice, command, crowd, roi, ...(spread ? { spread } : {}), ...(window !== undefined ? { window } : {}), sequels };
     d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), ...extra } : { ...now, ...extra });
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });

@@ -5,7 +5,7 @@
  * them end in `expectedOpening` (actor/reception.ts), so they cannot disagree about the box office.
  */
 import { setSeriesMeter } from './stats.ts';
-import { calculateMarketingShare, calculateRightsShare, expectedOpening, legsFor } from '../actor/reception.ts';
+import { calculateMarketingShare, calculateRightsShare, expectedLegs, expectedOpening, legsFor } from '../actor/reception.ts';
 import { fee } from '../actor/casting.ts';
 import { DOC_NORMS, starPower, type Norms, drawWithMoreNames, standingScore } from '../actor/standing.ts';
 import { clamp } from '../core/util.ts';
@@ -146,8 +146,18 @@ export interface NextFilm {
   readonly film?: number;
   /** The other series of the universe whose leads are in it: a team-up (§9.6). */
   readonly team?: readonly number[];
-  /** The number of the film its record is read from: the one before it, unless it is a film further ahead. */
-  readonly after?: number;
+  /** The film before it when that one is still to come (a forecast further down the line): its record is read from it. */
+  readonly before?: Expected;
+}
+
+/** What a film still to come is expected to do: the record the film after it would be read from. */
+interface Expected {
+  readonly installment: number;
+  readonly release: number;
+  /** Its expected opening, $M, at the share of the audience a typical release gets. */
+  readonly opening: number;
+  readonly audience: number;
+  readonly budget: number;
 }
 
 /**
@@ -171,16 +181,31 @@ export function seriesPull(w: SeriesReads, k: number, next: NextFilm): { record:
   return { record: records.reduce((sum, x, i) => sum + x * FAMILY_OVERLAP ** i, 0), weight: own.weight };
 }
 
+/** The series' last film as the record the next one is read from: what it did, in the shape of a film still to come. */
+function lastRecord(w: SeriesReads, last: number, next: NextFilm): Expected {
+  const liked = w.films.get('audience', last);
+  return {
+    installment: next.installment - 1,
+    release: w.films.get('release', last),
+    // A save from before openings were kept: read one back from the run.
+    opening: w.films.get('opening', last) || w.films.get('gross', last) / legsFor(liked, liked),
+    audience: liked,
+    budget: w.films.get('budget', last) - w.films.get('extraPay', last),
+  };
+}
+
 /** One series' own pull. `aside` are the series in the film itself: they cannot crowd it. */
 function ownPull(w: SeriesReads, k: number, next: NextFilm, aside: readonly number[]): { record: number; weight: number } | undefined {
   const last = w.franchises.get('last', k) - 1;
   if (last < 0 || last === next.film || w.films.get('stage', last) !== STAGE.released) return undefined;
   const t = traitsOf(w.seed, k);
   const r = next.film === undefined ? null : stream(w.seed, Purpose.series, k, next.film);
-  const years = Math.max(0, next.release - w.films.get('release', last)) / 4;
-  const liked = w.films.get('audience', last);
+  // A film further down the line reads its record from the one before it, as that one is expected to do.
+  const prior = next.before ?? lastRecord(w, last, next);
+  const years = Math.max(0, next.release - prior.release) / 4;
+  const liked = prior.audience;
   const typical = (w.norms ?? DOC_NORMS).audience;
-  const lastBudget = Math.max(0.01, w.films.get('budget', last) - w.films.get('extraPay', last));
+  const lastBudget = Math.max(0.01, prior.budget);
   let glow = sequelPull(next.installment, t, r ? r.uniform(-1, 1) : 0) + spacingPull(years, t, r ? r.uniform(-1, 1) : 0);
   // A universe shares its audience (§9.6): another of its films just before this one crowds it, and how that film
   // was liked moves this opening a little. Both fade smoothly; neither is a threshold.
@@ -192,11 +217,9 @@ function ownPull(w: SeriesReads, k: number, next: NextFilm, aside: readonly numb
   const size = Math.pow(Math.min(1, next.budget / lastBudget), 0.7);
   // The table measures each number against a fresh film, so the step from the last film is the ratio of the two.
   // Stacking them would compound the glow with every sequel.
-  const step = Math.max(0.1, 1 + glow / 100) / Math.max(0.1, 1 + sequelPull(next.after ?? next.installment - 1, t) / 100);
-  // A save from before openings were kept: read one back from the run.
-  const opened = w.films.get('opening', last) || w.films.get('gross', last) / legsFor(liked, liked);
+  const step = Math.max(0.1, 1 + glow / 100) / Math.max(0.1, 1 + sequelPull(prior.installment, t) / 100);
   // The last film's reception moves the opening both ways. An older weak run still weighs on it until better films outlast it.
-  const record = opened * step * Math.exp(0.018 * (liked - typical + trust + wear)) * size;
+  const record = prior.opening * step * Math.exp(0.018 * (liked - typical + trust + wear)) * size;
   // Without the face people came for, the record counts for less, the more the series needed them.
   const face = next.spinoff ? 0.6 : next.lead === w.franchises.get('lead', k) ? 1 : 1 - clamp(w.franchises.get('indisp', k), 0, 100) / 200;
   return { record, weight: recordWeight(years, t) * face };
@@ -219,6 +242,50 @@ export function crossoverMembers(w: { readonly franchises: Read; readonly films:
     faces.add(who);
     return true;
   });
+}
+
+/** Who led this film as its own series' face: its first lead who is not visiting from another series; -1 when none. */
+function faceOf(w: { readonly films: Read; readonly cast: Read }, film: number): number {
+  const from = w.films.get('cast0', film);
+  for (let row = from; row < from + w.films.get('castN', film); row++) {
+    if (w.cast.get('person', row) >= 0 && w.cast.get('billing', row) === 0 && !(w.cast.get('flags', row) & CAST_FLAGS.crossover)) return w.cast.get('person', row);
+  }
+  return -1;
+}
+
+/**
+ * What this year's sequels kept of the films before them (§9.5), `films` being every film out this year, added to the
+ * sums so far (`was`) once those have faded to `keep` of themselves: how many sequels' stars still worked and how many
+ * came back, and the sums for how much of the last film's distance from the typical audience score the next one kept.
+ */
+export function sequelNorms(w: { readonly franchises: Read; readonly films: Read; readonly cast: Read; readonly people: Read }, films: readonly number[], typical: number, was: Norms['sequels'], keep: number): Norms['sequels'] {
+  const fade = (m?: { readonly asked: number; readonly back: number; readonly xy: number; readonly xx: number }) => ({ asked: keep * (m?.asked ?? 0), back: keep * (m?.back ?? 0), xy: keep * (m?.xy ?? 0), xx: keep * (m?.xx ?? 0) });
+  const sums = { film: fade(was?.film), show: fade(was?.show) };
+  for (const film of films) {
+    const k = w.films.get('franchise', film);
+    if (k < 0 || w.films.get('honours', film) & FILM_FLAGS.spinoff || w.franchises.get('last', k) - 1 !== film) continue;
+    const prev = w.franchises.get('prev', k) - 1;
+    if (prev < 0) continue;
+    const m = sums[KINDS[w.films.get('kind', film)] === 'tv' ? 'show' : 'film'];
+    const x = w.films.get('audience', prev) - typical;
+    m.xy += x * (w.films.get('audience', film) - typical);
+    m.xx += x * x;
+    const face = faceOf(w, prev);
+    if (face < 0 || (w.people.get('flags', face) & (FLAG.alive | FLAG.retired)) !== FLAG.alive) continue;
+    m.asked++;
+    if (ledFilm(w, film, face)) m.back++;
+  }
+  return sums;
+}
+
+/**
+ * What a sequel of this medium can expect to keep of the film before it (§9.5): how often the star comes back, and the
+ * share of how far that film was liked from typical that carries over. Before a world has seen any, the star is
+ * expected back and half carries.
+ */
+function sequelKept(norms: Norms | null, show: boolean): { back: number; carry: number } {
+  const m = norms?.sequels?.[show ? 'show' : 'film'];
+  return { back: m && m.asked > 0 ? m.back / m.asked : 1, carry: m && m.xx > 0 ? m.xy / m.xx : 0.5 };
 }
 
 /** Whether `who` led this film as its own series' face: a visitor to someone else's film does not count. */
@@ -263,7 +330,7 @@ function holdOn(w: Pick<SeriesReads, 'franchises' | 'films' | 'studios'>, k: num
 /** A film greenlit now comes out in about six quarters: what its forecast reads, and how far off its money is. */
 export const SEQUEL_LEAD = 6;
 
-export interface Forecast {
+export interface Forecast extends Expected {
   /** The studio's expected return on production plus marketing. */
   readonly roi: number;
   /** The expected opening against an original of the same size: above 1, the series is worth something. */
@@ -276,26 +343,20 @@ export interface Forecast {
   readonly visitors: number;
   /** The gross it is expected to take, $M. */
   readonly gross: number;
-  /** The audience score it is expected to get. */
-  readonly audience: number;
-  /** Its number in the series. */
-  readonly installment: number;
 }
 
 /**
- * What the series' next film is expected to do for `studio` (§9.5). `ahead` films past the next: the same film
- * further down the line, read from the same record, where every film the audience has already had pulls a little less
- * (sequelPull), so a series' later films are worth less than its next one.
+ * What the series' next film is expected to do for `studio` (§9.5); or, given `before`, the forecast of a film still to
+ * come, the one after it: read from what that one is expected to do as the next film is read from the last one, so each
+ * film further down the line opens partly on its own money and keeps only part of how the one before it was liked.
  */
-export function forecastSequel(w: SeriesReads, k: number, studio: number, budget: number, team: readonly number[] = [], ahead = 0): Forecast {
+export function forecastSequel(w: SeriesReads, k: number, studio: number, budget: number, team: readonly number[] = [], before?: Forecast): Forecast {
   const tend = studioTendencies(w.seed, w.studios, studio);
   const lead = availableLead(w, k);
   const p = w.people;
   const standingOf = (i: number) => ({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
-  const star = lead >= 0 ? starPower(standingOf(lead)) : 30;
   // Each visiting lead is one more name on the poster, and one more fee past the usual cast.
   const faces = team.map((m) => availableLead(w, m));
-  const draw = faces.length ? drawWithMoreNames(star, faces.map((i) => ({ star: starPower(standingOf(i)), weight: 1 }))) : star;
   const visitors = team.reduce((sum, m, n) => sum + fee('lead', budget, standingScore(standingOf(faces[n]!)) / 100, 0) * holdOn(w, m, studio), 0);
   const demand = w.genreHeat[w.franchises.get('genre', k)] ?? 50;
   const mkt = calculateMarketingShare(budget, tend.marketingPush);
@@ -306,17 +367,33 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   // it, its distribution tech the rights share. The cash cost below stays nominal.
   const prodFactor = techFactor(w.studios.get('techProd', studio), budget);
   const mktFactor = techFactor(w.studios.get('techMkt', studio), budget);
-  const inputs = { budget, effBudget: budget * prodFactor, effMarketingShare: mkt * mktFactor / prodFactor, starPower: star, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
-  const made = w.franchises.get('installments', k);
-  const series = seriesPull(w, k, { installment: made + 1 + ahead, after: made, release: w.q + SEQUEL_LEAD, budget, lead, spinoff: false, team });
-  const open = expectedOpening({ ...inputs, starPower: draw, series }, mkt);
+  const installment = before ? before.installment + 1 : w.franchises.get('installments', k) + 1;
+  // A show's next season comes about a year after the last; a film waits for its studio's call a year on, then is made.
+  const release = before ? before.release + (isShow(w, k) ? 4 : 4 + SEQUEL_LEAD) : w.q + SEQUEL_LEAD;
+  const inputs = { budget, effBudget: budget * prodFactor, effMarketingShare: mkt * mktFactor / prodFactor, starPower: lead >= 0 ? starPower(standingOf(lead)) : 30, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
+  // The opening if `face` leads it: their own draw and the series' record with them, or without the face people came for.
+  const openWith = (face: number): number => {
+    const star = face >= 0 ? starPower(standingOf(face)) : 30;
+    const draw = faces.length ? drawWithMoreNames(star, faces.map((i) => ({ star: starPower(standingOf(i)), weight: 1 }))) : star;
+    const series = seriesPull(w, k, { installment, release, budget, lead: face, spinoff: false, team, before });
+    return expectedOpening({ ...inputs, starPower: draw, series }, mkt);
+  };
+  // The face may be busy or say no (market.ts casting): the studio expects them back as often as faces in this world come back.
+  const kept = sequelKept(w.norms, isShow(w, k));
+  const back = lead < 0 ? 0 : kept.back;
+  const open = back * (back > 0 ? openWith(lead) : 0) + (1 - back) * (back < 1 ? openWith(-1) : 0);
   const typical = (w.norms ?? DOC_NORMS).audience;
-  const audience = (w.franchises.get('audience', k) + typical) / 2;
-  const legs = legsFor(audience, audience + 0.5 * (demand - 50));
+  // A new script, director and cast: only part of how far the last film's audience stood from typical carries to this one.
+  // A score stays a score: however far a measured carry reaches, it is read on the 0–100 scale a release gives.
+  const audience = clamp(typical + kept.carry * ((before ? before.audience : w.franchises.get('audience', k)) - typical), 0, 100);
+  const legs = expectedLegs(audience, audience + 0.5 * (demand - 50));
+  // Its date is not set yet: it expects the share of the audience the typical release gets (§8.6).
+  const opening = open * (w.norms?.window ?? 1);
+  const gross = opening * legs;
   const rights = calculateRightsShare(budget, tend.distributionLeverage, legs, 0, techRightsBonus(w.studios.get('techDist', studio), budget));
   const cost = budget * (1 + mkt) + visitors;
-  const roi = (rights * open * legs) / cost;
-  return { roi, edge: open / expectedOpening(inputs, mkt), cost, profit: (roi - 1) * cost, visitors, gross: open * legs, audience, installment: made + 1 + ahead };
+  const roi = (rights * gross) / cost;
+  return { roi, edge: open / expectedOpening(inputs, mkt), cost, profit: (roi - 1) * cost, visitors, gross, audience, installment, release, opening, budget };
 }
 
 /**

@@ -12,7 +12,7 @@
  * with its series (a series is sold whole, game/franchise_sale.ts), and a TV season is already sold to its network.
  */
 import { KINDS } from '../actor/ambition.ts';
-import { calculateMarketingShare, calculateRightsShare, expectedOpening, legsFor, resolveReception } from '../actor/reception.ts';
+import { calculateMarketingShare, calculateRightsShare, expectedOpening, expectedLegs, resolveReception } from '../actor/reception.ts';
 import type { ActionView } from '../core/interfaces.ts';
 import { studioName } from '../core/names.ts';
 import { Purpose, stream } from '../core/rng.ts';
@@ -63,7 +63,7 @@ export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x
     isDisowned: (d.films.get('honours', film) & FILM_FLAGS.disowned) !== 0,
   });
   const mktShare = calculateMarketingShare(basis.budget, tend.marketingPush, 0, favorability);
-  const legs = legsFor(audience, audience + 0.5 * (basis.demand - 50));
+  const legs = expectedLegs(audience, audience + 0.5 * (basis.demand - 50));
   // The buyer releases it, so the rights share and the opening's awareness read the
   // buyer's tech (game/tech.ts); the film's quality is already baked in the basis,
   // which reads the studio that shot it. The effective marketing share is the nominal

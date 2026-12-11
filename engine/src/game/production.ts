@@ -234,6 +234,14 @@ function windowFor(d: WorldDraft, seed: number, cal: Calendar, film: number, q: 
   return seasonFactor(seed, q) * crowdFactor(crowd, audienceRoom(seed, Math.floor(q / 4), d.field('norms')?.crowd), m.crowding);
 }
 
+/** The share of its audience the typical film of `films`, all out by now, got (§8.6): each against the others out with it. */
+export function typicalWindow(d: WorldDraft, seed: number, films: readonly number[]): number | undefined {
+  if (!films.length) return undefined;
+  const cal: Calendar = { size: new Map(), count: new Map() };
+  for (const film of films) addDated(cal, d.films.get('release', film), d.films.get('genre', film), d.films.get('budget', film), 1);
+  return films.reduce((sum, film) => sum + windowFor(d, seed, cal, film, d.films.get('release', film), true), 0) / films.length;
+}
+
 /** The quarters a film could come out, earliest first: from when it can be ready, `DATE_WINDOW` on. */
 function releaseDates(d: WorldDraft, film: number): number[] {
   const first = Math.max(d.field('q') + 1, d.films.get('release', film));
@@ -657,14 +665,16 @@ export function receptionBasis(d: WorldDraft, seed: number, film: number, window
   // Production tech (game/tech.ts): the budget that reaches the screen is the nominal
   // budget times the releasing studio's production factor — the pyramid curve, so a
   // $180M film at zero tech performs like a $120M one while a $5M film at zero tech
-  // performs at 0.95. The series pull and the reception inputs both read the
-  // effective budget; the cash side (what the studio paid) stays nominal everywhere.
+  // performs at 0.95. The reception inputs read the effective budget; the cash side
+  // (what the studio paid) stays nominal everywhere. The series pull weighs this film's
+  // size against the last one's, and only their budgets are kept, so it reads the budget:
+  // the last film's opening already shows what its own studio's tech did with it.
   const tech = studioTechForRelease(d, f.get('studio', film));
   const effBudget = budget * techFactor(tech.prod, budget);
   // A sequel opens on what its series has shown as well as on its own budget (§9.5).
   const k0 = f.get('franchise', film);
   const series = k0 < 0 ? undefined : seriesPull(seriesReads(d), k0, {
-    installment: f.get('installment', film), release: f.get('release', film) > q ? f.get('release', film) : q, budget: effBudget, lead,
+    installment: f.get('installment', film), release: f.get('release', film) > q ? f.get('release', film) : q, budget, lead,
     spinoff: (f.get('honours', film) & FILM_FLAGS.spinoff) !== 0, film, team: teamOf(d, film),
   });
   const isAnimation = f.get('animation', film) === 1;

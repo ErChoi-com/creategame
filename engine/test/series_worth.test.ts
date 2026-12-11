@@ -38,14 +38,19 @@ describe('a series’ worth', () => {
 
   // Bug (2026-12-11): every film down the line was priced as if it were the next one, so a strong series was worth a
   // run of fifteen films where it really had two or three. Each film further on pulls less (sequelPull).
-  it('counts films further down the line for less than the next one', () => {
+  // Bug (2026-12-11, later): a film four ahead still read the last real film's opening and reception, skipping the three
+  // between, so a hit's pull never faded; real series open about a fifth lower with each film from the third on. Each
+  // film is now read from the one before it as that one is expected to land.
+  it('counts films further down the line for less than the next one, each read from the one before', () => {
     const k = films[0]!;
     const st = world.franchises.get('studio', k);
     const reads = seriesReads(new WorldDraft(world));
     const budget = sequelBudget(new WorldDraft(world), k);
     const next = forecastSequel(reads, k, st, budget);
-    const later = forecastSequel(reads, k, st, budget, [], 4);
+    let later = next;
+    for (let n = 0; n < 4; n++) later = forecastSequel(reads, k, st, budget, [], later);
     expect(later.installment).toBe(next.installment + 4);
+    expect(later.release).toBeGreaterThan(next.release);
     expect(later.edge).toBeLessThan(next.edge);
     expect(later.profit).toBeLessThan(next.profit);
   });

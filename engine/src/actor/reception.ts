@@ -209,6 +209,19 @@ export function legsFor(audience: number, zeitgeist: number): number {
   return clamp(1.7 + 0.048 * (audience - 50) + 0.032 * Math.pow(Math.max(0, zeitgeist - 70), 1.5), 1.15, 8);
 }
 
+/** How far the talk around a film swings its run from what its audience and its genre's demand point to (§4.10). */
+const ZEITGEIST_SPREAD = 12;
+/** Five-point Gauss–Hermite nodes and weights for one standard normal draw. */
+const HERMITE: readonly (readonly [number, number])[] = [[0, 8 / 15], [1.3556261799742657, 0.2220759220056126], [-1.3556261799742657, 0.2220759220056126], [2.8569700138728056, 0.011257411327720667], [-2.8569700138728056, 0.011257411327720667]];
+
+/**
+ * The run a film can expect before anyone knows how it will be talked about: `legsFor` over the talk's swing around
+ * `zeitgeist`. A breakout runs far longer than a dud runs short, so this sits above the run at the middle of the swing.
+ */
+export function expectedLegs(audience: number, zeitgeist: number): number {
+  return HERMITE.reduce((sum, [z, weight]) => sum + weight * legsFor(audience, zeitgeist + ZEITGEIST_SPREAD * z), 0);
+}
+
 /**
  * How unsure an opening is (a log-scale spread). A wide release is easier to call, and none is certain.
  * A series gets no extra certainty: in the research its smaller misses are mostly its size.
@@ -240,7 +253,7 @@ export function resolveReception(
   const mShare = marketingShare ?? MARKETING_SHARE;
   const marketing = mShare * i.budget;
   const opening = expectedOpening(i, marketingShare) * (i.miss ?? 1);
-  const zeitgeist = audience + 0.5 * (i.demand - 50) + 12 * z[3];
+  const zeitgeist = audience + 0.5 * (i.demand - 50) + ZEITGEIST_SPREAD * z[3];
   const legs = legsFor(audience, zeitgeist);
   const gross = opening * legs;
   const cost = i.budget + (i.extraPay ?? 0) + marketing;

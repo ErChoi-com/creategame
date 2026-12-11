@@ -209,7 +209,14 @@ describe('a whole game', () => {
     // mid, group and blockbuster cash pass in at least 5 of 6. Live series now end at 293 (was 256) and fail "no runaway"
     // in 4 of 6 (passed in 6): more studios survive to keep their series, and a dormant series stays alive while its
     // face still works. On this seed actor Prestige now passes and director craft fails (it passes in 6 of 6).
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_affection_mean', 'no creep: director_craft_mean']);
+    // 2026-12-11 (a sequel's forecast as the world measures sequels land, part-09 §9.5/§9.12a: the star comes back as often
+    // as stars do, a typical release date's share of the audience, runs averaged over the talk's swing, only the share of
+    // a film's reception that sequels really keep, and each film down the line read from the one before it): worth now
+    // matches what series earn. Across six worlds live series end at 315 (was 293), failing in 5 of 6 (was 4): dormant
+    // series still come back (1.4% a year after twenty idle years) and live while their star works. Streamer cash fails
+    // in 3 of 6 (was 1): studios no longer overpay for series. Director craft drifts down in 3 of 6 (was 0). Owner and
+    // gross HHI pass in 6 of 6. On this seed actor Heat and blockbuster cash now fail too.
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_heat_mean', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: blockbuster_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

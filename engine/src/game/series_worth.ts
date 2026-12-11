@@ -72,8 +72,9 @@ const NEGLIGIBLE = 1e-3;
 /**
  * What the series is worth to `owner` (whoever holds it, unless another studio is asked about), $M: film by film down the line, each worth what it would make
  * (`nextFilmWorth`), times the chance the series gets that far and is made again, at what money that far off is
- * worth today. Each later film is forecast as the series further on (`forecastSequel`'s `ahead`): the audience has had
- * more of it, so it pulls less, earns less and is less likely to be made, and the run ends by itself.
+ * worth today. Each later film is forecast from the one before it as that one is expected to land (`forecastSequel`'s
+ * `before`): it opens partly on its own money, keeps only part of how the last was liked, and the audience has had more
+ * of the series, so a run pulls less with each film, is less likely to go on, and ends by itself.
  */
 export function seriesWorth(d: WorldDraft, k: number, owner = d.franchises.get('studio', k)): number {
   const fr = d.franchises;
@@ -90,12 +91,16 @@ export function seriesWorth(d: WorldDraft, k: number, owner = d.franchises.get('
   let worth = 0;
   // The chance the series is still running at the last film's release, and what money then is worth today.
   let reach = 1;
+  let f: Forecast | undefined;
   for (let ahead = 0; reach > NEGLIGIBLE; ahead++) {
-    const f = forecastSequel(reads, k, studio, budget, [], ahead);
+    f = forecastSequel(reads, k, studio, budget, [], f);
     const prot = studioProtectiveness(made + ahead, fr.get('audience', k));
     // A network renews a show or cancels it once a season, and a season comes out about once a year (part-05 §5.18).
     // A film series waits for its studio's yearly call: from where it stands for the next film, from a year after
     // the last one's release for each after it.
+    // The series' own odds of each call (market.ts planSequel). How far this year's cash stretches to a film also moves
+    // the call, but it is the studio's state, not the series': it changes year to year, and it falls by the price the
+    // moment a buyer pays, so a worth that read it would make every buyer value the series less than it paid.
     const comes = show ? renewalChance(f.edge, f.roi, prot) / (1 + rate)
       : comebackOdds(f.edge, f.roi, prot, ahead === 0 ? idle : 1, rate, ahead === 0 ? lead : 1 + lead).present;
     worth += reach * comes * nextFilmWorth(d, k, studio, f);
