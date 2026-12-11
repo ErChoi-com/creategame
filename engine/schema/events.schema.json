@@ -1864,6 +1864,10 @@
        },
        "techMerch": {
         "type": "number"
+       },
+       "dividend": {
+        "type": "number",
+        "description": "Paid out to outside shareholders by a company at the top of its chain that the player does not own, $M (companies-plan §3): money leaving the simulated economy."
        }
       }
      }

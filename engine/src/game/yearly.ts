@@ -21,7 +21,7 @@ import { clashed } from '../contacts/edges.ts';
 import { demandRules, eraYears, nextHeat, relativeHits, turnEra } from '../world/genres.ts';
 import { DIRECTORS_PER_SLATE_FILM, makesFilms, STUDIO_KINDS } from '../studio/studios.ts';
 import { foundCompany, bestBuyerForStudio, transferStudio } from './company_sale.ts';
-import { isOpen, ownerTake } from '../studio/companies.ts';
+import { isOpen, ownerTake, payoutShare } from '../studio/companies.ts';
 import { Company, coordinationLoads } from './company.ts';
 import { commandOf, moveStudioSizes, type StudioRelease } from './market.ts';
 import { closeStudio, insolvencyDeMinimis, LetStudioClose, RescueStudio, rescueStudio, studioShortfall } from './insolvency.ts';
@@ -400,6 +400,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const studioFilms = Array(s.size).fill(0) as number[];
   const studioProfits = Array(s.size).fill(0) as number[];
   const studioSpend = Array(s.size).fill(0) as number[];
+  const filmKindProfit = new Map<FilmKind, number>();
   let filmsReleasedYear = 0;
   const studioReleases: StudioRelease[] = [];
   let totalGrossYear = 0;
@@ -442,6 +443,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         studioFilms[st] = (studioFilms[st] as number) + 1;
         // One profit formula: the one the film's release paid the studio (production.ts).
         studioProfits[st] = (studioProfits[st] as number) + f.get('profit', film);
+        // What this kind of film made this year, whoever made it: the signal new money reads (§4.6, below).
+        const fk = KINDS[f.get('kind', film)] as FilmKind;
+        filmKindProfit.set(fk, (filmKindProfit.get(fk) ?? 0) + f.get('profit', film));
         // A film sold finished (film_sale.ts): its maker spent the making and made the price; its buyer, the rest.
         const maker = f.get('soldBy', film) - 1;
         if (maker >= 0 && maker < s.size) {
@@ -536,6 +540,8 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // interest on it), and a solvent one stays negative, as the books test expects.
     // Explicit borrowing happens in the slate, where a studio needs cash to make its
     // films (market.ts slate).
+    // What the company keeps to make films: its own spend. A slate's reserve is held once, by the company that makes
+    // it; a media group makes nothing itself and keeps no reserve (Company.operatingFloor).
     const payoutReserve = wb.reserveYears * Math.max(studioSpend[st] as number, startCash);
     const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, pid);
     const debtInterest = svc.interest;
@@ -564,11 +570,15 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // own capital, so the parent never strips it dry first.
     const owner = company.owner;
     const playerOwned = company.playerOwned;
-    // An independent studio (zero parent) keeps its own cash flows (user 2026-12-10):
-    // there are no outside shareholders in the sim, so a payout from one would just
-    // delete money from the world and the books would not balance. Only a studio with
-    // an owner, or the player, pays a dividend up.
-    const paid = owner < 0 && !playerOwned ? 0 : payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, wb.payout * payoutDebtFactor(Math.max(0, s.get('debt', st)), payoutReserve));
+    // Every company pays out what it holds beyond its reserve, at the same share (companies-plan §3 "Up"). Its owner
+    // takes it: the parent company, the player, or, for a company at the top of its chain that the player does not own,
+    // its outside shareholders — the same people its sale price goes to (company_sale.ts transferStudio), so the money
+    // leaves the simulated economy to them, logged as `dividend`. Before 2026-12-11 a top company paid nobody (user
+    // 2026-12-10, when the sim had no outside shareholders), and groups and streamers piled up tens of billions they
+    // could only spend on more films and more companies (user 2026-12-11: "an actual logical place the money is
+    // ending up").
+    const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, payoutShare(seed, st, wb.payout, s.get('usualRoi', st), 1 + wb.interest) * payoutDebtFactor(Math.max(0, s.get('debt', st)), payoutReserve));
+    const dividend = owner < 0 && !playerOwned ? paid : 0;
     addCash(d, 'studio', st, -paid);
     // An owned company pays its owner its share of the payout.
     // A player-owned company has no studio owner: the player is its sole owner, so the whole payout is theirs.
@@ -655,7 +665,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     }
     // Only what happened: no event for a quiet year, no field that is zero. The cash moved by library − overhead − running − interest − payout.
     const tech2 = (x: number): number => Math.round(x * 100) / 100;
-    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), running: r1(running), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
+    const lines = { films: studioFilms[st] as number, profit: r1(studioProfits[st] as number), library: r1(lib.income), overhead: r1(overhead), running: r1(running), interest: r1(interest), debtInterest: r1(debtInterest), debt: r1(s.get('debt', st)), payout: r1(paid), dividend: r1(dividend), received: r1(received[st] as number), playerPayout: r1(playerOwned && owner < 0 ? paid : 0), paidUp: r1(playerOwned && owner >= 0 ? paid : up), techInvest: r1(techInvested), techDist: tech2(s.get('techDist', st)), techProd: tech2(s.get('techProd', st)), techMkt: tech2(s.get('techMkt', st)), techMerch: tech2(s.get('techMerch', st)) };
     const said = Object.fromEntries(Object.entries(lines).filter(([, v]) => v !== 0));
     if (Object.keys(said).length > 0) d.emit('studio_year', [], { studio: st, year, ...said });
   }
@@ -671,10 +681,13 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   // Healthy buyouts (game/buyouts.ts, companies-plan §4.3): money a company does not need goes looking for work.
   healthyBuyouts(d, seed, year, pid);
 
-  // New companies (companies-plan §4.6): where a kind's films made money this year and it has fewer open studios than
-  // the world began with, new money opens one, into the room a closure left: a media group's spare cash when one has
-  // enough (game/buyouts.ts), else outside money. A kind losing money gets none until it earns again. Media groups make
-  // no films, so only a player founds one.
+  // New companies (companies-plan §4.6): where the films a kind of studio makes made money this year, whoever made
+  // them (each film kind weighted by its share of that studio kind's slate, STUDIO_KINDS mix), and the kind has fewer
+  // open studios than the world began with, new money opens one, into the room a closure left: a media group's spare
+  // cash when one has enough (game/buyouts.ts), else outside money. Films that lose money draw none. Before 2026-12-11
+  // the signal was the kind's own open studios' profit, so a kind that had closed every studio earned nothing and
+  // could never come back: blockbuster studios were gone for good in 2 to 4 of 6 trend worlds. Media groups make no
+  // films, so only a player founds one.
   const began = new Map<number, number>();
   const open = new Map<number, number>();
   const made = new Map<number, number>();
@@ -684,7 +697,10 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     if (s.get('founded', st) === 0) began.set(k, (began.get(k) ?? 0) + 1);
     if (!isOpen(s, st)) continue;
     open.set(k, (open.get(k) ?? 0) + 1);
-    made.set(k, (made.get(k) ?? 0) + (studioProfits[st] ?? 0));
+  }
+  for (const k of began.keys()) {
+    const mix = STUDIO_KINDS[k]?.mix ?? {};
+    for (const [fk, share] of Object.entries(mix) as [FilmKind, number][]) made.set(k, (made.get(k) ?? 0) + share * (filmKindProfit.get(fk) ?? 0));
   }
   for (const [k, n] of began) {
     if (makesFilms(k) && (open.get(k) ?? 0) < n && (made.get(k) ?? 0) > 0) foundCompany(d, k, year, { playerId: -1, cause: -1, seed, funder: newStudioFunder(d, seed, k) });

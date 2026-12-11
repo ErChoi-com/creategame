@@ -50,6 +50,15 @@ Each company keeps its own books. Money moves along the link for causes, never o
 
 - **Up.** After a profitable year, a company pays part of its profit to its owner. The share is
   the owner's choice, drawn per owner (some groups milk their studios, some leave money in).
+  *Built 2026-12-11 (game/yearly.ts, studio/companies.ts payoutShare):* every company pays out a
+  share of what it holds beyond its reserve (its own film spend for `reserveYears`; a group keeps
+  none). The share is the company's own habit, a tilt of 0.5–1.5 drawn per company on the world's
+  norm (0.3–0.6), and it moves with its films: a company whose films return more than money costs
+  keeps more to make more, one whose films lose money hands more back. A company at the top of its
+  chain that the player does not own pays its outside shareholders, the same people its sale price
+  goes to: the money leaves the world, logged as `dividend` on `studio_year`. This is where a
+  group's or a streamer's profit ends up; before, a top company paid nobody (2026-12-10) and
+  groups and streamers banked tens of billions they could only spend on more films and companies.
 - **Down.** A company about to go bankrupt asks its owner first. The owner covers the gap if it
   has the cash and the company's library is worth more than the gap — and whether it pays is a
   chance, shifted by what it has done before (game/tendencies.ts rescueChance, on STUDIOS
@@ -70,6 +79,9 @@ Each company keeps its own books. Money moves along the link for causes, never o
   out of the group's own cash before it borrows outside (game/market.ts slate(), `group_covered`
   event): the cover is the smaller of the shortfall and what the group holds, and only the remainder
   is borrowed, the need recomputed after the transfer. The group's cash is the only constraint.
+  A parent's cash also lifts a studio's slate, its share of the parent's cash as far as the
+  studio's films earn back what money costs (studio/companies.ts parentBacking, 2026-12-11): half
+  on trust with no record, most of it for a studio that earns, little for one that loses.
 - **Slate coordination.** A group's studios spread across genres instead of all chasing the same
   heat: inside one slate() pass, a genre a sibling under the same parent already picked this
   quarter is nudged down 0.8 per sibling already on it — a smooth multiplicative nudge, never zero,
@@ -213,7 +225,9 @@ Built so far (2026-12-09): room is fewer open studios of a kind than the world b
 kind per year while both hold, at the kind's starting cash through the one founding path
 (`company_sale.ts foundCompany`). Since 2026-12-11 the open NPC media group with the most spare cash
 that covers the capital pays for it and owns it (game/buyouts.ts newStudioFunder); with none, outside
-money founds it, independent. Not built yet: a founder person, their taste and
+money founds it, independent. Since 2026-12-11 the profit signal is what the films that kind of
+studio makes earned this year, whoever made them (each film kind weighted by its share of the
+kind's slate), so a kind that has closed every studio can come back. Not built yet: a founder person, their taste and
 wealth, founder names. A founder is
 a living producer or director with high standing and money. Their wealth is part of the start-up
 cash, and their taste sets the studio's taste. A rich studio can also launch a group above itself.

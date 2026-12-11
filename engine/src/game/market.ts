@@ -31,7 +31,7 @@ import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTe
 import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, developmentReadyGap, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
-import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
+import { isOpen, ownerOf, parentBacking, studioTaste } from '../studio/companies.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -908,8 +908,8 @@ export interface GreenlightInputs {
   readonly riskAppetite: number;
   /** Cash $M, after the slate's borrow attempt. */
   readonly cash: number;
-  /** The owner's cash this studio can call on, $M: the parent's cash over the film-making companies it owns, which
-   * internal financing already pays a short subsidiary from. 0 for an independent studio. */
+  /** The owner's cash this studio can call on, $M: its share of the parent's cash, as far as its films earn
+   * (studio/companies.ts parentBacking). 0 for an independent studio. */
   readonly backing: number;
   /** Usual film ROI ratio, breakeven 1.0; 0 = no release yet. */
   readonly usualRoi: number;
@@ -960,7 +960,7 @@ export function slate(d: WorldDraft, seed: number): void {
   // studio's genre is nudged down, never banned, when the parent's slate already
   // covers it (see the genre pick below).
   const pickedByParent = new Map<number, number[]>();
-  // Each parent's cash, shared over the open film-making companies it owns (GreenlightInputs.backing). One pass.
+  // Each parent's cash over the film-making companies it owns, as far as each one's films earn (GreenlightInputs.backing).
   const owned = new Map<number, number>();
   for (let st = 0; st < s.size; st++) {
     const parent = ownerOf(s, st);
@@ -968,7 +968,7 @@ export function slate(d: WorldDraft, seed: number): void {
   }
   const backingOf = (st: number): number => {
     const parent = ownerOf(s, st);
-    return parent >= 0 && isOpen(s, parent) ? Math.max(0, s.get('cash', parent)) / (owned.get(parent) ?? 1) : 0;
+    return parent >= 0 && isOpen(s, parent) ? parentBacking(Math.max(0, s.get('cash', parent)) / (owned.get(parent) ?? 1), s.get('usualRoi', st), 1 + worldBooks(seed).interest) : 0;
   };
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];

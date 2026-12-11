@@ -11,6 +11,7 @@ import { ROLE, FLAG, yearOf } from '../src/game/world.ts';
 import { DEBT_SERVICE_RESERVE_FRACTION, worldTurn } from '../src/game/yearly.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { KIND_BOOK_RANGES, kindBooks, libraryDecayFor, libraryStaying, merchShare, payout, studioOverhead, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
+import { payoutShare } from '../src/studio/companies.ts';
 import { TECH_DECAY, TECH_INVEST_CAP_SCALE, TECH_INVEST_SHARE, TECH_START, techFullCost } from '../src/studio/tech.ts';
 
 describe('studio economy', () => {
@@ -144,7 +145,7 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     // Tech upkeep comes before the payout (game/tech.ts): a share of the cash above the quarter-reserve cushion.
     const need = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
     const tech = Math.min(TECH_INVEST_SHARE * Math.max(0, before - overhead - DEBT_SERVICE_RESERVE_FRACTION * books.reserveYears * floor), TECH_INVEST_CAP_SCALE * floor, need);
-    expect(d.studios.get('cash', 0)).toBeCloseTo(before - overhead - tech - payout(before - overhead - tech, 0, floor, books.reserveYears, books.payout), 6);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(before - overhead - tech - payout(before - overhead - tech, 0, floor, books.reserveYears, payoutShare(w.seed, 0, books.payout, w.studios.get('usualRoi', 0), 1 + books.interest)), 6);
   });
 
   it('pays a library out yearly and lets it fade, and charges interest on money borrowed', () => {
@@ -158,16 +159,17 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     d.studios.set('cash', 0, 0);
     worldTurn(d, w.seed);
     // The library pays 50, less this year's overhead (the floor: no spend last year).
-    // Studio 0 is independent, so it pays out nothing (an independent keeps its own
-    // cash flows); what it does spend is tech (game/tech.ts): a share of its excess
-    // cash above the quarter-reserve cushion debt service keeps, before any payout.
+    // It spends tech first (game/tech.ts): a share of its excess cash above the quarter-reserve cushion debt
+    // service keeps. Then it pays its own share of what it holds beyond its reserve to its shareholders
+    // (studio/companies.ts payoutShare; 2026-12-11, before which an independent paid nothing).
     const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
     const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, yearOf(w.q), 0, floor);
     const reserve0 = DEBT_SERVICE_RESERVE_FRACTION * books.reserveYears * Math.max(0, floor);
     const excess0 = Math.max(0, 50 - overhead0 - reserve0);
     const need0 = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
     const techInvest0 = Math.min(TECH_INVEST_SHARE * excess0, TECH_INVEST_CAP_SCALE * floor, need0);
-    expect(d.studios.get('cash', 0)).toBeCloseTo(50 - overhead0 - techInvest0, 3);
+    const kept0 = 50 - overhead0 - techInvest0;
+    expect(d.studios.get('cash', 0)).toBeCloseTo(kept0 - payout(kept0, 0, floor, books.reserveYears, payoutShare(w.seed, 0, books.payout, w.studios.get('usualRoi', 0), 1 + books.interest)), 3);
     expect(d.studios.get('library', 0)).toBeCloseTo(50 * (1 - books.libraryDecay), 3);
     const floor1 = STUDIO_KINDS[d.studios.get('kind', 1)]!.startCash;
     const overhead1 = studioOverhead(w.seed, d.studios.get('kind', 1), 1, yearOf(w.q), 0, floor1);

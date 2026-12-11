@@ -1365,3 +1365,25 @@ Seed 3 over 50 years: 12 deals blocked, the top chain holds 17 companies (was 23
 Still open: a group's share grows mostly through its own studios' slates, not deals. Its cash is split over its
 studios as greenlight backing (market.ts greenlightExpected), so every group studio runs at the capacity ceiling
 while independents shrink (average spend 151 → 35 on seed 3). The cash itself has no way out of the top owner.
+
+## 2026-12-11 — where the money ends up: dividends, backing by returns, a kind can reopen
+
+The user asked for "an actual logical place the money is ending up". A company at the top of its chain paid nobody
+(2026-12-10: no outside shareholders), but the sim already had them: an independent company's sale price goes to them.
+companies-plan §3 "Up" now holds for every company:
+- **Dividends.** Each company pays a share of the cash beyond its reserve. The share is its own: a per-company tilt
+  (0.5–1.5) on the world's norm, moving with its films' returns against the cost of money (studio/companies.ts
+  payoutShare). A top company's payout goes to its outside shareholders and leaves the world (`dividend`).
+- **Backing by returns.** A parent's cash lifts a studio's slate only as far as the studio's films earn
+  (parentBacking). Before, a group's whole pile backed every studio, so on seed 3 its studios ran at the capacity
+  ceiling while their films returned 0.89 of their cost.
+- **A kind can reopen (§4.6).** New money read only a kind's own open studios' profit, so a kind that had closed
+  every studio could never come back. It now reads what that kind's films earned, whoever made them.
+Six medium worlds (before → after):
+- Streamers end at $3.4B per company (was $35.1B), passing in 5 of 6. Groups end at $1.2B (was $22.3B).
+- Mid cash passes in 6 of 6; prestige cash fails in 2 of 6.
+- Blockbuster studios exist at the end of every world (were gone in 4 of 6).
+- Owner HHI 0.63 (was 0.82) and largest chain 23.2 (was 21.2): ownership still concentrates, failing 5 and 4 of 6.
+Still open: who founds new studios (the media group with the most spare cash funds every one) and healthy buyouts
+keep growing the largest chain. Producers, executives and critics hold prestige that never moves: they have no work
+in the engine yet.

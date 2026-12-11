@@ -15,9 +15,10 @@ type Range = readonly [number, number];
  * before the game began a group bought one of them. `take`: the share of what an owned company pays out that its
  * owner takes, per owner (some milk their studios, some leave money in). `drift`: per owner, the years over which an
  * owned studio's taste comes most of the way to its owner's (some groups meddle, some leave their studios alone).
+ * `payoutTilt`: per company, how far its payout habit sits from the world's norm (payoutShare).
  */
 export const COMPANY_RANGES = {
-  ownedShare: [0.2, 0.5], heldYears: [0, 30], take: [0.5, 1], drift: [5, 25],
+  ownedShare: [0.2, 0.5], heldYears: [0, 30], take: [0.5, 1], drift: [5, 25], payoutTilt: [0.5, 1.5],
 } as const satisfies Record<string, Range>;
 
 export interface OwnerReads {
@@ -58,6 +59,31 @@ const draw = (seed: number, entity: number, salt: number, range: Range): number 
 /** The share of an owned company's payout this owner takes up (§3, "Up"). */
 export function ownerTake(seed: number, owner: number): number {
   return draw(seed, owner, 1, COMPANY_RANGES.take);
+}
+
+/**
+ * The share of what a company holds beyond its reserve that it pays out this year (§3, "Up"). Each company has its
+ * own habit, a tilt drawn per company around the world's norm (studio/books.ts worldBooks payout, 0.3–0.6: an era of
+ * generous or of thrifty boards), and it moves with how its films earn: a company whose films return more than money
+ * costs (`hurdle`, 1 + the world's interest rate) keeps more to make more of them, one whose films lose money hands
+ * more back, on the unit tanh slope the greenlight reads a record with. No record yet (`usualRoi` 0), its habit alone.
+ */
+export function payoutShare(seed: number, company: number, norm: number, usualRoi: number, hurdle: number): number {
+  const habit = norm * draw(seed, company, 3, COMPANY_RANGES.payoutTilt);
+  return usualRoi === 0 ? habit : habit * (1 - 0.5 * Math.tanh(usualRoi - hurdle));
+}
+
+/**
+ * How much of its share of a parent's cash a studio's slate can call on (§3, internal financing, read by game/market.ts slate): a
+ * parent puts money where it earns. A studio whose films return more than the money costs (the hurdle, 1 + the world's
+ * interest rate) gets most of its share, one whose films lose money little of it, on the same unit tanh slope the
+ * greenlight reads a studio's own record with; a studio with no release yet gets half, on trust. Before 2026-12-11
+ * the whole share backed every studio, so a rich group's studios ran at the capacity ceiling while their films
+ * returned 0.89 of their cost (seed 3, year 30).
+ */
+export function parentBacking(share: number, usualRoi: number, hurdle: number): number {
+  const trust = usualRoi === 0 ? 0.5 : 0.5 + 0.5 * Math.tanh(usualRoi - hurdle);
+  return share * trust;
 }
 
 /** The years this owner takes to bring its studios' taste most of the way to its own (§3, "Taste"). */

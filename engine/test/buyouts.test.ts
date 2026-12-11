@@ -9,7 +9,7 @@ import { runYears } from '../src/game/loop.ts';
 import { healthyBuyouts, newStudioFunder, spareCash } from '../src/game/buyouts.ts';
 import { companyStartCost, foundCompany } from '../src/game/company_sale.ts';
 import { ownerOf } from '../src/studio/companies.ts';
-import { makesFilms } from '../src/studio/studios.ts';
+import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { yearOf } from '../src/game/world.ts';
 
 const w = runYears(createWorld(3, SMALL), 1);
@@ -54,5 +54,22 @@ describe('spare cash goes to work', () => {
     for (const x of groups) d.studios.set('cash', x, 0);
     expect(newStudioFunder(d, w.seed, 1)).toBe(-1);
     expect(spareCash(d, w.seed, g)).toBeLessThanOrEqual(0);
+  });
+});
+
+// Guards the dead end found 2026-12-11: new money read only a kind's own open studios' profit, so a kind that had
+// closed every studio earned nothing and never came back (blockbuster studios gone for good in 4 of 6 trend worlds).
+// Now it reads what that kind's films made, whoever made them.
+describe('a kind of studio that has closed every one can come back (yearly.ts, companies-plan §4.6)', () => {
+  it('blockbuster studios reopen when the films they make earn money elsewhere', () => {
+    const BB = STUDIO_KINDS.findIndex((k) => k.key === 'blockbuster');
+    let reopened = 0;
+    for (const seed of [3, 5, 8]) {
+      const start = new WorldDraft(runYears(createWorld(seed, SMALL), 1));
+      for (let i = 0; i < start.studios.size; i++) if (start.studios.get('kind', i) === BB) start.studios.set('closed', i, 1);
+      const w = runYears(start.seal(), 4);
+      for (let i = 0; i < w.studios.count; i++) if (w.studios.get('kind', i) === BB && w.studios.get('closed', i) === 0) reopened++;
+    }
+    expect(reopened).toBeGreaterThan(0);
   });
 });

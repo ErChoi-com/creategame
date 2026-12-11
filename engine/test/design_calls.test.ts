@@ -142,8 +142,9 @@ describe('design calls', () => {
   // questions used up the director's: no final cut question on a film you directed and acted in.
   it('two parts in one film are one shoot: each question comes once, and you still get the director questions', () => {
     let creative = 0;
-    // creative_input comes up about one shoot in three, so enough worlds to see it.
-    for (const seed of [3, 5, 7, 11, 23]) {
+    // creative_input comes up about one shoot in four, so enough worlds to see it: with five it missed by chance
+    // about one run in eight (it did, 2026-12-11, when the company sale draws moved).
+    for (const seed of [3, 5, 7, 11, 23, 2, 13, 17, 19, 29, 31, 37]) {
       const g = start(seed);
       g.adminSetPlayer({ craft: 95 });
       const film = selfFinance(g);

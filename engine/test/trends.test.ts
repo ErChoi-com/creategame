@@ -191,7 +191,12 @@ describe('a whole game', () => {
     // cash rises past it (it does in 1 of 6 trend worlds). Across six worlds parent HHI still ends at 0.87, failing 4 of
     // 6: what grows a group's share now is its studios' slates, which its cash backs (market.ts greenlightExpected),
     // more than its deals. Group and streamer cash still pile up: the recorded group fault.
-    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio', 'no concentration: largest_chain']);
+    // 2026-12-11 (every company pays its owners, by its own habit; a parent backs a studio by its returns; a kind of
+    // studio can reopen after closing every one): a company at the top of its chain now pays its outside shareholders,
+    // so across six worlds streamers end at $3.4B (was $35.1B) and groups at $1.2B (was $22.3B); blockbuster studios
+    // exist at the end of every world (were gone in 4 of 6). On this seed actor Prestige, mid and group cash now pass;
+    // streamer cash still rises here (it passes in 5 of 6), and the owner HHI fails, as it does in 5 of 6 worlds.
+    expect(failed).toEqual(['no creep: actor_affection_mean', 'no runaway money: streamer_cash_per_studio', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);
