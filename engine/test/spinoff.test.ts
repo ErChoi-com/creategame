@@ -7,6 +7,8 @@ import { casting, newSequel, offerFacts } from '../src/game/market.ts';
 import { Purpose, stream } from '../src/core/rng.ts';
 import { filmTitle } from '../src/core/names.ts';
 import { GENRES } from '../src/actor/persona.ts';
+import { isOpen } from '../src/studio/companies.ts';
+import { postQuarters } from '../src/actor/animation.ts';
 
 const start = (seed: number): Game => Game.create({ seed, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 2 });
 const answerDefaults = (g: Game): void => { for (const item of g.inbox()) g.answer(item.id, item.defaultOption); };
@@ -74,6 +76,8 @@ describe('returning cast', () => {
     for (let i = 0; i < d.franchises.size && k < 0; i++) {
       const last = d.franchises.get('last', i) - 1;
       if (last < 0) continue;
+      // Only a living series at an open studio can make another film: a closed studio starts nothing.
+      if (d.franchises.get('alive', i) !== 1 || !isOpen(d.studios, d.franchises.get('studio', i))) continue;
       const from = d.films.get('cast0', last);
       for (let row = from; row < from + d.films.get('castN', last); row++) if (c.get('billing', row) === billing && c.get('person', row) >= 0) { k = i; old = row; break; }
     }
@@ -114,7 +118,8 @@ describe('returning cast', () => {
     expect(needed.back).toHaveLength(1);
     const f = needed.w.films;
     expect(f.get('start', needed.film)).toBe(needed.w.q + 6);
-    expect(f.get('release', needed.film)).toBe(f.get('start', needed.film) + f.get('quarters', needed.film) + 1);
+    // The post that follows depends on the medium (an animated sequel has a longer post).
+    expect(f.get('release', needed.film)).toBe(f.get('start', needed.film) + f.get('quarters', needed.film) + postQuarters(f.get('animation', needed.film) === 1));
     expect(nextFilm(0, false, sixBusy, 12).back).toHaveLength(0);
   }, 240000);
 

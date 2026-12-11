@@ -1229,3 +1229,25 @@ gross_hhi fails 2 → 1, stars collapse 2 → 0, mid-studio cash runaway 4 → 2
 **Still open, not tuned:** group and streamer cash run away (6 and 5 of 6 worlds). Money reaches them and nothing
 spends it: a group makes no films, an independent streamer keeps its own cash. That is a missing sink, a design
 question for the economy, not a number to nudge. Franchises alive also grow 1.5× over a run in 3 of 6 worlds.
+
+## 2026-12-11 — what three 60-year sims turned up
+
+Three careers on scripts/play.ts (seeds 21 franchise/drama_school, 22 voice/stage_veteran, 23 fortune/internet_famous):
+
+- **Every Heat jump was "your breakout".** story/history.ts labelled each film with a Heat jump of 10+ as the
+  breakout, so seed 22 had five of them. A career has one: the first such film (`breakout(h)`). A later jump is a
+  step up. Doc: part-12 §12.3 (readings, not events).
+- **Turning down a studio cost nothing.** The card said "the studio remembers who said no", but declining only
+  marked the ask. Seed 23 never directs and was asked 53 times. Part-07 §7.13 already says the first no to a
+  studio is free and repeats cost trust, so the code had drifted. An ask now records its studio, and each later no
+  to that studio costs it 2 trust, the same as a rejected fee counter (leverage/deals.ts). Seed 23: 43 asks, and
+  studios that keep being refused cool on you, which also shows in your later pitches to them.
+- **f32 dust repossessed a franchise.** Repossession after a default compared debt to a fixed 1e-6. Money columns
+  are f32, so the rounding left on a written-off debt could still trip it. The check now uses an amount scaled to
+  the f32 step of the debt (game/debt.ts `f32Dust`). Doc: studio-economy-plan.md (debt service).
+- **scripts/play.ts crashed on a stale inbox card** ("Clashes with …"). It now reads the inbox again after each
+  answer, and if a chosen option is blocked it takes the first open one.
+
+Recorded, not changed: work does not slow with age. Seed 22 still had 22–25 credits a decade in their 80s and
+five films at 90. The cause is part-04 §4.9's rule that age decides which parts, not how many (market.ts
+`ageLeaning`). That rule is the user's call.

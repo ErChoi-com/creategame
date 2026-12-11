@@ -32,10 +32,13 @@ function hub(): void {
 hub();
 let done = 0;
 for (let guard = 0; guard < years * 80 && done < years && !g.isOver(); guard++) {
-  for (const item of g.inbox()) {
+  // Re-read the inbox after each answer, as a screen redraws: one answer can make another item's options clash
+  // (directing a film books the quarters an offer on the same card wanted). scripts/player.ts does the same.
+  for (let k = 0, item = g.inbox()[0]; item && k < 20; k++, item = g.inbox()[0]) {
     say(`\n  ▶ ${item.title}\n    ${item.body}`);
     for (const o of item.options) say(`      • ${o.label} — ${o.detail} (${o.cost})${o.blocked ? ` [can't: ${o.blocked}]` : ''}${o.id === item.defaultOption ? ' [default]' : ''}`);
-    const choice = policy === 'default' ? item.defaultOption : pick(item, ambition, g.status().cash);
+    const wanted = policy === 'default' ? item.defaultOption : pick(item, ambition, g.status().cash);
+    const choice = item.options.find((o) => o.id === wanted && !o.blocked)?.id ?? item.options.find((o) => !o.blocked)?.id ?? wanted;
     say(`    → ${item.options.find((o) => o.id === choice)?.label}`);
     for (const n of g.answer(item.id, choice)) say(`    · ${n.text}`);
   }

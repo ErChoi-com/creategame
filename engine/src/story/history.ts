@@ -231,9 +231,14 @@ export function extendHistory(prev: History & { seen: number }, log: EventLog): 
 
 // ---- checks: readings, not events (§12.3) ----------------------------------------------------
 
-/** A breakout: Heat jumped by 10 or more on one film, from a small film or a small part. */
-export function isBreakout(c: CreditFact): boolean {
+/** A Heat jump of 10 or more on one film, from a small film or a small part. */
+function isBreakout(c: CreditFact): boolean {
   return c.acting && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1);
+}
+
+/** The breakout: the first film that made the town notice you. A later jump of that size is a step up, not a breakout. */
+export function breakout(h: History): CreditFact | undefined {
+  return h.credits.find(isBreakout);
 }
 
 /** The film after which the town only saw one thing in you (legibility crossed 70 that year). */
@@ -429,6 +434,7 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
   const [Your, you] = own ? ['Your', 'you'] : ['Their', 'them'];
   const nameOf = (i: number): string => (i === viewer ? 'you' : personName(h.seed, i));
   const tc = typecastYear(h);
+  const broke = breakout(h);
   let leads = 0;
   let best = 0;
   return h.credits.map((c, k) => {
@@ -436,7 +442,7 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
     let did: string | null = null;
     if (k === 0) did = `${Your} first credit.`;
     if (c.acting && c.billing === 0 && leads++ === 0 && k > 0) did = `${Your} first lead.`;
-    if (isBreakout(c)) did = `${Your} breakout.`;
+    if (c === broke) did = `${Your} breakout.`;
     if (c.directing && h.credits.filter((x) => x.directing && x.ev < c.ev).length === 0) did = `${Your} first film as a director.`;
     if (tc !== null && c.year === tc && h.credits.filter((x) => x.year === tc).at(-1)?.ev === c.ev) did = `The one that typecast ${you}.`;
     if (c.acting && c.billing <= 1 && c.notices > best + 4 && k > 2) { best = c.notices; did ??= `The best work of ${Your.toLowerCase()} career, so far.`; }
@@ -465,7 +471,8 @@ export function timeline(h: History, ambition: Ambition, collaboratorDeaths: rea
   if (first) add(first.year, `Your first credit: ${first.title}.`);
   const firstLead = h.credits.find((c) => c.acting && c.billing === 0);
   if (firstLead && firstLead !== first) add(firstLead.year, `Your first lead: ${firstLead.title}.`);
-  for (const c of h.credits) if (isBreakout(c)) add(c.year, `${c.title} made people notice you.`);
+  const broke = breakout(h);
+  if (broke) add(broke.year, `${broke.title} made people notice you.`);
   for (const c of comebacks(h)) add(c.year, `${c.title} brought you back.`);
   const tc = typecastYear(h);
   if (tc !== null) add(tc, 'The town decided what you are.');

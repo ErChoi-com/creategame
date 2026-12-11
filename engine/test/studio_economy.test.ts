@@ -8,7 +8,7 @@ import { createWorld, SMALL } from '../src/game/population.ts';
 import { runYears } from '../src/game/loop.ts';
 import { DIRECTORS_PER_SLATE_FILM, STUDIO_KINDS } from '../src/studio/studios.ts';
 import { ROLE, FLAG, yearOf } from '../src/game/world.ts';
-import { worldTurn } from '../src/game/yearly.ts';
+import { DEBT_SERVICE_RESERVE_FRACTION, worldTurn } from '../src/game/yearly.ts';
 import { fromSave, toSave } from '../src/game/save.ts';
 import { KIND_BOOK_RANGES, kindBooks, libraryDecayFor, libraryStaying, merchShare, payout, studioOverhead, WORLD_BOOK_RANGES, worldBooks } from '../src/studio/books.ts';
 import { TECH_DECAY, TECH_INVEST_CAP_SCALE, TECH_INVEST_SHARE, TECH_START, techFullCost } from '../src/studio/tech.ts';
@@ -141,7 +141,10 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     const overhead = studioOverhead(w.seed, kind, 0, yearOf(w.q), 0, floor);
     worldTurn(d, w.seed);
     // Films released this year in the warm world are the only other change; the first year has none.
-    expect(d.studios.get('cash', 0)).toBeCloseTo(before - overhead - payout(before - overhead, 0, floor, books.reserveYears, books.payout), 6);
+    // Tech upkeep comes before the payout (game/tech.ts): a share of the cash above the quarter-reserve cushion.
+    const need = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
+    const tech = Math.min(TECH_INVEST_SHARE * Math.max(0, before - overhead - DEBT_SERVICE_RESERVE_FRACTION * books.reserveYears * floor), TECH_INVEST_CAP_SCALE * floor, need);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(before - overhead - tech - payout(before - overhead - tech, 0, floor, books.reserveYears, books.payout), 6);
   });
 
   it('pays a library out yearly and lets it fade, and charges interest on money borrowed', () => {
@@ -157,10 +160,10 @@ describe('studio books (studio-economy-plan phase 1, mogul-features step 4)', ()
     // The library pays 50, less this year's overhead (the floor: no spend last year).
     // Studio 0 is independent, so it pays out nothing (an independent keeps its own
     // cash flows); what it does spend is tech (game/tech.ts): a share of its excess
-    // cash above the payout reserve, before any payout.
+    // cash above the quarter-reserve cushion debt service keeps, before any payout.
     const floor = STUDIO_KINDS[d.studios.get('kind', 0)]!.startCash;
     const overhead0 = studioOverhead(w.seed, d.studios.get('kind', 0), 0, yearOf(w.q), 0, floor);
-    const reserve0 = books.reserveYears * Math.max(0, floor);
+    const reserve0 = DEBT_SERVICE_RESERVE_FRACTION * books.reserveYears * Math.max(0, floor);
     const excess0 = Math.max(0, 50 - overhead0 - reserve0);
     const need0 = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
     const techInvest0 = Math.min(TECH_INVEST_SHARE * excess0, TECH_INVEST_CAP_SCALE * floor, need0);

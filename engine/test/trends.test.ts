@@ -161,7 +161,10 @@ describe('a whole game', () => {
     // concentration is gone here and in 5 of 6 trend worlds. The money runaways are not tech: cash piles up in
     // groups and streamers with nothing to spend it on (the group fault recorded above), and on this seed the
     // indies keep more too. Stars fall late here (17.7 to 11.7) but pass in all 6 trend worlds. Recorded, not fixed.
-    expect(failed).toEqual(['no runaway: stars', 'no creep: actor_affection_mean', 'no runaway money: indie_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (repeat declines of a studio's directing ask cost its trust, part-07 §7.13): this seed's player
+    // turns down asks, so later asks and casting fall out differently and the late stars dip (17.7 to 11.7) is gone.
+    // That is this seed's ripple, not a fix to stars; the trend worlds already passed stars.
+    expect(failed).toEqual(['no creep: actor_affection_mean', 'no runaway money: indie_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

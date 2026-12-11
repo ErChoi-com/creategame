@@ -98,6 +98,28 @@ describe('playtest review fixes', () => {
     if (g.state.films.get('stage', film) !== STAGE.dead) expect(g.state.cast.get('person', g.state.films.get('cast0', film))).toBe(g.state.player.id);
   });
 
+  // Bug: "The studio remembers who said no" was untrue. A decline only marked the ask, so a fortune-seeking actor who
+  // never directs was asked 53 times in one career at no cost. Part-07 §7.13: the first no to a studio is free, a repeat costs trust.
+  it('turning a studio down a second time costs its trust, the first time does not', () => {
+    const g = start();
+    const w = g.state;
+    const [a, b] = w.live.filter((f) => w.films.get('stage', f) === STAGE.booked);
+    const studio = w.films.get('studio', a!);
+    const ask = (film: number): void => {
+      const d = new WorldDraft(g.state);
+      d.films.set('studio', film, studio);
+      pushItem(d, { kind: 'directing', film, about: String(film), options: [new AcceptDirecting(film), new DeclineDirecting(film)], defaultIndex: 1, deadline: g.state.q }, []);
+      setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked' as const, year: 0, studio }] }));
+      (g as any).w = d.seal();
+      g.answer(g.inbox().find((i) => i.kind === 'directing')!.id, `direct:no:${film}`);
+    };
+    const before = g.state.player.goodwill[studio] ?? 0;
+    ask(a!);
+    expect(g.state.player.goodwill[studio] ?? 0).toBe(before);
+    ask(b!);
+    expect(g.state.player.goodwill[studio] ?? 0).toBeLessThan(before);
+  });
+
   it('a metric breakpoint reads the column you name, not craft', () => {
     for (const metric of ['affection', 'notoriety', 'drive'] as const) {
       const g = start();

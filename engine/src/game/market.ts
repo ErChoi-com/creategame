@@ -49,6 +49,8 @@ const DIRECTOR_AFFINITY_OFFER = 70;
 /** CAST flags bit: this offer came without an application. */
 /** Chance a studio looks at you for a film you did not pitch (§14.7). */
 const STUDIO_DIRECT_ODDS = 0.25;
+/** Trust a studio loses each time you turn its directing ask down again: the size of a rejected fee counter (part-07 §7.13, leverage/deals.ts). */
+const DECLINE_DIRECTING_GOODWILL = 2;
 /** Standing a studio needs to think of you as a director, if you have not directed before (§14.7). */
 const DIRECTING_STANDING = 35;
 
@@ -1627,10 +1629,18 @@ export class DeclineDirecting extends WorldAction {
   readonly id: string;
   constructor(readonly film: number) { super(); this.id = `direct:no:${film}`; }
   describe(): ActionView {
-    return { id: this.id, group: 'directing', label: 'Not this one', detail: 'Another director takes it. The studio remembers who said no.', cost: 'free' };
+    return { id: this.id, group: 'directing', label: 'Not this one', detail: 'Another director takes it. The first no is free; turn the same studio down again and it trusts you a little less.', cost: 'free' };
   }
   apply(d: WorldDraft): void {
-    setPlayer(d, (x) => ({ directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'declined' as const } : e)) }));
+    // The first no to a studio is free; each later one costs it a little trust (part-07 §7.13). Trust is the one record
+    // a studio keeps of you, and its next ask reads it through evaluateDirectorFriction.
+    const ask = player(d).directing.find((e) => e.film === this.film);
+    const studio = ask?.studio ?? -1;
+    const repeat = studio >= 0 && player(d).directing.some((e) => e.studio === studio && e.state === 'declined');
+    setPlayer(d, (x) => ({
+      directing: x.directing.map((e) => (e.film === this.film ? { ...e, state: 'declined' as const } : e)),
+      goodwill: repeat ? { ...x.goodwill, [studio]: clamp((x.goodwill[studio] ?? 0) - DECLINE_DIRECTING_GOODWILL, -50, 50) } : x.goodwill,
+    }));
     d.emit('directing_offer', [player(d).id], { film: this.film, outcome: 'declined' });
   }
 }
@@ -1888,7 +1898,7 @@ export function pickDirector(d: WorldDraft, seed: number, film: number, r: Rng, 
       },
       [],
     );
-    setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked', year: yearOf(q) }] }));
+    setPlayer(d, (x) => ({ directing: [...x.directing, { film, state: 'asked', year: yearOf(q), studio }] }));
     d.emit('directing_offer', [playerId], { film, outcome: 'asked' });
     return 'asked';
   }

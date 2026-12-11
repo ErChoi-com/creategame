@@ -24,6 +24,17 @@ describe('another person’s films', () => {
     expect(directed).toBeGreaterThan(0);
   });
 
+  // Bug: every film that jumped someone's Heat by 10 from a small part was called their breakout (five in one career).
+  it('have at most one breakout each', () => {
+    let broke = 0;
+    for (let id = 0; id < w.people.count; id++) {
+      const n = g.person(id).films.filter((r) => /breakout/.test(r.whatItDid ?? '')).length;
+      expect(n, `person ${id}`).toBeLessThanOrEqual(1);
+      broke += n;
+    }
+    expect(broke).toBeGreaterThan(0);
+  });
+
   // Bug: your own id came back under a made-up name.
   it('use your own name for you', () => {
     const named = Game.create({ seed: 3, background: 'drama_school', ambition: 'work', size: 'small', warmupYears: 1, name: 'Ada Quill' });

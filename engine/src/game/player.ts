@@ -25,6 +25,8 @@ export interface DirectingOffer {
   readonly state: 'asked' | 'accepted' | 'declined';
   /** The year it was asked. A studio asks at most once a year (§14.7). */
   readonly year: number;
+  /** The studio that asked, kept with the ask so its later answers read the right record (part-07 §7.13). Absent on old saves. */
+  readonly studio?: number;
 }
 
 /** Someone asking you something. Every item has a default if left unanswered (§3.1). */

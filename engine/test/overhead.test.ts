@@ -15,10 +15,19 @@
 import { describe, expect, it } from 'vitest';
 import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
-import { worldTurn } from '../src/game/yearly.ts';
+import { DEBT_SERVICE_RESERVE_FRACTION, worldTurn } from '../src/game/yearly.ts';
 import { yearOf } from '../src/game/world.ts';
 import { STUDIO_KINDS } from '../src/studio/studios.ts';
-import { KIND_BOOK_RANGES, kindBooks, overheadRate, studioOverhead } from '../src/studio/books.ts';
+import { KIND_BOOK_RANGES, kindBooks, overheadRate, studioOverhead, worldBooks } from '../src/studio/books.ts';
+import { TECH_DECAY, TECH_INVEST_CAP_SCALE, TECH_INVEST_SHARE, TECH_START, techFullCost } from '../src/studio/tech.ts';
+
+/** What an idle studio at its starting tech spends on tech upkeep (game/tech.ts techYearStep): a share of its cash
+ * above the quarter-reserve cushion, within the yearly cap and what it still needs. */
+function techUpkeep(seed: number, cash: number, floor: number): number {
+  const reserve = DEBT_SERVICE_RESERVE_FRACTION * worldBooks(seed).reserveYears * floor;
+  const need = 4 * (1 - TECH_START * TECH_DECAY) * techFullCost(floor);
+  return Math.min(TECH_INVEST_SHARE * Math.max(0, cash - reserve), TECH_INVEST_CAP_SCALE * floor, need);
+}
 
 describe('the yearly overhead rate', () => {
   it('varies year to year but stays inside the kind range, never swinging wild', () => {
@@ -79,7 +88,9 @@ describe('overhead in the yearly books', () => {
     const expected = studioOverhead(3, kind, 0, year, 100, floor);
     expect(expected).toBeGreaterThan(0.005 * floor);
     worldTurn(d, 3);
-    expect(d.studios.get('cash', 0)).toBeCloseTo(floor - expected, 6);
+    // Cash left is the floor less overhead and its tech upkeep (game/tech.ts), read from its own year line.
+    const tech = techUpkeep(3, floor - expected, floor);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(floor - expected - tech, 6);
     // This year it spent nothing, so next year's base is 0: the burn does not renew itself.
     expect(d.studios.get('spendLast', 0)).toBe(0);
     const line = d.seal().log.toArray().find((e) => e.kind === 'studio_year' && e.data.studio === 0);
@@ -91,7 +102,8 @@ describe('overhead in the yearly books', () => {
     const expected = studioOverhead(3, kind, 0, year, 0, floor);
     expect(expected).toBeCloseTo(0.005 * floor, 9);
     worldTurn(d, 3);
-    expect(d.studios.get('cash', 0)).toBeCloseTo(floor - expected, 6);
+    const tech = techUpkeep(3, floor - expected, floor);
+    expect(d.studios.get('cash', 0)).toBeCloseTo(floor - expected - tech, 6);
     const line = d.seal().log.toArray().find((e) => e.kind === 'studio_year' && e.data.studio === 0);
     expect(line?.data.overhead).toBeCloseTo(expected, 0);
   });

@@ -587,6 +587,11 @@ export interface RepossessResult {
  * cover is written off. Repossession itself counts as a default; a write-off on top of it
  * counts as a bankruptcy too. Seizure is not voluntary repayment: repaidTot does not move.
  */
+/** The rounding an f32 money column can hide at `amount`: a few units in its last place, never under 1e-6. */
+function f32Dust(amount: number): number {
+  return Math.max(1e-6, 4 * Math.abs(amount) * 2 ** -24);
+}
+
 export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: number, year: number, seed: number, playerId: number): RepossessResult {
   const t = tableOf(d, who);
   const debt = Math.max(0, t.get('debt', id));
@@ -609,8 +614,9 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
   assets.sort((a, b) => a.value - b.value);
   for (const a of assets) {
     // Money is f32 in the tables and f64 in the sums: a hair of rounding dust must not
-    // take one more asset than the debt needs.
-    if (done.covered >= debt - 1e-6) break;
+    // take one more asset than the debt needs. f32 keeps 24 bits, so the dust grows with
+    // the amount (about 8e-6 at $81M): a fixed 1e-6 took a third franchise for it.
+    if (done.covered >= debt - f32Dust(debt)) break;
     if (a.kind === 'franchise') {
       d.franchises.set('playerOwned', a.id, 0);
       done.covered += a.value;
@@ -630,7 +636,7 @@ export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: numbe
     }
   }
   done.writtenOff = Math.max(0, debt - done.covered);
-  if (done.writtenOff < 1e-6) done.writtenOff = 0;
+  if (done.writtenOff < f32Dust(debt)) done.writtenOff = 0;
   t.set('debt', id, 0);
   clearTerms(t, id);
   t.set('debtDefaults', id, t.get('debtDefaults', id) + 1);
