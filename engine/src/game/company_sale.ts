@@ -160,12 +160,12 @@ export function companyBidUncapped(r: CompanyReads, s: number, year: number, buy
  * The company is priced once; only each buyer's gain differs. */
 export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, seed = 0): { buyer: number; bid: number } | null {
   const company = Company.forRow(r, s);
-  const value = company.value(year, seed);
+  const worth = company.worth(year, seed);
   let best: { buyer: number; bid: number } | null = null;
   for (let b = 0; b < r.studios.count; b++) {
     if (b === s || isPlayerOwned(r.studios, b) || !isOpen(r.studios, b)) continue;
     if (isAbove(r.studios, b, s) || isAbove(r.studios, s, b)) continue;
-    const bid = company.bidAt(b, value, seed);
+    const bid = company.bidAt(b, worth, seed);
     if (bid > 0 && (!best || bid > best.bid)) best = { buyer: b, bid };
   }
   return best;
@@ -191,8 +191,9 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
   }
 
   const company = Company.forRow(d, studio);
-  const value = company.value(year, ctx.seed ?? 0);
-  const price = company.bidAt(buyer, value, ctx.seed ?? 0);
+  const worth = company.worth(year, ctx.seed ?? 0);
+  const value = Math.max(0, worth.net);
+  const price = company.bidAt(buyer, worth, ctx.seed ?? 0);
   const cause = ctx.cause >= 0 ? [ctx.cause] : [];
   const buyerCash = isPlayer ? d.people.get('cash', ctx.playerId) : d.studios.get('cash', buyer);
   /** The buyer as the log names it: the player's person id, else a studio id. */

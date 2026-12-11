@@ -10,7 +10,7 @@ import { Purpose, stream } from '../src/core/rng.ts';
 import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { createWorld, SMALL } from '../src/game/population.ts';
-import { creditLimit, historyFactor, type DebtProfile } from '../src/game/debt.ts';
+import { creditLimit, encodeRate, historyFactor, type DebtProfile } from '../src/game/debt.ts';
 import { greenlightExpected, slate, type GreenlightInputs } from '../src/game/market.ts';
 import { closeStudio, rescueStudio } from '../src/game/insolvency.ts';
 import { distressSaleShift, rescueChance, rescueLean } from '../src/game/tendencies.ts';
@@ -159,11 +159,18 @@ function insolventNpcStudio(seed: number) {
   s.set('cash', group, 0);
   s.set('library', group, 0);
   s.set('debt', group, 0);
-  s.set('library', st, 5);
+  s.set('library', st, 50);
   s.set('cash', st, 100);
-  s.set('debt', st, 500);
+  // Debt just past cash plus everything the studio owns, so it cannot pay (game/insolvency.ts
+  // studioShortfall) yet a better owner still bids for it (companies-plan §4.1: a buyer takes
+  // the debt with the company, and pays for what its own distribution adds to the holdings).
+  // Bug guarded: the old fixture owed 400 more than a 34 library, and sold only because the
+  // price ignored the debt the buyer would take on.
+  const holdings = Company.forRow(d, st).holdings(yearOf(w.q), w.seed);
+  const debt = Math.round(100 + holdings + 20);
+  s.set('debt', st, debt);
   s.set('debtDue', st, 2040);
-  s.set('debtRate', st, 25); // stored u8: 25 / 500 = 5%
+  s.set('debtRate', st, encodeRate(0.05));
   return { w, d, group, st };
 }
 

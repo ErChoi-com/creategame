@@ -429,12 +429,12 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
     features: features ?? { cashCover: 0, libraryRatio: 0, profitTrend: 0, genreFit: 0, debtUtil: 0, rate: 0, risk: 0, learned: 0 },
   });
   // The gain does not depend on the value, so a deal with no gain is refused before the
-  // subtree is priced; the price is then Company.uncappedBidFor's, value × gain.
+  // subtree is priced; the price is then Company.uncappedBidFor's, the one bid rule.
   const company = Company.forRow(r, target);
   const gain = company.gain(buyer, seed);
   if (gain < 1.1) return no('gain below 1.1');
-  const price = company.value(year, seed) * gain;
-  if (!(price > 0)) return no('gain below 1.1');
+  const price = company.uncappedBidFor(buyer, year, seed);
+  if (!(price > 0)) return no('nothing to buy');
   const cash = Math.max(0, r.studios.get('cash', buyer));
   const shortfall = price - cash;
   if (shortfall <= 0) return no('cash covers it');

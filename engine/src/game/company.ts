@@ -65,6 +65,9 @@ export function saleChance(price: number, value: number, reluctance: number): nu
  * its books. Subclasses exist so the kind dispatch is a class, not a switch: Studio makes
  * films, MediaGroup does not and owns the subtree that does.
  */
+/** A company's worth (Company.worth): net of every debt in the subtree, and the earning part of it. */
+export interface Worth { readonly net: number; readonly holdings: number }
+
 export class Company {
   constructor(protected readonly r: CompanyReads, readonly id: number) {}
 
@@ -150,32 +153,55 @@ export class Company {
   }
 
   /**
-   * What this one company is worth on its own: the cash it holds, plus its universes, plus its
-   * library's present value. The buyer inherits the cash, so it is part of the price; a
-   * cash-rich studio is never cheap to buy just for its balance. The value never goes below 0.
+   * What this one company is worth on its own (companies-plan §4.1): the cash it holds, plus its universes, plus its
+   * library's present value, less what it owes. The buyer inherits the cash and the debt, so both are in the price: a
+   * cash-rich studio is never cheap to buy just for its balance, and borrowed cash adds nothing. Never below 0.
    */
   singleValue(year: number, seed = 0): number {
-    return this.valueWith(this.franchiseValue(year), seed);
+    return Math.max(0, this.netWith(this.franchiseValue(year), seed));
   }
 
-  /** singleValue given this row's universe value, so a subtree sum can price every row's universes in one pass. */
-  private valueWith(franchiseValue: number, seed: number): number {
-    return Math.max(0, this.cash + franchiseValue + this.libraryValue(seed));
+  /** This row's own worth given its universe value, less its debt: below 0 when it owes more than it holds. */
+  private netWith(franchiseValue: number, seed: number): number {
+    return this.cash + franchiseValue + this.libraryValue(seed) - Math.max(0, this.debt);
   }
 
-  /**
-   * What the company is worth as a whole: the subtree sum. Buying a media group buys its
-   * subsidiaries too, so the price is the group's own value plus every studio under it,
-   * each priced the same way. A company with no subsidiaries is just its single value.
-   * The universes are read in one pass over the franchises for the whole subtree.
-   */
-  value(year: number, seed = 0): number {
+  /** Each row's universe value across the subtree, read in one pass over the franchises. */
+  private universesByRow(year: number): Map<number, number> {
     const byRow = new Map<number, number>();
     for (const k of this.subtreeHeads) {
       const s = this.r.franchises.get('studio', k);
       byRow.set(s, (byRow.get(s) ?? 0) + familyValue(this.r, k, year));
     }
-    return this.subtree.reduce((sum, c) => sum + c.valueWith(byRow.get(c.id) ?? 0, seed), 0);
+    return byRow;
+  }
+
+  /** What the companies under this one are worth, each net of its own debt; one that owes more than it holds counts 0. */
+  private subsidiariesWorth(byRow: ReadonlyMap<number, number>, seed: number): number {
+    return this.subsidiaries.reduce((sum, c) => sum + Math.max(0, c.netWith(byRow.get(c.id) ?? 0, seed)), 0);
+  }
+
+  /**
+   * What the company is worth as a whole (companies-plan §4.1, the one number buyers, sellers and lenders read), in
+   * one pass: `net` is its own worth plus every company under it, below 0 when it owes more than all of that;
+   * `holdings` is the part that earns (library, universes, the companies it owns), what a better owner could make
+   * more of and what its lenders could take.
+   */
+  worth(year: number, seed = 0): Worth {
+    const byRow = this.universesByRow(year);
+    const subs = this.subsidiariesWorth(byRow, seed);
+    const own = byRow.get(this.id) ?? 0;
+    return { net: this.netWith(own, seed) + subs, holdings: own + this.libraryValue(seed) + subs };
+  }
+
+  /** The company's worth as a price: its net worth, never below 0. Buying a media group buys its subsidiaries too. */
+  value(year: number, seed = 0): number {
+    return Math.max(0, this.worth(year, seed).net);
+  }
+
+  /** What its lenders could take beyond the cash in hand: a closure sells exactly these (insolvency.ts closeStudio). */
+  holdings(year: number, seed = 0): number {
+    return this.worth(year, seed).holdings;
   }
 
   /** How hard the owner holds this company: its most prized living universe anywhere in the subtree sets it, 0.15 with none held. */
@@ -185,39 +211,38 @@ export class Company {
   }
 
   /**
-   * What a buyer offers for this company. The player offers the value. A rival studio offers
-   * the value times what it would do better with the company than the holder does (its
-   * distribution leverage and marketing push against the holder's, and whether it makes
-   * films of this size), capped at its own cash, and nothing unless that is clearly more.
-   * A media group buying, or being bought, is not a film-size question: the group buys the
-   * company, its subsidiaries keep making the films, so the size fit is 1 either way.
+   * What a buyer offers for this company. The player offers the value. A rival studio offers what the company is
+   * worth to it: its net worth, plus what it would make more of the earning part (holdings) by running it better
+   * than the holder does (its distribution leverage and marketing push against the holder's, and whether it makes
+   * films of this size), capped at its own cash, and nothing unless it would run it clearly better. Cash is cash to
+   * anyone, so only the holdings are scaled: a company that owes more than it holds can still be worth buying to a
+   * better owner (companies-plan §4.2), and a cash pile is never worth more than itself. A media group buying, or
+   * being bought, is not a film-size question: the group buys the company, its subsidiaries keep making the films.
    */
   bidFor(buyer: number, year: number, seed = 0): number {
-    return this.bidAt(buyer, this.value(year, seed), seed);
+    return this.bidAt(buyer, this.worth(year, seed), seed);
   }
 
-  /** bidFor at a value already worked out, so a caller asking many buyers prices the company once. */
-  bidAt(buyer: number, value: number, seed = 0): number {
-    if (buyer === PLAYER || buyer === this.id) return value;
-    return Math.max(0, Math.min(this.uncappedBidAt(buyer, value, seed), this.r.studios.get('cash', buyer)));
+  /** bidFor at a worth already worked out, so a caller asking many buyers prices the company once. */
+  bidAt(buyer: number, worth: Worth, seed = 0): number {
+    if (buyer === PLAYER || buyer === this.id) return Math.max(0, worth.net);
+    return Math.max(0, Math.min(this.uncappedBidAt(buyer, worth, seed), this.r.studios.get('cash', buyer)));
   }
 
   /**
-   * What a buyer would offer with unlimited cash: the value times the gain, and nothing
-   * unless the gain is clearly more (at least 1.1x). bidFor is this capped at the buyer's
-   * cash; the uncapped number is what a studio borrows against when it buys on credit
-   * (game/debt.ts acquisition borrowing): it borrows the shortfall to this price, not to
-   * whatever its cash happens to cap the bid at.
+   * What a buyer would offer with unlimited cash: bidFor before the buyer's cash caps it, and nothing unless the gain
+   * is clearly more (at least 1.1x). This is what a studio borrows against when it buys on credit (game/debt.ts
+   * acquisition borrowing): it borrows the shortfall to this price, not to whatever its cash happens to cap the bid at.
    */
   uncappedBidFor(buyer: number, year: number, seed = 0): number {
-    return this.uncappedBidAt(buyer, this.value(year, seed), seed);
+    return this.uncappedBidAt(buyer, this.worth(year, seed), seed);
   }
 
-  /** uncappedBidFor at a value already worked out. */
-  private uncappedBidAt(buyer: number, value: number, seed: number): number {
-    if (buyer === PLAYER || buyer === this.id) return value;
+  /** uncappedBidFor at a worth already worked out. */
+  private uncappedBidAt(buyer: number, worth: Worth, seed: number): number {
+    if (buyer === PLAYER || buyer === this.id) return Math.max(0, worth.net);
     const gain = this.gain(buyer, seed);
-    return gain < 1.1 ? 0 : value * gain;
+    return gain < 1.1 ? 0 : Math.max(0, worth.net + worth.holdings * (gain - 1));
   }
 
   /**

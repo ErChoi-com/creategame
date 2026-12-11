@@ -597,7 +597,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // What it owes is one net figure: borrowed principal plus any overdraft, less cash in hand. One test, so a
     // solvent studio whose cash covers its principal is never closed, and an overdraft and a
     // principal that each fit under the library but not together are not missed.
-    const { debt, worth, short } = studioShortfall(d, st, seed);
+    const { debt, worth, short } = studioShortfall(d, st, seed, year);
     // Insolvency de minimis (game/insolvency.ts): a shortfall that is dust relative to
     // the studio's own scale — under 1% of its operating floor — is not insolvency, so
     // a newborn blockbuster is not closed over a $7.5M residual on $1,500M of scale.
@@ -608,7 +608,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         // owns it when it is one of yours, else from your own pocket. With nobody able to pay, there is nothing to ask.
         const payer = owner >= 0 ? s.get('cash', owner) : p.get('cash', pid);
         if (payer >= short && !player(d).inbox.some((x) => x.kind === 'studio_rescue' && x.about === String(st))) {
-          const ev = d.emit('studio_insolvent', [pid], { studio: st, year, debt: r1(debt), library: r1(worth), short: r1(short) });
+          const ev = d.emit('studio_insolvent', [pid], { studio: st, year, debt: r1(debt), worth: r1(worth), short: r1(short) });
           pushItem(d, { kind: 'studio_rescue', film: -1, about: String(st), options: [new RescueStudio(st), new LetStudioClose(st)], defaultIndex: 1, deadline: d.field('q') }, [ev]);
         } else if (payer < short) {
           // You cannot pay the gap, so there is nothing to ask — but the studio is offered to

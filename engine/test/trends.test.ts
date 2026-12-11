@@ -178,7 +178,13 @@ describe('a whole game', () => {
     // release. That hidden sink is gone, so the studios that buy films keep what they earn: prestige and streamer cash
     // now rise here too, and across six worlds streamers end at $27.6B (was $13.7B) and groups at $32.0B (was $20.0B),
     // while concentration falls (top five 0.64, gross HHI passes in 6 of 6). The pile-up is the recorded group fault.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: mid_cash_per_studio', 'no runaway money: prestige_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (a company's worth follows companies-plan §4.1): worth ignored debt, so a buyer paid for a
+    // company's borrowing as if it were an asset, and the closure test counted only the library, so a studio that
+    // owned a subsidiary worth many times its gap closed anyway. Worth now subtracts debt and counts owned companies,
+    // and a buyer pays the net plus what its own distribution adds. On this seed mid and prestige cash and the series
+    // count now pass; across six worlds streamers end at $16.1B (was $27.6B), groups at $35.3B (was $32.0B), top five
+    // 0.67 and gross HHI pass in 6 of 6. Group and streamer cash still pile up: the recorded group fault, not this.
+    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

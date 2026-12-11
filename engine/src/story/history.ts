@@ -763,7 +763,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'debt_repossessed': return { kind: 'money', text: `${d.studio !== undefined ? `The lenders called in your ${studioName(s, num(d.studio))}’s loan` : 'The lenders called in your loan'}: ${money(num(d.debt))}. They took ${money(num(d.covered))} in what was owned.${num(d.writtenOff) > 0 ? ` ${money(num(d.writtenOff))} could not be covered and was written off.` : ''}` };
     // Companies the player owns (game/yearly.ts).
     case 'company_rescued': return { kind: 'money', text: d.playerOwned ? `You paid ${money(num(d.paid))} of your own to keep ${studioName(s, num(d.studio))} out of bankruptcy.` : `${studioName(s, num(d.owner))} paid ${money(num(d.paid))} to keep ${studioName(s, num(d.studio))} out of bankruptcy.` };
-    case 'studio_insolvent': return { kind: 'money', text: `Your ${studioName(s, num(d.studio))} owes ${money(num(d.debt))}, and its films will only earn about ${money(num(d.library))} more. Its lenders will close it unless ${money(num(d.short))} is paid.` };
+    case 'studio_insolvent': return { kind: 'money', text: `Your ${studioName(s, num(d.studio))} owes ${money(num(d.debt))}, and its films, series and companies are worth about ${money(num(d.worth))}. Its lenders will close it unless ${money(num(d.short))} is paid.` };
     case 'studio_bankrupt': return { kind: 'money', text: `Your ${studioName(s, num(d.studio))} went bankrupt, owing ${money(num(d.debt))}, and closed. Its lenders took the film library, and it is no longer yours.` };
     case 'film_sold': return { kind: 'money', text: `You sold ${h.titleOf(num(d.film))} to ${studioName(s, num(d.buyer))} for ${money(num(d.price))} before it came out.` };
     // Projects (game/market.ts).

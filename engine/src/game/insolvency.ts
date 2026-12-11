@@ -21,11 +21,13 @@ import { killProject } from './market.ts';
 import { STAGE, yearOf, type World } from './world.ts';
 
 /**
- * What a company owes past what it can repay (studio-economy-plan §3): its net debt (borrowed principal plus any
- * overdraft, less cash in hand) against what its library will still earn. `short` above 0 means it cannot repay.
+ * What a company owes past what it can repay (studio-economy-plan §3, companies-plan §4.1): its net debt (borrowed
+ * principal plus any overdraft, less cash in hand) against everything its lenders could take — what its library will
+ * still earn, its universes and the companies it owns (Company.holdings). `short` above 0 means it cannot repay.
+ * Before 2026-12-11 only the library counted, so a studio owning a $95M label was closed over a $7M gap.
  */
-export function studioShortfall(d: World | WorldDraft, st: number, seed: number): { debt: number; worth: number; short: number } {
-  const worth = Company.forRow(d, st).libraryValue(seed);
+export function studioShortfall(d: World | WorldDraft, st: number, seed: number, year: number): { debt: number; worth: number; short: number } {
+  const worth = Company.forRow(d, st).holdings(year, seed);
   const debt = Math.max(0, d.studios.get('debt', st)) - d.studios.get('cash', st);
   return { debt, worth, short: debt - worth };
 }
@@ -109,7 +111,7 @@ export function closeStudio(d: WorldDraft, st: number, year: number, seed: numbe
   writeOffDebt(d, 'studio', st);
   setCash(d, 'studio', st, 0);
   s.set('closed', st, year);
-  d.emit('studio_bankrupt', actors, { studio: st, year, debt: Math.round(debt * 10) / 10, library: Math.round(worth * 10) / 10 });
+  d.emit('studio_bankrupt', actors, { studio: st, year, debt: Math.round(debt * 10) / 10, worth: Math.round(worth * 10) / 10 });
 }
 
 /** Its companies go up for sale first, one at a time through the one sale path, while they still belong to it:
@@ -172,7 +174,7 @@ export class RescueStudio extends WorldAction {
     const up = w.studios.get('owner', this.studio) - 1;
     return up >= 0 && isPlayerOwned(w.studios, up) ? up : -1;
   }
-  private gap(w: World): number { return Math.max(0, studioShortfall(w, this.studio, w.seed).short); }
+  private gap(w: World): number { return Math.max(0, studioShortfall(w, this.studio, w.seed, yearOf(w.q)).short); }
   override cost(w: World): Cost { return { quarters: 0, money: this.payer(w) < 0 ? this.gap(w) : 0 }; }
   override blocked(w: World): string | null {
     if (!isPlayerOwned(w.studios, this.studio) || !isOpen(w.studios, this.studio)) return 'It is no longer yours.';
@@ -182,7 +184,7 @@ export class RescueStudio extends WorldAction {
   }
   describe(w: World): ActionView {
     const name = studioName(w.seed, this.studio);
-    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed, yearOf(w.q));
     const up = this.payer(w);
     return {
       id: this.id, group: 'company', label: `Pay ${money(this.gap(w))} to keep ${name} open`,
@@ -192,7 +194,7 @@ export class RescueStudio extends WorldAction {
   }
   apply(d: WorldDraft): void {
     const year = yearOf(d.field('q'));
-    const { short } = studioShortfall(d, this.studio, d.field('seed'));
+    const { short } = studioShortfall(d, this.studio, d.field('seed'), yearOf(d.field('q')));
     if (short > 0) rescueStudio(d, this.studio, this.payer(d), short, year);
   }
 }
@@ -207,7 +209,7 @@ export class LetStudioClose extends WorldAction {
     return { id: this.id, group: 'company', label: `Let ${name} close`, detail: `Its lenders take the film library and write off the rest. Its unmade films fall through, its series are sold or end, and it is no longer yours. Another studio may buy it first instead, in which case the price comes to you.`, cost: 'free' };
   }
   apply(d: WorldDraft): void {
-    const { debt, worth, short } = studioShortfall(d, this.studio, d.field('seed'));
+    const { debt, worth, short } = studioShortfall(d, this.studio, d.field('seed'), yearOf(d.field('q')));
     // Paid off in the meantime (a sale, a hit): there is nothing to close for.
     if (short > 0 && isOpen(d.studios, this.studio)) {
       // Letting it close is the choice not to rescue it — but before the lenders close it,

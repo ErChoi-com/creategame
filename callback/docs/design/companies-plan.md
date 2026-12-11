@@ -91,6 +91,16 @@ One function, `companyWorth(d, id)`: the library's remaining income (`library / 
 plus its live series, plus cash, less debt, plus the worth of everything it owns. Buyers, sellers,
 lenders and the trades all read this one number.
 
+Built 2026-12-11 (`Company.worth` in game/company.ts): the code had drifted from this section.
+Worth ignored debt, so borrowing raised a company's price, and the closure test (§4.5) counted
+only the library, so a studio owning a subsidiary worth many times its gap still closed. Worth now
+has two readings of the one sum: `net` (cash + library + series − debt + each owned company's net,
+an underwater subsidiary counting as nothing, since its owner can walk away) and `holdings`
+(library + series + owned companies: what the company has that a lender can take). A buyer takes
+the debt with the company, so it pays `net` plus what its own distribution adds to the holdings,
+`net + holdings × (gain − 1)`; a gain under 1.1 is no deal. The player, who brings no
+distribution, pays `net`. A company is insolvent when its debt less cash exceeds its holdings.
+
 ### 4.2 Distressed sales
 
 A company that would go bankrupt this year looks for a buyer first. A buyer is any company, outside
@@ -136,7 +146,8 @@ left with nothing closes.
 
 ### 4.5 Closures
 
-A company closes when it owes more than its library will earn and its owner does not pay the gap,
+A company closes when its debt less its cash exceeds its holdings (§4.1: library, series and owned
+companies) and its owner does not pay the gap,
 when it is absorbed, or when it is a group with nothing left. Before it closes at insolvency, the
 best NPC buyer gets a distressed-sale chance (§4.2, built 2026-12-10 in the yearly shortfall block)
 — including when the owner is the player and the player cannot pay the gap, or lets it close:

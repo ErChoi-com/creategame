@@ -331,7 +331,7 @@ function cheapestBuy(w: Game['state'], year: number, cash: number): number {
   for (let s = 0; s < w.studios.count; s++) {
     if (!forSale(w, s)) continue;
     const c = Company.forRow(w, s);
-    const price = c.bidAt(PLAYER, c.value(year, w.seed), w.seed);
+    const price = c.bidAt(PLAYER, c.worth(year, w.seed), w.seed);
     if (price > 0 && price <= (2 / 3) * cash && price < low) { best = s; low = price; }
   }
   return best;

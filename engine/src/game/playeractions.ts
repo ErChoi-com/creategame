@@ -668,7 +668,7 @@ export class BuyStudio extends WorldAction {
   /** The company priced once (game/company.ts): the player offers its value, at the flipper-adjusted chance. */
   private quote(w: World): { company: Company; price: number; chance: number } {
     const company = Company.forRow(w, this.studio);
-    const price = company.bidAt(PLAYER, company.value(yearOf(w.q), w.seed), w.seed);
+    const price = company.bidAt(PLAYER, company.worth(yearOf(w.q), w.seed), w.seed);
     return { company, price, chance: company.saleChanceAt(price, price, companyFlips(w.player.tendencies)) };
   }
   override cost(w: World): Cost { return { quarters: 0, money: this.quote(w).price }; }
@@ -768,7 +768,7 @@ export class CloseCompany extends WorldAction {
   }
   describe(w: World): ActionView {
     const name = studioName(w.seed, this.studio);
-    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed, yearOf(w.q));
     const owner = ownerOf(w.studios, this.studio);
     return {
       id: this.id, group: 'company', label: `Close ${name}`,

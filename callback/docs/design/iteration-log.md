@@ -1316,3 +1316,25 @@ Six medium worlds: the hidden sink is gone, so studios that buy films keep what 
 $27.6B each (was $13.7B) and groups at $32.0B (was $20.0B); concentration falls (top five 0.64, gross HHI passes
 in 6 of 6) and 86 newcomers reach the top five (was 79). The money pile-up at the top of chains is the open
 fault recorded under "money goes to work"; this change makes it visible, not worse.
+
+## 2026-12-11 — a company's worth counts its debt and what it owns
+
+Found in the $50M media-mogul run. companies-plan §4.1 says buyers, sellers, lenders and the trades read one
+number: library + series + cash − debt + everything the company owns. The code had drifted from it. Worth left
+out debt, so an indebted company was priced as if it owed nothing, and borrowing raised its sale price. The
+insolvency test (§4.5) counted only the library, so Redcroft closed over a $7M gap while it owned a subsidiary
+worth $95M. Now `Company.worth` gives two readings of the one sum. `net` subtracts debt and counts each owned
+company's net (an underwater one as nothing). `holdings` is library + series + owned companies, the things a
+lender can take. A buyer takes on the debt with the company, so its bid is net + holdings × (gain − 1). A gain
+under 1.1 still means no deal. The player brings no distribution, so pays the net. The debt planner priced
+deals with its own copy of value × gain; it now reads the one bid. A studio is insolvent when debt less cash
+exceeds its holdings. The insolvency notice now names that worth, not "what its films will earn".
+Six medium worlds:
+- On the pinned seed, mid cash, prestige cash and the series count pass.
+- Across six worlds, streamers end at $16.1B each (was $27.6B) and groups at $35.3B (was $32.0B).
+- Top five share is 0.67 and HHI passes in 6 of 6. 72 newcomers reach the top five (was 86).
+- Bankruptcies are 49 (was 52) and rescues 0 (was 10): the rich-but-short studios that owners used to rescue
+  are now solvent outright.
+- Original-film budget median creeps in 2 of 6 worlds (was 1).
+Still open: groups and streamers bank their profit with no way for it to leave (the group running cost of §3
+is unbuilt).
