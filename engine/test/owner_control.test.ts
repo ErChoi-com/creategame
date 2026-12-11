@@ -110,7 +110,7 @@ describe('an owner\u2019s rescue willingness follows what it has done before (ga
     const w = createWorld(3, SMALL);
     const st = 0;
     const company = Company.forRow(w, st);
-    const value = company.value(yearOf(w.q), w.seed);
+    const value = company.value(w.seed);
     if (value > 0) {
       expect(company.saleChanceAt(value, value, 0, 10)).toBeGreaterThan(company.saleChanceAt(value, value, 0, 0));
     }
@@ -166,7 +166,7 @@ function insolventNpcStudio(seed: number) {
   // the debt with the company, and pays for what its own distribution adds to the holdings).
   // Bug guarded: the old fixture owed 400 more than a 34 library, and sold only because the
   // price ignored the debt the buyer would take on.
-  const holdings = Company.forRow(d, st).holdings(yearOf(w.q), w.seed);
+  const holdings = Company.forRow(d, st).holdings(w.seed);
   const debt = Math.round(100 + holdings + 20);
   s.set('debt', st, debt);
   s.set('debtDue', st, 2040);

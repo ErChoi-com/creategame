@@ -9,7 +9,7 @@ import { release } from '../src/game/production.ts';
 import { rescueChance } from '../src/game/tendencies.ts';
 import { worldTurn } from '../src/game/yearly.ts';
 import { runYears } from '../src/game/loop.ts';
-import { bidFor } from '../src/game/franchise_sale.ts';
+import { bestBid } from '../src/game/series_worth.ts';
 import { STAGE, START_YEAR, yearOf } from '../src/game/world.ts';
 import { closeStudio } from '../src/game/insolvency.ts';
 import { makesFilms, STUDIO_KINDS } from '../src/studio/studios.ts';
@@ -191,8 +191,12 @@ describe('series and groups', () => {
   // A group makes no films, so a series sold to one could never be made again.
   it('never lets a media group bid for a series', () => {
     const w = runYears(createWorld(5, SMALL), 6);
-    const [g] = groupsOf(w.studios, w.studios.count) as [number];
-    for (let k = 0; k < w.franchises.count; k++) expect(bidFor(w, k, START_YEAR + 6, g, w.seed)).toBe(0);
+    const groups = new Set(groupsOf(w.studios, w.studios.count));
+    expect(groups.size).toBeGreaterThan(0);
+    const d = new WorldDraft(w);
+    // Even a group with all the money there is never wins a series.
+    for (const g of groups) d.studios.set('cash', g, 1e9);
+    for (let k = 0; k < w.franchises.count; k++) if (!w.franchises.get('parent', k) && w.franchises.get('alive', k)) expect(groups.has(bestBid(d, k)?.buyer ?? -1)).toBe(false);
     expect(w.franchises.count).toBeGreaterThan(0);
   }, 120000);
 });

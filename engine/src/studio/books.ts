@@ -176,6 +176,18 @@ export function libraryStaying(quality: number, audience: number, critic: number
   return base * (franchise >= 0 ? 1.25 : 1);
 }
 
+/** What a studio of kind `kind` adds to its library from a film's first run, and how long it stays (studio-economy phase 1). */
+export function libraryGain(seed: number, kind: number, theatrical: number, quality: number, audience: number, critic: number, franchise: number): { add: number; stay: number } {
+  const stay = libraryStaying(quality, audience, critic, franchise);
+  return { add: kindBooks(seed, kind).libraryShare * theatrical * stay, stay };
+}
+
+/** What a film's library is worth today: all it will pay as it fades, which is what it adds over the rate it fades at. */
+export function libraryWorth(seed: number, gain: { readonly add: number; readonly stay: number }): number {
+  const decay = libraryDecayFor(worldBooks(seed).libraryDecay, gain.stay);
+  return decay > 0 ? gain.add / decay : 0;
+}
+
 /**
  * A studio's effective yearly library decay from its library's weighted staying power (`stay`,
  * the library-weighted mean of libraryStaying over the films that built it, stored per studio

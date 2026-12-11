@@ -5,7 +5,7 @@ import { spinoffChance } from '../src/genre/franchise.ts';
 import { Game } from '../src/game/index.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { playerActions } from '../src/game/playeractions.ts';
-import { familyValue, franchiseValue, PLAYER, transferFranchise } from '../src/game/franchise_sale.ts';
+import { askingPrice, familyValue, franchiseValue, PLAYER, transferFranchise } from '../src/game/franchise_sale.ts';
 import { familyOf, rootOf, universeAlive } from '../src/game/series.ts';
 import { FILM_FLAGS, type World } from '../src/game/world.ts';
 
@@ -66,16 +66,16 @@ describe('sub-series', () => {
     const { child, head } = subs[0]!;
     const d = new WorldDraft(world);
     for (const m of familyOf(d, head)) d.franchises.set('alive', m, 1);
-    const year = 2060;
-    const whole = familyValue(d, head, year);
-    expect(whole).toBeCloseTo(familyOf(d, head).reduce((sum, m) => sum + franchiseValue(d, m, year), 0), 6);
+    const whole = familyValue(d, head);
+    expect(whole).toBeCloseTo(familyOf(d, head).reduce((sum, m) => sum + franchiseValue(d, m), 0), 6);
+    const ask = askingPrice(d, head);
     d.people.set('cash', world.player.id, 1e6);
     let result = 'refused';
     // A bid made on the sub-series is a bid for the whole. Try until the owner's refusal roll passes.
-    for (let s = 0; s < 80 && result !== 'sold'; s++) result = transferFranchise(d, child, PLAYER, year, new Rng(s), { playerId: world.player.id, cause: -1 });
+    for (let s = 0; s < 80 && result !== 'sold'; s++) result = transferFranchise(d, child, PLAYER, new Rng(s), { playerId: world.player.id, cause: -1 });
     expect(result).toBe('sold');
     for (const m of familyOf(d, head)) expect(d.franchises.get('playerOwned', m)).toBe(1);
-    expect(d.people.get('cash', world.player.id)).toBeCloseTo(1e6 - whole, 1);
+    expect(d.people.get('cash', world.player.id)).toBeCloseTo(1e6 - ask, 1);
   });
 
   // Bug guarded: when the head series died, the whole universe could never be sold again.
@@ -91,6 +91,6 @@ describe('sub-series', () => {
     const buy = playerActions(after).filter((a) => a.id.includes('franchise') && a.describe(after).label.startsWith('Buy'));
     expect(buy.map((a) => (a as unknown as { franchise: number }).franchise)).toEqual([head]);
     expect(buy[0]!.blocked(after) ?? '').not.toContain('dead');
-    expect(familyValue(after, head, 2060)).toBeGreaterThan(0);
+    expect(familyValue(after, head)).toBeGreaterThan(0);
   });
 });

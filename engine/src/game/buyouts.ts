@@ -55,7 +55,7 @@ export function healthyBuyouts(d: WorldDraft, seed: number, year: number, player
       const t = r.int(0, rows - 1);
       if (!canBid(d, b, t)) continue;
       const target = Company.forRow(d, t);
-      const bid = target.uncappedBidFor(b, year, seed);
+      const bid = target.uncappedBidFor(b, seed);
       if (!(bid > 0) || bid > spare) continue;
       if (transferStudio(d, t, b, year, r, { playerId, cause: -1, seed }) === 'sold') spare = spareCash(d, seed, b);
     }
@@ -76,7 +76,7 @@ export function breakUps(d: WorldDraft, seed: number, year: number, playerId: nu
   let loads = coordinationLoads(d);
   for (let owner = 0; owner < s.size; owner++) {
     if (!isOpen(s, owner) || isPlayerOwned(s, owner) || !((loads.companies[owner] ?? 0) > 0)) continue;
-    const pick = offerFor(d, seed, year, owner, loads);
+    const pick = offerFor(d, seed, owner, loads);
     if (!pick) continue;
     const ev = d.emit('company_offered', [], { studio: pick.company, owner, buyer: pick.buyer, margin: Math.round(pick.margin * 10) / 10 });
     const r = stream(seed, Purpose.companies, pick.company, year, 12);
@@ -85,15 +85,15 @@ export function breakUps(d: WorldDraft, seed: number, year: number, playerId: nu
 }
 
 /** The company `owner` would let go this year: the one directly under it an outside buyer values most above the owner's own view, or null. */
-function offerFor(d: WorldDraft, seed: number, year: number, owner: number, loads: Coordination): { company: number; buyer: number; margin: number } | null {
+function offerFor(d: WorldDraft, seed: number, owner: number, loads: Coordination): { company: number; buyer: number; margin: number } | null {
   const s = d.studios;
   let pick: { company: number; buyer: number; margin: number } | null = null;
   for (let c = 0; c < s.size; c++) {
     if (ownerOf(s, c) !== owner || !isOpen(s, c) || isPlayerOwned(s, c)) continue;
-    const best = bestBuyerForStudio(d, c, year, seed, true);
+    const best = bestBuyerForStudio(d, c, seed, true);
     if (!best) continue;
     const company = Company.forRow(d, c);
-    const margin = best.bid - company.worthToOwner(company.worth(year, seed), seed, loads);
+    const margin = best.bid - company.worthToOwner(company.worth(seed), seed, loads);
     if (margin > 0 && (!pick || margin > pick.margin)) pick = { company: c, buyer: best.buyer, margin };
   }
   return pick;

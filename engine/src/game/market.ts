@@ -27,8 +27,9 @@ import { affinity, ensure, hasClash, slotsOf } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SCRIPT, KIND_SLOTS, sizePressure, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
 import { ADAPTATION_CHANCE, drawSourcePop, SOURCE_NAMES, SOURCE_POPS, sourceCode } from '../genre/adaptation.ts';
 import { renewalChance, sequelChance, spinoffChance, studioProtectiveness } from '../genre/franchise.ts';
-import { leadAsk, seriesBacking, seriesReads, standoutRow, universeAlive, pickTeam } from './series.ts';
-import { bidFor, transferFranchise, setLastYear } from './franchise_sale.ts';
+import { isShow, leadAsk, seriesReads, standoutRow, universeAlive, pickTeam } from './series.ts';
+import { bestBid, priceSeries, sequelBudget } from './series_worth.ts';
+import { transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, developmentReadyGap, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { isOpen, ownerOf, parentBacking, studioTaste } from '../studio/companies.ts';
@@ -494,12 +495,6 @@ export function autoWriter(d: WorldDraft, film: number): void {
   if (!willing.length) return;
   const r = stream(d.field('seed'), Purpose.writer, film, 2);
   commissionDraft(d, r, film, r.pick(willing));
-}
-
-/** A series that began as a TV season is a show: its next instalment is another season, not a film (part-05 §5.18). */
-function isShow(d: WorldDraft, k: number): boolean {
-  const first = d.franchises.get('first', k);
-  return first >= 0 && KINDS[d.films.get('kind', first)] === 'tv';
 }
 
 /** What a series' next film is: its main line, a supporting character's own, or its universe together. */
@@ -1004,7 +999,7 @@ export function slate(d: WorldDraft, seed: number): void {
     let prof: { worth: number; lim: number; sProf: ReturnType<typeof studioProfile> } | null = null;
     const profile = () => {
       if (!prof) {
-        const sProf = studioProfile(d, st, yearOf(q), seed);
+        const sProf = studioProfile(d, st, seed);
         prof = { worth: studioLibraryValue(d, st, seed), lim: creditLimit(sProf), sProf };
       }
       return prof;
@@ -1136,17 +1131,14 @@ export function slate(d: WorldDraft, seed: number): void {
       const film = newSequel(d, r, k, plan.budget, plan.team ? 'teamup' : stream(seed, Purpose.spinoff, k, year).chance(spinoffOdds(d, k)) ? 'spinoff' : 'main');
       if (film >= 0) setLastYear(d, k, year);
     }
+    // What each series is worth to its holder now, after this year's sequel calls, before anyone bids (§9.12).
+    for (let k = 0; k < fr.size; k++) if (fr.get('alive', k)) priceSeries(d, k);
     // Rival studios bid for studio-owned franchises, once a year each: the best bid goes through the one sale path.
     for (let k = 0; k < fr.size; k++) {
       // A universe sells as one, through its head (§9.6).
       if (fr.get('parent', k) || fr.get('playerOwned', k) || !universeAlive(d, k)) continue;
-      let best = -1, bestBid = 0;
-      for (let s = 0; s < d.studios.size; s++) {
-        if (s === fr.get('studio', k) || !isOpen(d.studios, s)) continue;
-        const bid = bidFor(d, k, year, s, seed);
-        if (bid > bestBid) { best = s; bestBid = bid; }
-      }
-      if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 100000, year), { playerId: -1, cause: -1, seed });
+      const won = bestBid(d, k);
+      if (won) transferFranchise(d, k, won.buyer, stream(seed, Purpose.franchise, k + 100000, year), { playerId: -1, cause: -1 }, won.price);
     }
   }
 }
@@ -1166,12 +1158,8 @@ function planSequel(d: WorldDraft, k: number, year: number, r: Rng): { budget: n
   const fr = d.franchises;
   const reads = seriesReads(d);
   const studio = fr.get('studio', k);
-  const last = fr.get('last', k) - 1;
-  const info = STUDIO_KINDS[d.studios.get('kind', studio)];
-  const [lo, hi] = info ? studioSizes(info, d.studios.get('sizeShift', studio)).budget : [20, 150];
-  const before = last >= 0 ? d.films.get('budget', last) - d.films.get('extraPay', last) : Math.exp((Math.log(lo) + Math.log(hi)) / 2);
   // The margin trend alone sizes the next film (§9.5). The forecast below only decides whether it is made.
-  const budget = Math.max(0.5, before * seriesBacking(reads, k, studio) * Math.exp(r.gauss(0, 0.15)));
+  const budget = Math.max(0.5, sequelBudget(d, k) * Math.exp(r.gauss(0, 0.15)));
   // The head of a universe weighs bringing the others in against going alone (§9.6).
   const { team, forecast: f } = pickTeam(reads, k, studio, budget);
   const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));

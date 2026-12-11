@@ -15,19 +15,21 @@ import { calculateMarketingShare, calculateRightsShare, expectedOpening, opening
 import { BILLING_WEIGHT, DOC_NORMS, FEUD_NOTORIETY, deltaAffection, deltaHeat, deltaHeatNotices, deltaPrestige, drawWithMoreNames, starPower, type Billing } from '../actor/standing.ts';
 import { calculateDirectorCraftGain } from '../director/director.ts';
 import { calculateOverage, chemistry, SETBACK_STRAIN, setbackChance, setbackSeverity, setChaos, SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
-import { franchiseChance, indispensabilityGain, strength, studioProtectiveness } from '../genre/franchise.ts';
+import { franchiseChance, holdBar, indispensabilityGain, strength, studioProtectiveness } from '../genre/franchise.ts';
 import { genreTrait } from '../genre/traits.ts';
 import { condition } from '../life/mortality.ts';
 import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
 import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
-import { kindBooks, libraryDecayFor, libraryStaying, merchShare, worldBooks } from '../studio/books.ts';
-import { ANIMATION_MERCH_MULT, postQuarters, ratingBand, ratingScore } from '../actor/animation.ts';
+import { libraryGain, libraryWorth } from '../studio/books.ts';
+import { postQuarters, ratingBand, ratingScore } from '../actor/animation.ts';
 import { adaptationEffects, sourceOf, sourcePopOf } from '../genre/adaptation.ts';
 import { restFatigue } from '../director/development.ts';
 import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { quarterName } from '../story/words.ts';
 import { calculateStudioFavorability, studioTendencies, umbrellaBlend } from '../studio/tendencies.ts';
-import { techFactor, techMerchMult, techRightsBonus } from '../studio/tech.ts';
+import { techFactor, techRightsBonus } from '../studio/tech.ts';
+import { filmMerch } from './merch.ts';
+import { priceSeries } from './series_worth.ts';
 import { isOpen, ownerOf, studioTaste } from '../studio/companies.ts';
 import { studioTechForRelease } from './tech.ts';
 import type { WorldDraft } from './draft.ts';
@@ -576,18 +578,10 @@ export const SCREENING_SPREAD = 6;
  */
 export function filmRentals(d: WorldDraft, seed: number, film: number, rec: { readonly gross: number; readonly audience: number; readonly rightsShare: number; readonly marketing: number }): { merch: number; theatrical: number; rentals: number } {
   const f = d.films;
-  const pull = (rec.audience / 100) * (f.get('franchise', film) >= 0 ? Math.max(1, f.get('installment', film)) : 1);
-  // Merchandising tech (game/tech.ts): a studio that invested in merch sells more of it — the multiplier
-  // grows with its level, on top of the animation uplift. A film's merch reads its own studio's tech.
-  const merch = rec.gross * merchShare(worldBooks(seed).merch, genreTrait(seed, 'merchAppeal', f.get('genre', film)), pull) * (f.get('animation', film) === 1 ? ANIMATION_MERCH_MULT : 1) * techMerchMult(studioTechForRelease(d, f.get('studio', film)).merch);
+  const series = f.get('franchise', film) >= 0;
+  const merch = filmMerch(d, seed, { studio: f.get('studio', film), genre: f.get('genre', film), animated: f.get('animation', film) === 1, installment: series ? f.get('installment', film) : 1 }, rec.gross, rec.audience);
   const theatrical = rec.rightsShare * rec.gross;
   return { merch, theatrical, rentals: theatrical - rec.marketing + merch };
-}
-
-/** What a studio of kind `kind` adds to its library from a film's first run, and how long it stays (studio-economy phase 1). */
-export function libraryGain(seed: number, kind: number, theatrical: number, quality: number, audience: number, critic: number, franchise: number): { add: number; stay: number } {
-  const stay = libraryStaying(quality, audience, critic, franchise);
-  return { add: kindBooks(seed, kind).libraryShare * theatrical * stay, stay };
 }
 
 /** What one cast member's points pay out of a film's gross (§7.10, leverage/deals.ts): on the gross, or on its merchandise. */
@@ -999,17 +993,15 @@ export function release(d: WorldDraft, seed: number): void {
       // How much it adds, and how slowly it then decays, depend on the film: an excellent franchise
       // film stays (libraryStaying ~1.8), a mediocre standalone fades (~0.8). The studio's libraryStay
       // is the library-weighted mean of the staying factors of the films that built it.
-      const { add: libAdd, stay } = libraryGain(seed, d.studios.get('kind', studio), theatrical, rec.quality, rec.audience, rec.critic, f.get('franchise', film));
+      const lib = libraryGain(seed, d.studios.get('kind', studio), theatrical, rec.quality, rec.audience, rec.critic, f.get('franchise', film));
+      const { add: libAdd, stay } = lib;
       const oldLib = d.studios.get('library', studio);
       const oldStay = d.studios.get('libraryStay', studio);
       d.studios.set('library', studio, oldLib + libAdd);
       d.studios.set('libraryStay', studio, oldLib + libAdd > 0 ? (oldLib * (oldStay > 0 ? oldStay : 1) + libAdd * stay) / (oldLib + libAdd) : stay);
       // A buyer learns from what a film it bought finished earned against its price, library included (film_sale.ts).
       const price = f.get('salePrice', film);
-      if (price > 0) {
-        const decay = libraryDecayFor(worldBooks(seed).libraryDecay, stay);
-        blendUsual(d, studio, 'buyRecord', (profit + price + (decay > 0 ? libAdd / decay : 0)) / price);
-      }
+      if (price > 0) blendUsual(d, studio, 'buyRecord', (profit + price + libraryWorth(seed, lib)) / price);
       blendUsual(d, studio, 'usualRoi', rec.roi);
       blendUsual(d, studio, 'usualResult', Math.abs(profit));
       // Its Prestige: what its films' reviews usually are against a typical film, by the same blend (interactions-plan §3a).
@@ -1074,7 +1066,7 @@ export function seriesFailed(d: WorldDraft, k: number, audience: number, roi: nu
   const fr = d.franchises;
   if (fr.get('playerOwned', k)) return false;
   const typical = (d.field('norms') ?? DOC_NORMS).audience;
-  return audience < typical && roi < 1 - studioProtectiveness(fr.get('installments', k), audience) / 1000;
+  return audience < typical && roi < holdBar(studioProtectiveness(fr.get('installments', k), audience));
 }
 
 /** A film becomes installment 1 of a new series: on its own, or under the head of a universe. A film finishing after its studio closed starts no series for it: the IP dies with the studio unless it is yours, in which case the series is yours. */
@@ -1091,13 +1083,13 @@ function startSeries(d: WorldDraft, film: number, lead: number, audience: number
   fr.set('audience', id, audience);
   fr.set('alive', id, 1);
   fr.set('playerOwned', id, playerOwned);
-  fr.set('trailing', id, f.get('gross', film));
   fr.set('first', id, film);
   fr.set('last', id, film + 1);
   fr.set('ev', id, ev);
   if (head >= 0) joinFamily(d, id, head);
   f.set('franchise', film, id);
   f.set('installment', film, 1);
+  priceSeries(d, id);
   // A show is a series from its first season, which its release already records; a film turning into one is news.
   if (KINDS[f.get('kind', film)] !== 'tv' || head >= 0) d.emit('franchise_started', [lead], { franchise: id, film, ...(head >= 0 ? { parent: head } : {}) }, [ev]);
 }
@@ -1115,7 +1107,7 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     startSeries(d, film, lead, audience, year, ev, fr.get('studio', head), fr.get('playerOwned', head), head);
   } else if (k >= 0) {
     // A series whose studio has closed is frozen: it was sold or ended at the closure, so a film
-    // finishing after it adds nothing to it — no installments, no trailing, no new last. Unless it
+    // finishing after it adds nothing to it — no installments, no new worth, no new last. Unless it
     // is yours: you are the living holder, so your sequel still counts.
     const frozen = fr.get('studio', k) >= 0 && !isOpen(d.studios, fr.get('studio', k)) && !fr.get('playerOwned', k);
     if (!frozen) {
@@ -1123,8 +1115,6 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
     fr.set('installments', k, Math.max(fr.get('installments', k), f.get('installment', film)));
     fr.set('audience', k, audience);
     setLastYear(d, k, year);
-    // Recent earning power: this installment counts for 30%, the past for 70% (part-09 §9, v34).
-    fr.set('trailing', k, 0.7 * fr.get('trailing', k) + 0.3 * f.get('gross', film));
     fr.set('ev', k, ev);
     // A spin-off follows a supporting character: the series keeps its own lead and cast (§9.5).
     if (!(f.get('honours', film) & FILM_FLAGS.spinoff)) {
@@ -1141,6 +1131,8 @@ function franchiseAfter(d: WorldDraft, film: number, lead: number, audience: num
       // A spin-off that stays inside the series never becomes its latest film, so it goes into the memory at once.
       remember(d, k, audience);
     }
+    // What this film showed of the series changes what it is worth to its holder (§9.12).
+    priceSeries(d, k);
     const inst = d.emit('franchise_installment', lead >= 0 ? [lead] : [], {
       franchise: k, film, installment: f.get('installment', film), gross: r3(f.get('gross', film)),
     }, [ev]);

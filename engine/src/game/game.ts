@@ -247,7 +247,7 @@ export class Game {
     const agent = p.get('agent', i);
     const topKind = topIndex(kv);
     const lastYear = h.years[h.years.length - 1];
-    const credit = personProfile(w, i, yearOf(w.q), w.seed, i, pl.tendencies.latePayments);
+    const credit = personProfile(w, i, w.seed, i, pl.tendencies.latePayments);
     return {
       name: pl.name, background: BACKGROUNDS[pl.background as BackgroundKey]?.name ?? (pl.background === 'custom' ? 'Your own way in' : pl.background), age: this.age(), year: yearOf(w.q), season: quarterName(w.q), quarter: quarterName(w.q),
       standing: standingBand(standingScore(st)), standingRank: standingRank(standingScore(st)), movement: p.get('heat', i) === p.get('heatLast', i) && lastYear ? movementWord(Number(lastYear.d.heat), Number(lastYear.d.heatLast)) : movementWord(p.get('heat', i), p.get('heatLast', i)), // nothing yet this year: last year's way stands

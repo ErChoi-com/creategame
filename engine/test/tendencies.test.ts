@@ -331,7 +331,7 @@ function saleTable(init: Record<number, Record<string, number>> = {}) {
 }
 
 function saleWorld() {
-  const franchises = saleTable({ 0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, trailing: 20, playerOwned: 0, alive: 1 } });
+  const franchises = saleTable({ 0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, worth: 50, playerOwned: 0, alive: 1 } });
   const studios = saleTable({
     0: { kind: 3, cash: 500, library: 10, playerOwned: 0, owner: 0 },
     1: { kind: 1, cash: 900, library: 20, playerOwned: 0, owner: 0 },
@@ -384,15 +384,14 @@ describe('player tendencies: credit', () => {
     const g = richGame();
     const pid = g.state.player.id;
     const d = new WorldDraft(g.state);
-    const year = yearOf(g.state.q);
-    const clean = personProfile(d, pid, year, 7, pid, 0);
-    const late = personProfile(d, pid, year, 7, pid, 4);
+    const clean = personProfile(d, pid, 7, pid, 0);
+    const late = personProfile(d, pid, 7, pid, 4);
     expect(clean.latePayments).toBe(0);
     expect(late.latePayments).toBe(4);
     expect(creditLimit(late)).toBeLessThan(creditLimit(clean));
     expect(borrowRate(late, 5, 0.06)).toBeGreaterThan(borrowRate(clean, 5, 0.06));
     // An NPC’s profile never carries the player’s count.
-    expect(personProfile(d, npcDirector(g), year, 7, pid, 4).latePayments).toBe(0);
+    expect(personProfile(d, npcDirector(g), 7, pid, 4).latePayments).toBe(0);
   });
 });
 
@@ -594,7 +593,7 @@ describe('player tendencies: company actions', () => {
 
   it('the same roll sells to a first-time buyer and is refused to a flipper', () => {
     const w0 = saleWorld();
-    const value = studioValue(w0, 1, 2041);
+    const value = studioValue(w0, 1);
     const reluctance = ownerReluctance(w0, 1);
     const chance0 = saleChance(value, value, reluctance);
     const chance10 = saleChance(value, value, reluctance + flipReluctance(10));
@@ -607,16 +606,15 @@ describe('player tendencies: company actions', () => {
   it('buying a company records the flip, and the next buy shows a worse chance', () => {
     const g = richGame();
     g.adminSetPlayer({ cash: 5000 });
-    const year = yearOf(g.state.q);
     const w = g.state;
     let target = -1, cheapest = Infinity;
     for (let s = 0; s < w.studios.count; s++) {
       if (isPlayerOwned(w.studios, s) || !buyableStudio(w, s)) continue;
-      const price = companyBidFor(w, s, year, PLAYER, w.seed);
+      const price = companyBidFor(w, s, PLAYER, w.seed);
       if (price > 0 && price < cheapest && price < 5000) { cheapest = price; target = s; }
     }
     expect(target).toBeGreaterThanOrEqual(0);
-    const value = studioValue(w, target, year, w.seed);
+    const value = studioValue(w, target, w.seed);
     const chance = saleChance(cheapest, value, ownerReluctance(w, target));
     const seed = seedWhere(chance, true);
     const d = new WorldDraft(g.state);

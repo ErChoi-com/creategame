@@ -137,13 +137,12 @@ describe('a seller weighs each bid by the regulator (company_sale.ts bestBuyerFo
       const tops: number[] = [];
       for (let i = 0; i < s.size; i++) if (ownerOf(s, i) < 0) { tops.push(i); s.set('spendLast', i, 20); s.set('cash', i, 20000); }
       s.set('spendLast', tops[0]!, 800);
-      const year = yearOf(d.field('q'));
       const loads = coordinationLoads(d);
       for (const t of tops) {
-        const best = bestBuyerForStudio(d, t, year, seed);
+        const best = bestBuyerForStudio(d, t, seed);
         if (!best) continue;
         const company = Company.forRow(d, t);
-        const worth = company.worth(year, seed);
+        const worth = company.worth(seed);
         let top = 0, safest = Infinity;
         for (let b = 0; b < s.size; b++) {
           if (b === t || isPlayerOwned(s, b) || !isOpen(s, b) || isAbove(s, b, t) || isAbove(s, t, b)) continue;

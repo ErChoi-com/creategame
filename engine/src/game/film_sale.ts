@@ -18,7 +18,7 @@ import { studioName } from '../core/names.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { clamp } from '../core/util.ts';
 import { money } from '../story/money.ts';
-import { libraryDecayFor, worldBooks } from '../studio/books.ts';
+import { libraryGain, libraryWorth, worldBooks } from '../studio/books.ts';
 import { isOpen, studioTaste } from '../studio/companies.ts';
 import { makesFilms, STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
 import { calculateStudioFavorability, studioTendencies } from '../studio/tendencies.ts';
@@ -27,7 +27,7 @@ import { addCash, earn } from './cash.ts';
 import { decodeRate } from './debt.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, pushItem } from './inbox.ts';
-import { backEndOf, datedWindow, filmRentals, libraryGain, receptionBasis, SCREENING_SPREAD, type ReceptionBasis } from './production.ts';
+import { backEndOf, datedWindow, filmRentals, receptionBasis, SCREENING_SPREAD, type ReceptionBasis } from './production.ts';
 import { techFactor, techRightsBonus } from '../studio/tech.ts';
 import { studioTechForRelease } from './tech.ts';
 import { FILM_FLAGS, paidYourself, STAGE, titleOf, yearOf, type World } from './world.ts';
@@ -75,8 +75,7 @@ export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x
   // The buyer pays the people's points too.
   const backEnd = backEndOf(d, film, gross, filmRentals(d, seed, film, { gross, audience, rightsShare, marketing: 0 }).merch);
   const lib = libraryGain(seed, kind, theatrical, quality, audience, critic, d.films.get('franchise', film));
-  const decay = libraryDecayFor(worldBooks(seed).libraryDecay, lib.stay);
-  return rentals - backEnd + (decay > 0 ? lib.add / decay : 0);
+  return rentals - backEnd + libraryWorth(seed, lib);
 }
 
 /** What a year of waiting costs an owner: its own loan's rate while it owes, else what money earns in this world. */

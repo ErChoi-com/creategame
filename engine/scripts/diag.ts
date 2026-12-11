@@ -8,11 +8,8 @@ import { step } from '../src/game/loop.ts';
 import { skillOf } from '../src/game/market.ts';
 import { KINDS } from '../src/actor/ambition.ts';
 import { USUAL_BLEND } from '../src/game/production.ts';
-import { forecastSequel, seriesBacking } from '../src/game/series.ts';
-import { franchiseValue } from '../src/game/franchise_sale.ts';
-import { buyoutRefusalChance, sequelChance, studioProtectiveness } from '../src/genre/franchise.ts';
-import { calculateMarketingShare } from '../src/actor/reception.ts';
-import { studioTendencies } from '../src/studio/tendencies.ts';
+import { seriesBacking } from '../src/game/series.ts';
+import { familyValue } from '../src/game/franchise_sale.ts';
 import { STUDIO_KINDS } from '../src/studio/studios.ts';
 import { FILM_FLAGS, FLAG, ROLE, STAGE, quarterOf, yearOf, type World } from '../src/game/world.ts';
 import { BILLING_WEIGHT, standingScore, starPower } from '../src/actor/standing.ts';
@@ -28,81 +25,23 @@ let seen = 0;
 const planned: { film: number; last: number; backing: number; lost: boolean; behind: boolean }[] = [];
 let born = w.films.count;
 
-// Sale prices (part-09 §9.12a): each sale as it was priced, beside a PROPOSED price from expected future profit.
-// The proposal is a reading only: it is worked out each winter on the world as it stands, and changes nothing.
-interface Sale { year: number; tv: boolean; price: number; trailing: number; budget: number; own: number; theirs: number; bidders: number; buyer: number }
+// Sale prices (part-09 §9.12a): each sale as it was priced, against the series' worth to its seller the winter it sold.
+interface Sale { year: number; tv: boolean; price: number; worth: number; budget: number; buyer: number }
 const sold: Sale[] = [];
-const proposed: Sale[] = [];
-const examples: string[] = [];
-// The proposal's own record of who holds what, so a series it has moved is not counted as sold again every winter.
-const movedTo = new Map<number, number>();
 let onMarket = 0;
-// What each studio has paid or been paid in the replay, on top of the cash it really has: a buyer cannot spend the same money twice.
-const ledger = new Map<number, number>();
-const cashIn = (v: World, s: number) => v.studios.get('cash', s) + (ledger.get(s) ?? 0);
-// Proposed sales expected to survive the refusal roll today's sales have already passed.
-let survive = 0;
 const screenOf = (v: World, film: number) => v.films.get('budget', film) - v.films.get('extraPay', film);
-/** Expected profit of the series' future films in this studio's hands. `later` is how many films the world's series run to, per film made. */
-function worth(v: World, k: number, s: number, later: number): number {
-  const fr = v.franchises;
-  const last = fr.get('last', k) - 1;
-  if (last < 0) return 0;
-  const budget = Math.max(0.5, screenOf(v, last) * seriesBacking(v, k, s));
-  const f = forecastSequel(v, k, s, budget);
-  const mkt = calculateMarketingShare(budget, studioTendencies(v.seed, v.studios, s).marketingPush);
-  const profit = Math.max(0, (f.roi - 1) * budget * (1 + mkt));
-  const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
-  const idle = Math.max(1, yearOf(v.q) - fr.get('lastYear', k));
-  let never = 1;
-  for (let y = idle; y < idle + 20; y++) never *= 1 - sequelChance(f.edge, f.roi, y, prot);
-  return profit * (1 - never) * later;
-}
-const laterFilms = (v: World) => {
-  let films = 0;
-  for (let k = 0; k < v.franchises.count; k++) films += v.franchises.get('installments', k);
-  return films / Math.max(1, v.franchises.count); // 1 / (1 - share of series films that got another)
-};
-function readSale(v: World, k: number, price: number, buyer: number, bidders: number): Sale {
+function readSale(v: World, k: number, price: number, buyer: number): Sale {
   const last = v.franchises.get('last', k) - 1;
-  const later = laterFilms(v);
   return {
-    year: yearOf(v.q), tv: last >= 0 && KINDS[v.films.get('kind', last)] === 'tv', price, bidders,
-    buyer, trailing: v.franchises.get('trailing', k), budget: last >= 0 ? screenOf(v, last) : 0,
-    own: worth(v, k, v.franchises.get('studio', k), later), theirs: worth(v, k, buyer, later),
+    year: yearOf(v.q), tv: last >= 0 && KINDS[v.films.get('kind', last)] === 'tv', price, buyer,
+    worth: familyValue(v, k), budget: last >= 0 ? screenOf(v, last) : 0,
   };
-}
-function propose(v: World): void {
-  const fr = v.franchises;
-  const later = laterFilms(v);
-  for (let k = 0; k < fr.count; k++) {
-    if (!fr.get('alive', k) || fr.get('playerOwned', k)) continue;
-    const holder = movedTo.get(k) ?? fr.get('studio', k);
-    onMarket++;
-    const floor = worth(v, k, holder, later);
-    let best = -1, top = 0, bidders = 0;
-    for (let s = 0; s < v.studios.count; s++) {
-      if (s === holder) continue;
-      const bid = Math.min(worth(v, k, s, later), cashIn(v, s));
-      if (bid <= floor * 1.1) continue; // today's SALE_MARGIN, kept
-      bidders++;
-      if (bid > top) { best = s; top = bid; }
-    }
-    if (best < 0) continue;
-    // `own` is read for the real holder, so put the proposal's holder in its place.
-    proposed.push({ ...readSale(v, k, floor + (top - floor) * bidders / (bidders + 1), best, bidders), own: floor });
-    movedTo.set(k, best);
-    const price = proposed.at(-1)!.price;
-    ledger.set(best, (ledger.get(best) ?? 0) - price);
-    ledger.set(holder, (ledger.get(holder) ?? 0) + price);
-    survive += 1 - buyoutRefusalChance(studioProtectiveness(fr.get('installments', k), fr.get('audience', k)));
-  }
 }
 for (let y = 0; y < years; y++) {
   const end = w.q + 4;
   while (w.q < end) {
     const before = w;
-    if (quarterOf(before.q) === 0 && !before.cursor) propose(before);
+    if (quarterOf(before.q) === 0 && !before.cursor) for (let k = 0; k < before.franchises.count; k++) if (before.franchises.get('alive', k) && !before.franchises.get('playerOwned', k)) onMarket++;
     w = step(w).world;
     for (; born < w.films.count; born++) {
       const k = w.films.get('franchise', born);
@@ -117,11 +56,7 @@ for (let y = 0; y < years; y++) {
       seen = e.id + 1;
       if (e.kind === 'franchise_sold' && e.t === before.q) {
         const s = e.data as Record<string, any>;
-        sold.push(readSale(before, s.franchise, s.price, s.buyer, 0));
-        if (examples.length < 3 && KINDS[before.films.get('kind', before.franchises.get('last', s.franchise) - 1)] === 'tv') {
-          const x = sold.at(-1)!;
-          examples.push(`TV example: price ${x.price.toFixed(1)} trailing ${x.trailing.toFixed(1)} budget ${x.budget.toFixed(1)} value today ${franchiseValue(before, s.franchise, yearOf(before.q)).toFixed(1)} proposed worth seller ${x.own.toFixed(1)} buyer ${x.theirs.toFixed(1)}`);
-        }
+        sold.push(readSale(w, s.franchise, s.price, s.buyer));
       }
       if (e.kind !== 'released') continue;
       const d = e.data as Record<string, any>;
@@ -328,24 +263,17 @@ console.log(`credits per year p50 ${q(credits, 0.5)} p90 ${q(credits, 0.9)}`);
   }
 }
 
-// Franchise sale prices: today's rule against the proposed one.
+// Franchise sale prices against what each series was worth to its seller (part-09 §9.12a).
 {
   const pct = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return [0.1, 0.5, 0.9].map((f2) => (s[Math.floor((s.length - 1) * f2)] ?? 0).toFixed(2)).join('/'); };
-  for (const [name, list] of [['today', sold], ['proposed (replayed beside the run, before the refusal roll)', proposed]] as const) {
-    const years = [...new Set(list.map((x) => x.year))].sort((a, b) => a - b);
-    const per = years.map((y) => list.filter((x) => x.year === y).length);
-    console.log(`
-franchise sales, ${name}: ${list.length}; by winter ${per.join(' ')}`);
-    const bought = new Map<number, number>();
-    for (const x of list) bought.set(x.buyer, (bought.get(x.buyer) ?? 0) + 1);
-    const most = [...bought.values()].sort((a, b) => b - a);
-    console.log(`different buyers ${most.length} of ${w.studios.count} studios; top buyer's share ${(100 * (most[0] ?? 0) / Math.max(1, list.length)).toFixed(0)}%, top three ${(100 * most.slice(0, 3).reduce((s, n) => s + n, 0) / Math.max(1, list.length)).toFixed(0)}%`);
-    for (const [kind, x] of [['all', list], ['tv', list.filter((s) => s.tv)], ['film', list.filter((s) => !s.tv)]] as const) {
-      console.log(`${kind.padEnd(4)} n ${x.length} price p10/50/90 ${pct(x.map((s) => s.price))} | price/trailing ${pct(x.filter((s) => s.trailing > 0).map((s) => s.price / s.trailing))} | price/last budget ${pct(x.filter((s) => s.budget > 0).map((s) => s.price / s.budget))} | buyer expects no profit ${x.filter((s) => s.theirs <= 0).length} | pays over its expected profit ${x.filter((s) => s.price > s.theirs + 1e-6).length}`);
-    }
+  const years = [...new Set(sold.map((x) => x.year))].sort((a, b) => a - b);
+  console.log(`
+franchise sales: ${sold.length}; by winter ${years.map((y) => sold.filter((x) => x.year === y).length).join(' ')}; per studio-owned series per winter ${(sold.length / Math.max(1, onMarket)).toFixed(3)}`);
+  const bought = new Map<number, number>();
+  for (const x of sold) bought.set(x.buyer, (bought.get(x.buyer) ?? 0) + 1);
+  const most = [...bought.values()].sort((a, b) => b - a);
+  console.log(`different buyers ${most.length} of ${w.studios.count} studios; top buyer's share ${(100 * (most[0] ?? 0) / Math.max(1, sold.length)).toFixed(0)}%, top three ${(100 * most.slice(0, 3).reduce((s, n) => s + n, 0) / Math.max(1, sold.length)).toFixed(0)}%`);
+  for (const [kind, x] of [['all', sold], ['tv', sold.filter((s) => s.tv)], ['film', sold.filter((s) => !s.tv)]] as const) {
+    console.log(`${kind.padEnd(4)} n ${x.length} price p10/50/90 ${pct(x.map((s) => s.price))} | price/worth ${pct(x.filter((s) => s.worth > 0).map((s) => s.price / s.worth))} | price/last budget ${pct(x.filter((s) => s.budget > 0).map((s) => s.price / s.budget))}`);
   }
-  console.log(`series films per series (the "later films" figure): ${laterFilms(w).toFixed(2)}`);
-  console.log(`proposed sales expected after the refusal roll: ${survive.toFixed(0)} of ${proposed.length}`);
-  console.log(`proposed: ${movedTo.size} different series sold; sales per studio-owned series per winter: ${(proposed.length / Math.max(1, onMarket)).toFixed(3)}; today: ${(sold.length / Math.max(1, onMarket)).toFixed(3)}`);
-  for (const line of examples) console.log(line);
 }

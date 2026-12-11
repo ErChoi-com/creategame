@@ -19,14 +19,14 @@ import { makesFilms, sizeInterest, sizeStretch, STUDIO_KINDS, studioSizes } from
 import { isAbove, isOpen, ownerOf } from '../studio/companies.ts';
 import { backersFor, pitchOdds, townOf, type Backer, type Town } from './pitching.ts';
 import { buyoutRefusalChance } from '../genre/franchise.ts';
-import { bidFor, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
+import { askingPrice, familyProtectiveness, PLAYER, transferFranchise, setLastYear } from './franchise_sale.ts';
 import { bestBuyerForStudio, buyableStudio, companyBidUncapped, companyStartCost, foundCompany, isPlayerOwned, reparentStudio, studioActors, transferStudio } from './company_sale.ts';
 import { Company } from './company.ts';
 import { reviewDeal } from './antitrust.ts';
 import { studioShortfall } from './insolvency.ts';
 import { closeSubsidiary, type AssetDisposition } from './owner_closure.ts';
 import { investTech, playerTechInvestPrice } from './tech.ts';
-import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear } from './series.ts';
+import { rootOf, familyOf, universeAlive, crossoverMembers, seriesWear, SEQUEL_LEAD } from './series.ts';
 import { personName, studioName } from '../core/names.ts';
 import { money } from '../story/money.ts';
 import { quarterName, withArticle } from '../story/words.ts';
@@ -569,7 +569,7 @@ export class SelfFinanceSequel extends BudgetAction {
   }
   describe(w: World): ActionView {
     // Said in whole points, so a faded trace of an old weak film is not worth a warning.
-    const tired = seriesWear(w, this.franchise, w.q + 6) <= -1 ? ' Its audience is tiring after weaker films, so it will likely open lower; films they like win them back over time.' : '';
+    const tired = seriesWear(w, this.franchise, w.q + SEQUEL_LEAD) <= -1 ? ' Its audience is tiring after weaker films, so it will likely open lower; films they like win them back over time.' : '';
     return {
       id: this.id, group: 'directing', label: this.kind === 'spinoff' ? 'Make a spin-off yourself' : this.kind === 'teamup' ? 'Bring your series together in one film' : 'Make the next sequel yourself',
       detail: `You own this franchise, so you can make the next installment without a studio.${this.kind === 'spinoff' ? ' It goes out under its own name.' : this.kind === 'teamup' ? ' The leads of your other series are asked in: more people come, and each one is another fee and another thing to go wrong.' : ''} Self-financed: ${this.budget === null ? 'you name the budget and pay it' : money(this.budget)}, and you keep the control.${tired}`,
@@ -606,7 +606,7 @@ export class BuyFranchise extends WorldAction {
   readonly id: string;
   constructor(readonly franchise: number) { super(); this.id = `franchise:buyout:${franchise}`; }
   private price(w: World): number {
-    return bidFor(w, this.franchise, yearOf(w.q), PLAYER);
+    return askingPrice(w, this.franchise);
   }
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
@@ -627,7 +627,7 @@ export class BuyFranchise extends WorldAction {
   }
   apply(d: WorldDraft, r: Rng): void {
     // The one ownership path: every sale, the player's included, goes through transferFranchise.
-    transferFranchise(d, this.franchise, PLAYER, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1 });
+    transferFranchise(d, this.franchise, PLAYER, r, { playerId: player(d).id, cause: -1 });
   }
 }
 
@@ -669,7 +669,7 @@ export class BuyStudio extends WorldAction {
   /** The company priced once (game/company.ts): the player offers its value, at the flipper-adjusted chance. */
   private quote(w: World): { company: Company; price: number; chance: number } {
     const company = Company.forRow(w, this.studio);
-    const price = company.bidAt(PLAYER, company.worth(yearOf(w.q), w.seed), w.seed);
+    const price = company.bidAt(PLAYER, company.worth(w.seed), w.seed);
     return { company, price, chance: company.saleChanceAt(price, price, companyFlips(w.player.tendencies)) };
   }
   override cost(w: World): Cost { return { quarters: 0, money: this.quote(w).price }; }
@@ -720,7 +720,7 @@ export class SellCompany extends WorldAction {
   readonly id: string;
   constructor(readonly studio: number) { super(); this.id = `company:sell:${studio}`; }
   private best(w: World): { buyer: number; bid: number } | null {
-    return bestBuyerForStudio(w, this.studio, yearOf(w.q), w.seed);
+    return bestBuyerForStudio(w, this.studio, w.seed);
   }
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
@@ -734,7 +734,7 @@ export class SellCompany extends WorldAction {
     // describe runs for blocked actions too, so a studio nobody will pay for still needs a line.
     if (!best) return { id: this.id, group: 'company', label: `Sell ${name}`, detail: `No studio will pay for ${name} right now.`, cost: 'free' };
     const company = Company.forRow(w, this.studio);
-    const chance = company.saleChanceAt(best.bid, company.value(yearOf(w.q), w.seed));
+    const chance = company.saleChanceAt(best.bid, company.value(w.seed));
     return {
       id: this.id, group: 'company', label: `Sell ${name}`,
       detail: `Sell ${name} to ${studioName(w.seed, best.buyer)} for ${money(best.bid)}. The sale goes through about ${Math.round(chance * 100)}% of the time at this price; a refusal costs only the attempt, and it stays yours.${regulatorWords(w, best.buyer, this.studio)}`,
@@ -742,7 +742,7 @@ export class SellCompany extends WorldAction {
     };
   }
   apply(d: WorldDraft, r: Rng): void {
-    const best = bestBuyerForStudio(d, this.studio, yearOf(d.field('q')), d.field('seed'));
+    const best = bestBuyerForStudio(d, this.studio, d.field('seed'));
     if (!best) return;
     const res = transferStudio(d, this.studio, best.buyer, yearOf(d.field('q')), r, { playerId: player(d).id, cause: -1, seed: d.field('seed') });
     if (res === 'sold') tally(d, { companiesSold: 1 });
@@ -780,7 +780,7 @@ export class CloseCompany extends WorldAction {
   }
   describe(w: World): ActionView {
     const name = studioName(w.seed, this.studio);
-    const { debt, worth } = studioShortfall(w, this.studio, w.seed, yearOf(w.q));
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
     const owner = ownerOf(w.studios, this.studio);
     return {
       id: this.id, group: 'company', label: `Close ${name}`,
@@ -855,7 +855,7 @@ export class AcquireCompany extends WorldAction {
    * this price, so the sale itself still pays this price.
    */
   private price(w: World): number {
-    return companyBidUncapped(w, this.studio, yearOf(w.q), this.buyer, w.seed);
+    return companyBidUncapped(w, this.studio, this.buyer, w.seed);
   }
   override cost(): Cost { return { quarters: 0, money: 0 }; }
   override blocked(w: World): string | null {
@@ -874,7 +874,7 @@ export class AcquireCompany extends WorldAction {
     const name = studioName(w.seed, this.studio);
     const company = Company.forRow(w, this.studio);
     const price = this.price(w);
-    const chance = company.saleChanceAt(price, company.value(yearOf(w.q), w.seed), companyFlips(w.player.tendencies));
+    const chance = company.saleChanceAt(price, company.value(w.seed), companyFlips(w.player.tendencies));
     const short = price - w.studios.get('cash', this.buyer);
     return {
       id: this.id, group: 'company', label: `Have ${buyerName} buy ${name}`,
@@ -885,7 +885,7 @@ export class AcquireCompany extends WorldAction {
   apply(d: WorldDraft, r: Rng): void {
     const year = yearOf(d.field('q'));
     const seed = d.field('seed');
-    const price = companyBidUncapped(d, this.studio, year, this.buyer, seed);
+    const price = companyBidUncapped(d, this.studio, this.buyer, seed);
     // Borrow only the shortfall to the uncapped bid, only when the plan allows it, and
     // only for this sale: if the sale does not go through, the borrowed cash is repaid
     // at once, in the same quarter, so no interest is ever charged on money that sat idle.
@@ -893,7 +893,7 @@ export class AcquireCompany extends WorldAction {
     if (d.studios.get('cash', this.buyer) < price) {
       const plan = planAcquisitionBorrow(d, this.buyer, this.studio, year, seed, worldBooks(seed).interest);
       if (plan.allowed && plan.amount > 0) {
-        const prof = studioProfile(d, this.buyer, year, seed);
+        const prof = studioProfile(d, this.buyer, seed);
         const loan = negotiateLoan(prof, plan.amount, worldBooks(seed).interest, year);
         borrow(d, 'studio', this.buyer, plan.amount, { year, years: loan.years, rate: loan.rate });
         borrowed = plan.amount;
@@ -1643,7 +1643,7 @@ export class BorrowMoney extends BudgetAction {
   readonly key = 'borrow';
   readonly id = 'borrow';
   constructor(readonly budget: number | null) { super(); }
-  private profile(w: World) { return personProfile(w, w.player.id, yearOf(w.q), w.seed, w.player.id, w.player.tendencies.latePayments); }
+  private profile(w: World) { return personProfile(w, w.player.id, w.seed, w.player.id, w.player.tendencies.latePayments); }
   override cost(): Cost { return { quarters: 0, money: -(this.budget ?? 0) }; }
   override blocked(w: World): string | null {
     if (this.budget === null || !(this.budget > 0)) return 'Name an amount to borrow.';
@@ -1667,7 +1667,7 @@ export class BorrowMoney extends BudgetAction {
     const i = player(d).id;
     const amount = this.budget!;
     const year = yearOf(d.field('q'));
-    const prof = personProfile(d, i, year, d.field('seed'), i, player(d).tendencies.latePayments);
+    const prof = personProfile(d, i, d.field('seed'), i, player(d).tendencies.latePayments);
     const loan = negotiateLoan(prof, amount, worldBooks(d.field('seed')).interest, year);
     borrow(d, 'person', i, amount, { year, years: loan.years, rate: loan.rate });
     d.emit('borrowed', [i], { amount: Math.round(amount * 1000) / 1000, debt: Math.round(d.people.get('debt', i) * 1000) / 1000, rate: Math.round(loan.rate * 1000) / 1000, due: loan.due, termYears: loan.years });

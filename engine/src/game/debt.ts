@@ -433,13 +433,13 @@ export function planAcquisitionBorrow(r: CompanyReads, buyer: number, target: nu
   const company = Company.forRow(r, target);
   const gain = company.gain(buyer, seed);
   if (gain < 1.1) return no('gain below 1.1');
-  const price = company.uncappedBidFor(buyer, year, seed);
+  const price = company.uncappedBidFor(buyer, seed);
   if (!(price > 0)) return no('nothing to buy');
   const cash = Math.max(0, r.studios.get('cash', buyer));
   const shortfall = price - cash;
   if (shortfall <= 0) return no('cash covers it');
   if (r.studios.get('acqYear', buyer) === year) return no('already borrowed for an acquisition this year');
-  const profile = studioProfile(r, buyer, year, seed);
+  const profile = studioProfile(r, buyer, seed);
   const limit = creditLimit(profile);
   const totalLimit = limit + Math.max(0, profile.currentDebt);
   if (!(totalLimit > 0)) return no('no credit headroom');
@@ -592,20 +592,20 @@ function f32Dust(amount: number): number {
   return Math.max(1e-6, 4 * Math.abs(amount) * 2 ** -24);
 }
 
-export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: number, year: number, seed: number, playerId: number): RepossessResult {
+export function repossess(d: RepossessDraft, who: 'person' | 'studio', id: number, seed: number, playerId: number): RepossessResult {
   const t = tableOf(d, who);
   const debt = Math.max(0, t.get('debt', id));
   const done = { covered: 0, writtenOff: 0, franchisesLost: 0, companiesLost: 0, libraryTaken: 0 };
   if (debt <= 0) return done;
   // Only the player owns franchises or studios directly; an NPC's assets are none, so
   // their default goes straight to the write-off below.
-  const assets: Asset[] = who === 'person' ? (id === playerId ? playerAssets(d, year, seed) : []) : [];
+  const assets: Asset[] = who === 'person' ? (id === playerId ? playerAssets(d, seed) : []) : [];
   if (who === 'studio') {
     // Its direct subsidiaries, each with its own subtree riding with it, so no studio is
     // listed (or counted) twice; then slices of its own library.
     for (let s = 0; s < d.studios.count; s++) {
       if (ownerOf(d.studios, s) !== id) continue;
-      const v = holdingsValue(d, s, year, seed);
+      const v = holdingsValue(d, s, seed);
       if (v > 0) assets.push({ kind: 'studio', id: s, value: v });
     }
     const libValue = Company.forRow(d, id).libraryValue(seed);
@@ -727,7 +727,7 @@ export function serviceDebt(d: RepossessDraft, who: 'person' | 'studio', id: num
     }
     return { ...none, interest, paid, scheduled: sched.total, missed, renegotiated: true };
   }
-  repossess(d, who, id, year, seed, playerId);
+  repossess(d, who, id, seed, playerId);
   return { ...none, interest, paid, scheduled: sched.total, missed, repossessed: true };
 }
 
@@ -740,10 +740,10 @@ type Asset = { kind: 'franchise' | 'studio' | 'library'; id: number; value: numb
  * plus the universes anywhere in the subtree, read in one pass over the franchises. This is
  * what a lender lends against and seizes; cash is not counted.
  */
-function holdingsValue(r: CompanyReads, s: number, year: number, seed: number): number {
+function holdingsValue(r: CompanyReads, s: number, seed: number): number {
   const c = Company.forRow(r, s);
   return c.subtree.reduce((sum, x) => sum + x.libraryValue(seed), 0)
-    + c.subtreeHeads.reduce((sum, k) => sum + familyValue(r, k, year), 0);
+    + c.subtreeHeads.reduce((sum, k) => sum + familyValue(r, k), 0);
 }
 
 /**
@@ -751,20 +751,20 @@ function holdingsValue(r: CompanyReads, s: number, year: number, seed: number): 
  * (its subtree rides with it, so a subsidiary is never a second asset), and every franchise
  * they own that none of their studios holds (one a studio holds is inside that studio's value).
  */
-function playerAssets(r: CompanyReads, year: number, seed: number): Asset[] {
+function playerAssets(r: CompanyReads, seed: number): Asset[] {
   const out: Asset[] = [];
   for (let s = 0; s < r.studios.count; s++) {
     if (!isPlayerOwned(r.studios, s)) continue;
     const up = ownerOf(r.studios, s);
     if (up >= 0 && isPlayerOwned(r.studios, up)) continue;
-    const v = holdingsValue(r, s, year, seed);
+    const v = holdingsValue(r, s, seed);
     if (v > 0) out.push({ kind: 'studio', id: s, value: v });
   }
   for (let k = 0; k < r.franchises.count; k++) {
     if (r.franchises.get('playerOwned', k) !== 1) continue;
     const holder = r.franchises.get('studio', k);
     if (holder >= 0 && holder < r.studios.count && isPlayerOwned(r.studios, holder)) continue;
-    const v = familyValue(r, k, year);
+    const v = familyValue(r, k);
     if (v > 0) out.push({ kind: 'franchise', id: k, value: v });
   }
   return out;
@@ -784,9 +784,9 @@ function history(t: Pick<DebtTable, 'get'>, id: number): Pick<DebtProfile, 'borr
  * in this engine, so an NPC borrows on standing, cash flow and star years alone. Cash flow is
  * this year's income.
  */
-export function personProfile(r: CompanyReads, id: number, year: number, seed = 0, playerId = -1, latePayments = 0): DebtProfile {
+export function personProfile(r: CompanyReads, id: number, seed = 0, playerId = -1, latePayments = 0): DebtProfile {
   const p = r.people;
-  const libraryValue = id === playerId ? playerAssets(r, year, seed).reduce((sum, a) => sum + a.value, 0) : 0;
+  const libraryValue = id === playerId ? playerAssets(r, seed).reduce((sum, a) => sum + a.value, 0) : 0;
   return {
     libraryValue,
     standing: standingScore({ heat: p.get('heat', id), prestige: p.get('prestige', id), affection: p.get('affection', id), notoriety: p.get('notoriety', id) }),
@@ -803,9 +803,9 @@ export function personProfile(r: CompanyReads, id: number, year: number, seed = 
  * group with no library of its own still borrows on its subsidiaries. Standing is its prestige
  * shifted onto 0–100; cash flow is its library income.
  */
-export function studioProfile(r: CompanyReads, s: number, year: number, seed = 0): DebtProfile {
+export function studioProfile(r: CompanyReads, s: number, seed = 0): DebtProfile {
   return {
-    libraryValue: holdingsValue(r, s, year, seed),
+    libraryValue: holdingsValue(r, s, seed),
     standing: clamp(50 + r.studios.get('prestige', s), 0, 100),
     cashFlow: Math.max(0, r.studios.get('library', s)),
     starYears: 0,

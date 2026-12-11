@@ -13,7 +13,6 @@ import { insolvencyDeMinimis, studioShortfall } from './insolvency.ts';
 import { addCash } from './cash.ts';
 import { Company } from './company.ts';
 import type { WorldDraft } from './draft.ts';
-import { yearOf } from './world.ts';
 
 /** The four tech tracks, in the studios table. */
 export const TECH_TRACKS = ['techDist', 'techProd', 'techMkt', 'techMerch'] as const;
@@ -105,7 +104,7 @@ export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, reserv
   const capLeftOf = (sub: number, given: Map<number, number>): number => TECH_INVEST_CAP_SCALE * Company.forRow(d, sub).startCash - (given.get(sub) ?? 0);
   // A subsidiary whose shortfall is more than dust is about to close, not to benefit
   // from new tech: the insolvency de minimis draws the line.
-  const eligible = subs.filter((sub) => studioShortfall(d, sub, seed, yearOf(d.field('q'))).short <= insolvencyDeMinimis(Company.forRow(d, sub).startCash));
+  const eligible = subs.filter((sub) => studioShortfall(d, sub, seed).short <= insolvencyDeMinimis(Company.forRow(d, sub).startCash));
   if (eligible.length === 0) return 0;
   let budget = TECH_INVEST_SHARE * Math.max(0, s.get('cash', studio) - reserve);
   const given = new Map<number, number>();

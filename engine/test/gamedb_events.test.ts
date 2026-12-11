@@ -12,7 +12,7 @@ import { Game } from '../src/game/index.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { PLAYER, transferFranchise } from '../src/game/franchise_sale.ts';
 import type { Rng } from '../src/core/rng.ts';
-import { yearOf, type World } from '../src/game/world.ts';
+import { type World } from '../src/game/world.ts';
 
 const sql = process.getBuiltinModule('node:sqlite');
 
@@ -59,7 +59,6 @@ describe('event tables', () => {
   // The player's person id can equal a studio id, so a link must say which kind the buyer is. Turned-down
   // bids used to leave the bidder out.
   it('records who bid, and never links the player as a studio', () => inTemp((dir) => {
-    const year = yearOf(g.state.q);
     const holder = g.state.franchises.get('studio', 0);
     const rival = (holder + 1) % g.state.studios.count;
     const d = new WorldDraft(g.state);
@@ -70,10 +69,10 @@ describe('event tables', () => {
     d.franchises.set('lead', 0, pid);
     const refuses = { chance: () => true } as unknown as Rng;
     const accepts = { chance: () => false } as unknown as Rng;
-    const first = transferFranchise(d, 0, rival, year, refuses, { playerId: pid, cause: -1, seed: g.state.seed });
+    const first = transferFranchise(d, 0, rival, refuses, { playerId: pid, cause: -1 });
     expect(['declined', 'refused']).toContain(first);
-    expect(transferFranchise(d, 0, PLAYER, year, refuses, { playerId: pid, cause: -1 })).toBe('refused');
-    expect(transferFranchise(d, 0, PLAYER, year, accepts, { playerId: pid, cause: -1 })).toBe('sold');
+    expect(transferFranchise(d, 0, PLAYER, refuses, { playerId: pid, cause: -1 })).toBe('refused');
+    expect(transferFranchise(d, 0, PLAYER, accepts, { playerId: pid, cause: -1 })).toBe('sold');
     const w = d.seal();
     const added = w.log.toArray(g.state.log.size);
     expect(added.map((e) => e.data.buyer)).toEqual([rival, pid, pid]);

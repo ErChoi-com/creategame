@@ -89,7 +89,7 @@ describe('a buyer counts the running cost in its bid (§4.3)', () => {
     const seed = seedWhereGain();
     const w = world();
     const target = Company.forRow(w, 4);
-    const alone = target.uncappedBidFor(5, 2041, seed);
+    const alone = target.uncappedBidFor(5, seed);
     expect(alone).toBeGreaterThan(0);
     // Studio 5 takes over the group's two studios: now it has companies to coordinate with the new one.
     w.studios.set('owner', 1, 6);
@@ -97,7 +97,7 @@ describe('a buyer counts the running cost in its bid (§4.3)', () => {
     const added = addedRunningCost(seed, coordinationLoads(w), 5, 4);
     const before = addedRunningCost(seed, coordinationLoads(world()), 5, 4);
     expect(added).toBeGreaterThan(before);
-    expect(target.uncappedBidFor(5, 2041, seed)).toBeCloseTo(Math.max(0, alone + runningCostWorth(seed, before) - runningCostWorth(seed, added)), 6);
+    expect(target.uncappedBidFor(5, seed)).toBeCloseTo(Math.max(0, alone + runningCostWorth(seed, before) - runningCostWorth(seed, added)), 6);
     expect(runningCostWorth(seed, 1)).toBeCloseTo(1 / worldBooks(seed).interest, 9);
   });
 });
@@ -149,9 +149,9 @@ describe('break-ups (game/buyouts.ts breakUps, §4.4)', () => {
       const view = new Map<number, number>();
       for (let c = 0; c < d.studios.size; c++) {
         if (ownerOf(d.studios, c) < 0) continue;
-        const best = bestBuyerForStudio(d, c, year, w.seed, true);
+        const best = bestBuyerForStudio(d, c, w.seed, true);
         const company = Company.forRow(d, c);
-        if (best) view.set(c, best.bid - company.worthToOwner(company.worth(year, w.seed), w.seed, loads));
+        if (best) view.set(c, best.bid - company.worthToOwner(company.worth(w.seed), w.seed, loads));
       }
       const before = d.field('log').size;
       breakUps(d, w.seed, year, -1);

@@ -48,11 +48,6 @@ export function studioProtectiveness(installments: number, audience: number): nu
   return clamp(9.0 * Math.min(installments, 8) + 0.7 * Math.max(0, audience - 50), 0, 100);
 }
 
-/** The price to buy a studio-owned franchise (part-09 §9, v34): recent gross × multiple × a protectiveness premium. */
-export function buyoutCost(trailingGross: number, protectiveness: number): number {
-  return 2.5 * Math.max(0, trailingGross) * (1 + 0.5 * (clamp(protectiveness, 0, 100) / 100));
-}
-
 /** The chance the studio refuses a sale at all (v33). Capped well short of certain. */
 export function buyoutRefusalChance(protectiveness: number): number {
   return clamp(0.007 * clamp(protectiveness, 0, 100), 0, 0.7);
@@ -120,10 +115,19 @@ export function trendBacking(trend: number, size: number): number {
   return clamp(trend, 0.25, 4) ** ((0.5 * size) / (1 + size));
 }
 
+/**
+ * The return a studio needs from a series' film to call it worth going on with (§9.5): its money back, a little less
+ * for a series it holds dear. Below it the next film gets harder to back (`sequelChance`), and a film below it that
+ * the audience also liked less than usual ends the series (production.ts seriesFailed).
+ */
+export function holdBar(protectiveness: number): number {
+  return 1 - protectiveness / 1000;
+}
+
 export function sequelChance(edge: number, roi: number, yearsSince: number, protectiveness: number): number {
   if (yearsSince < 1) return 0;
   const risk = 1 / (1 + ((yearsSince - 1) / 5) ** 2);
-  return 0.55 * risk * fade(edge, 1, 0.08) * fade(roi, 1 - protectiveness / 1000, 0.15);
+  return 0.55 * risk * fade(edge, 1, 0.08) * fade(roi, holdBar(protectiveness), 0.15);
 }
 
 /**
@@ -132,11 +136,25 @@ export function sequelChance(edge: number, roi: number, yearsSince: number, prot
  * that rule taken over every year a film series could still come back: the same odds, met at once.
  */
 export function renewalChance(edge: number, roi: number, protectiveness: number): number {
+  return comebackOdds(edge, roi, protectiveness, 1, 0, 0).chance;
+}
+
+/**
+ * Whether a film series that has waited `from` years gets another film at all, and what that is worth today
+ * (part-09 §9.12): the studio's yearly sequel chance (`sequelChance`) taken over every year it could still come
+ * back. `present` weighs each year's chance by what money that far off is worth now, at `rate` a year, where the
+ * first of those chances comes out `lead` years from now: a sequel that may come in eight years is worth less
+ * than one due next year, and one that may never come less again.
+ */
+export function comebackOdds(edge: number, roi: number, protectiveness: number, from: number, rate: number, lead: number): { chance: number; present: number } {
   let never = 1;
-  for (let y = 1; ; y++) {
+  let present = 0;
+  const start = Math.max(1, from);
+  for (let y = start; ; y++) {
     const yes = sequelChance(edge, roi, y, protectiveness);
+    present += never * yes / (1 + rate) ** (y - start + lead);
     never *= 1 - yes;
-    if (yes < 1e-4) return 1 - never;
+    if (yes < 1e-4) return { chance: 1 - never, present };
   }
 }
 

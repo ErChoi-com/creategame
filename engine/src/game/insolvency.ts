@@ -15,7 +15,8 @@ import { Company } from './company.ts';
 import { bestBuyerForStudio, isPlayerOwned, studioActors, transferStudio } from './company_sale.ts';
 import { writeOffDebt } from './debt.ts';
 import type { WorldDraft } from './draft.ts';
-import { bidFor, transferFranchise } from './franchise_sale.ts';
+import { transferFranchise } from './franchise_sale.ts';
+import { bestBid } from './series_worth.ts';
 import { player } from './inbox.ts';
 import { killProject } from './market.ts';
 import { STAGE, yearOf, type World } from './world.ts';
@@ -26,8 +27,8 @@ import { STAGE, yearOf, type World } from './world.ts';
  * still earn, its universes and the companies it owns (Company.holdings). `short` above 0 means it cannot repay.
  * Before 2026-12-11 only the library counted, so a studio owning a $95M label was closed over a $7M gap.
  */
-export function studioShortfall(d: World | WorldDraft, st: number, seed: number, year: number): { debt: number; worth: number; short: number } {
-  const worth = Company.forRow(d, st).holdings(year, seed);
+export function studioShortfall(d: World | WorldDraft, st: number, seed: number): { debt: number; worth: number; short: number } {
+  const worth = Company.forRow(d, st).holdings(seed);
   const debt = Math.max(0, d.studios.get('debt', st)) - d.studios.get('cash', st);
   return { debt, worth, short: debt - worth };
 }
@@ -124,7 +125,7 @@ export function sellSubsidiaries(d: WorldDraft, st: number, year: number, seed: 
   const s = d.studios;
   for (let t = 0; t < s.size; t++) {
     if (ownerOf(s, t) !== st) continue;
-    const best = bestBuyerForStudio(d, t, year, seed);
+    const best = bestBuyerForStudio(d, t, seed);
     if (best) transferStudio(d, t, best.buyer, year, stream(seed, Purpose.companies, t, year, 7), { playerId: player(d).id, cause: -1, seed, collapse });
   }
 }
@@ -141,25 +142,14 @@ export function collapseUnmade(d: WorldDraft, st: number): void {
 /** Its series go to the best open bidder through the one sale path; what finds no buyer ends with it. */
 export function sellSeries(d: WorldDraft, st: number, year: number, seed: number): void {
   const fr = d.franchises;
-  const ctx = { playerId: -1, cause: -1, seed };
+  const ctx = { playerId: -1, cause: -1 };
   for (let k = 0; k < fr.size; k++) {
     // A series you own stays yours wherever it was made; a universe is sold whole, at its head (§9.6).
     if (fr.get('studio', k) !== st || fr.get('playerOwned', k) || fr.get('parent', k) || !fr.get('alive', k)) continue;
-    const best = bestBidder(d, k, st, year, seed);
-    if (best >= 0) transferFranchise(d, k, best, year, stream(seed, Purpose.franchise, k + 200000, year), ctx);
+    const won = bestBid(d, k);
+    if (won) transferFranchise(d, k, won.buyer, stream(seed, Purpose.franchise, k + 200000, year), ctx, won.price);
   }
   for (let k = 0; k < fr.size; k++) if (fr.get('studio', k) === st && !fr.get('playerOwned', k)) fr.set('alive', k, 0);
-}
-
-/** The open company that bids most for a series, or -1. */
-function bestBidder(d: WorldDraft, k: number, seller: number, year: number, seed: number): number {
-  let best = -1, bestBid = 0;
-  for (let b = 0; b < d.studios.size; b++) {
-    if (b === seller || !isOpen(d.studios, b)) continue;
-    const bid = bidFor(d, k, year, b, seed);
-    if (bid > bestBid) { best = b; bestBid = bid; }
-  }
-  return best;
 }
 
 /**
@@ -174,7 +164,7 @@ export class RescueStudio extends WorldAction {
     const up = w.studios.get('owner', this.studio) - 1;
     return up >= 0 && isPlayerOwned(w.studios, up) ? up : -1;
   }
-  private gap(w: World): number { return Math.max(0, studioShortfall(w, this.studio, w.seed, yearOf(w.q)).short); }
+  private gap(w: World): number { return Math.max(0, studioShortfall(w, this.studio, w.seed).short); }
   override cost(w: World): Cost { return { quarters: 0, money: this.payer(w) < 0 ? this.gap(w) : 0 }; }
   override blocked(w: World): string | null {
     if (!isPlayerOwned(w.studios, this.studio) || !isOpen(w.studios, this.studio)) return 'It is no longer yours.';
@@ -184,7 +174,7 @@ export class RescueStudio extends WorldAction {
   }
   describe(w: World): ActionView {
     const name = studioName(w.seed, this.studio);
-    const { debt, worth } = studioShortfall(w, this.studio, w.seed, yearOf(w.q));
+    const { debt, worth } = studioShortfall(w, this.studio, w.seed);
     const up = this.payer(w);
     return {
       id: this.id, group: 'company', label: `Pay ${money(this.gap(w))} to keep ${name} open`,
@@ -194,7 +184,7 @@ export class RescueStudio extends WorldAction {
   }
   apply(d: WorldDraft): void {
     const year = yearOf(d.field('q'));
-    const { short } = studioShortfall(d, this.studio, d.field('seed'), yearOf(d.field('q')));
+    const { short } = studioShortfall(d, this.studio, d.field('seed'));
     if (short > 0) rescueStudio(d, this.studio, this.payer(d), short, year);
   }
 }
@@ -209,7 +199,7 @@ export class LetStudioClose extends WorldAction {
     return { id: this.id, group: 'company', label: `Let ${name} close`, detail: `Its lenders take the film library and write off the rest. Its unmade films fall through, its series are sold or end, and it is no longer yours. Another studio may buy it first instead, in which case the price comes to you.`, cost: 'free' };
   }
   apply(d: WorldDraft): void {
-    const { debt, worth, short } = studioShortfall(d, this.studio, d.field('seed'), yearOf(d.field('q')));
+    const { debt, worth, short } = studioShortfall(d, this.studio, d.field('seed'));
     // Paid off in the meantime (a sale, a hit): there is nothing to close for.
     if (short > 0 && isOpen(d.studios, this.studio)) {
       // Letting it close is the choice not to rescue it — but before the lenders close it,
@@ -218,7 +208,7 @@ export class LetStudioClose extends WorldAction {
       // buyer, or a refused sale, does it close.
       const year = yearOf(d.field('q'));
       const seed = d.field('seed');
-      const best = bestBuyerForStudio(d, this.studio, year, seed);
+      const best = bestBuyerForStudio(d, this.studio, seed);
       if (!best || transferStudio(d, this.studio, best.buyer, year, stream(seed, Purpose.companies, this.studio, year, 6), { playerId: player(d).id, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, this.studio, year, seed, debt, worth);
     }
   }

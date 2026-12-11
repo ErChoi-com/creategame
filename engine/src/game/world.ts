@@ -165,8 +165,8 @@ export const FRANCHISES = {
   affection: 'f32',
   /** 1 when the player owns the IP (self-financed at the start): only the owner may make its sequels. 0 = the studio owns it. A 0 default keeps old saves studio-owned. */
   playerOwned: 'u8',
-  /** Recency-weighted gross per installment, the base of a buyout price (part-09 §9, v34). */
-  trailing: 'f32',
+  /** What the series is expected to earn whoever holds it, $M (part-09 §9.12, game/series_worth.ts): what it sells for. 0 in old saves until the next yearly pricing. */
+  worth: 'f32',
   /** The last main-line film released, plus one (0 = unknown, as in old saves): its characters come back. */
   last: 'i32',
   /** The main-line film before `last`, plus one (0 = none): what the margin trend is measured against. */

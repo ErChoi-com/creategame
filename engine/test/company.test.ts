@@ -34,8 +34,8 @@ function table(init: Record<number, Record<string, number>> = {}) {
   };
 }
 
-function world(opts: { playerCash?: number; studioCash?: number; library?: number; trailing?: number } = {}) {
-  const franchises = table({ 0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, trailing: opts.trailing ?? 20, playerOwned: 0, alive: 1 } });
+function world(opts: { playerCash?: number; studioCash?: number; library?: number; worth?: number } = {}) {
+  const franchises = table({ 0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, worth: opts.worth ?? 50, playerOwned: 0, alive: 1 } });
   const studios = table({
     0: { kind: 3, cash: 500, library: 10, playerOwned: 0, owner: 0 },
     1: { kind: 1, cash: opts.studioCash ?? 900, library: opts.library ?? 20, playerOwned: 0, owner: 0 },
@@ -64,7 +64,7 @@ function seedWhereGain(): number {
 /** A seed where the given studio's bid for studio 1 is a real offer, over $100M. */
 function seedWhereBid(w: ReturnType<typeof world>, buyer: number): number {
   for (let seed = 1; seed < 2000; seed++) {
-    if (companyBidFor(w, 1, 2041, buyer, seed) > 100) return seed;
+    if (companyBidFor(w, 1, buyer, seed) > 100) return seed;
   }
   throw new Error('no such seed');
 }
@@ -85,18 +85,18 @@ describe('the price-scaled sale chance', () => {
 
 describe('what a company is worth', () => {
   it('rises with its cash, its library, and the universes it holds', () => {
-    const base = studioValue(world(), 1, 2041);
+    const base = studioValue(world(), 1);
     expect(base).toBeGreaterThan(900);
-    expect(studioValue(world({ studioCash: 1000 }), 1, 2041)).toBeGreaterThan(base);
-    expect(studioValue(world({ library: 200 }), 1, 2041)).toBeGreaterThan(base);
-    expect(studioValue(world({ trailing: 200 }), 1, 2041)).toBeGreaterThan(base);
-    expect(studioValue(world({ studioCash: 0, library: 0, trailing: 0 }), 1, 2041)).toBe(0);
+    expect(studioValue(world({ studioCash: 1000 }), 1)).toBeGreaterThan(base);
+    expect(studioValue(world({ library: 200 }), 1)).toBeGreaterThan(base);
+    expect(studioValue(world({ worth: 500 }), 1)).toBeGreaterThan(base);
+    expect(studioValue(world({ studioCash: 0, library: 0, worth: 0 }), 1)).toBe(0);
   });
 
   it('the player bids the full value, and a rival bids nothing unless it would clearly do better', () => {
     const w = world();
-    expect(companyBidFor(w, 1, 2041, PLAYER)).toBeCloseTo(studioValue(w, 1, 2041), 5);
-    expect(companyBidFor(w, 1, 2041, 2, seedWhereGain())).toBeLessThanOrEqual(5); // studio 2 has only $5 in cash
+    expect(companyBidFor(w, 1, PLAYER)).toBeCloseTo(studioValue(w, 1), 5);
+    expect(companyBidFor(w, 1, 2, seedWhereGain())).toBeLessThanOrEqual(5); // studio 2 has only $5 in cash
   });
 });
 
@@ -135,7 +135,7 @@ describe('the one company sale path', () => {
     w.studios.set('playerOwned', 1, 1);
     w.studios.set('cash', 0, 1e9);
     const seed = seedWhereGain();
-    expect(bestBuyerForStudio(w, 1, 2041, seed)).not.toBeNull();
+    expect(bestBuyerForStudio(w, 1, seed)).not.toBeNull();
     let res = 'declined';
     for (let s = 0; s < 80 && res !== 'sold'; s++) res = transferStudio(w, 1, 0, 2041, new Rng(s), { playerId: 9, cause: -1, seed });
     expect(res).toBe('sold');
@@ -149,10 +149,10 @@ describe('the one company sale path', () => {
     const w = world();
     w.studios.set('cash', 0, 1e9);
     const seed = seedWhereGain();
-    const bids = [0, 2].map((b) => ({ buyer: b, bid: companyBidFor(w, 1, 2041, b, seed) })).filter((x) => x.bid > 0);
+    const bids = [0, 2].map((b) => ({ buyer: b, bid: companyBidFor(w, 1, b, seed) })).filter((x) => x.bid > 0);
     const top = bids.reduce((a, b) => (b.bid > a.bid ? b : a));
     // The fixture spends nothing on films, so the regulator has no market to review: the highest bid wins outright.
-    expect(bestBuyerForStudio(w, 1, 2041, seed)).toEqual({ ...top, chance: 0, alternative: false });
+    expect(bestBuyerForStudio(w, 1, seed)).toEqual({ ...top, chance: 0, alternative: false });
   });
 
   it('a media group is a Company too: forRow returns the right subclass by kind', () => {
@@ -180,7 +180,7 @@ describe('the one company sale path', () => {
     expect(group.consolidatedCash).toBe(2000 + 900);
     expect(group.consolidatedLibrary).toBe(0 + 20);
     // The price is the group's own value plus its subsidiary's, not the group alone.
-    expect(studioValue(w, 2, 2041)).toBeCloseTo(2000 + studioValue(w, 1, 2041), 5);
+    expect(studioValue(w, 2)).toBeCloseTo(2000 + studioValue(w, 1), 5);
     // Reluctance reads the subtree too: the group's most prized universe is its subsidiary's.
     expect(ownerReluctance(w, 2)).toBe(ownerReluctance(w, 1));
   });
@@ -191,7 +191,7 @@ describe('the one company sale path', () => {
     w.studios.set('cash', 2, 2000);
     w.studios.set('library', 2, 0);
     w.studios.set('owner', 1, 2 + 1);
-    const price = companyBidFor(w, 2, 2041, PLAYER);
+    const price = companyBidFor(w, 2, PLAYER);
     expect(price).toBeGreaterThan(2000);
     let res = 'declined';
     for (let s = 0; s < 50 && res !== 'sold'; s++) res = transferStudio(w, 2, PLAYER, 2041, new Rng(s), { playerId: 9, cause: -1 });
@@ -400,7 +400,7 @@ describe('a player-owned studio buying another company', () => {
     const w = world();
     w.studios.set('playerOwned', 0, 1);
     const seed = seedWhereBid(w, 0);
-    const price = companyBidFor(w, 1, 2041, 0, seed);
+    const price = companyBidFor(w, 1, 0, seed);
     expect(price).toBeGreaterThan(100);
     expect(price).toBeLessThanOrEqual(500); // capped at the buyer studio’s cash
     let res = 'declined';
@@ -422,7 +422,7 @@ describe('a player-owned studio buying another company', () => {
     const seed = seedWhereBid(w, 0);
     w.studios.set('cash', 0, 5);
     // The bid is capped at the buyer’s cash, so a $5M studio can only offer $5M.
-    expect(companyBidFor(w, 1, 2041, 0, seed)).toBe(5);
+    expect(companyBidFor(w, 1, 0, seed)).toBe(5);
     expect(transferStudio(w, 1, 0, 2041, new Rng(1), { playerId: 9, cause: -1, seed })).toBe('declined');
     expect(w.studios.get('cash', 0)).toBe(5);
     expect(w.people.get('cash', 9)).toBe(100000);
@@ -433,7 +433,7 @@ describe('a player-owned studio buying another company', () => {
     w.studios.set('playerOwned', 0, 1);
     const seed = seedWhereBid(w, 0);
     w.studios.set('cash', 0, 0);
-    expect(companyBidFor(w, 1, 2041, 0, seed)).toBe(0);
+    expect(companyBidFor(w, 1, 0, seed)).toBe(0);
     for (let s = 0; s < 20; s++) {
       expect(transferStudio(w, 1, 0, 2041, new Rng(s), { playerId: 9, cause: -1, seed })).toBe('declined');
     }
@@ -455,11 +455,11 @@ describe('a player-owned studio buying another company', () => {
     const w = world();
     w.studios.set('playerOwned', 0, 1);
     const seed = seedWhereBid(w, 0);
-    const value = studioValue(w, 1, 2041, seed);
+    const value = studioValue(w, 1, seed);
     expect(value).toBeGreaterThan(500);
     // With $10M in hand the buyer can only bid $10M against a ~$1,000M value.
     w.studios.set('cash', 0, 10);
-    expect(companyBidFor(w, 1, 2041, 0, seed)).toBe(10);
+    expect(companyBidFor(w, 1, 0, seed)).toBe(10);
     for (let s = 0; s < 100; s++) {
       expect(transferStudio(w, 1, 0, 2041, new Rng(s), { playerId: 9, cause: -1, seed })).toBe('declined');
     }
@@ -660,7 +660,7 @@ describe('selling a subsidiary pays its parent studio, and the subtree goes with
     w.studios.set('kind', buyer, 3);
     w.studios.set('cash', buyer, 1e9);
     const seed = seedWhereBid(w, buyer);
-    const price = companyBidFor(w, 1, 2041, buyer, seed);
+    const price = companyBidFor(w, 1, buyer, seed);
     expect(price).toBeGreaterThan(100);
     let res = 'declined';
     for (let s = 0; s < 80 && res !== 'sold'; s++) res = transferStudio(w, 1, buyer, 2041, new Rng(s), { playerId: 9, cause: -1, seed });

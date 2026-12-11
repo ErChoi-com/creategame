@@ -189,8 +189,8 @@ export class Company {
   }
 
   /** What the universes this row holds are worth, living series only (familyValue already filters the dead). */
-  franchiseValue(year: number): number {
-    return this.heads.reduce((sum, k) => sum + familyValue(this.r, k, year), 0);
+  franchiseValue(): number {
+    return this.heads.reduce((sum, k) => sum + familyValue(this.r, k), 0);
   }
 
   /** What this row's library is still worth: this year's library income, over the yearly decay.
@@ -207,8 +207,8 @@ export class Company {
    * library's present value, less what it owes. The buyer inherits the cash and the debt, so both are in the price: a
    * cash-rich studio is never cheap to buy just for its balance, and borrowed cash adds nothing. Never below 0.
    */
-  singleValue(year: number, seed = 0): number {
-    return Math.max(0, this.netWith(this.franchiseValue(year), seed));
+  singleValue(seed = 0): number {
+    return Math.max(0, this.netWith(this.franchiseValue(), seed));
   }
 
   /** This row's own worth given its universe value, less its debt: below 0 when it owes more than it holds. */
@@ -217,11 +217,11 @@ export class Company {
   }
 
   /** Each row's universe value across the subtree, read in one pass over the franchises. */
-  private universesByRow(year: number): Map<number, number> {
+  private universesByRow(): Map<number, number> {
     const byRow = new Map<number, number>();
     for (const k of this.subtreeHeads) {
       const s = this.r.franchises.get('studio', k);
-      byRow.set(s, (byRow.get(s) ?? 0) + familyValue(this.r, k, year));
+      byRow.set(s, (byRow.get(s) ?? 0) + familyValue(this.r, k));
     }
     return byRow;
   }
@@ -237,21 +237,21 @@ export class Company {
    * `holdings` is the part that earns (library, universes, the companies it owns), what a better owner could make
    * more of and what its lenders could take.
    */
-  worth(year: number, seed = 0): Worth {
-    const byRow = this.universesByRow(year);
+  worth(seed = 0): Worth {
+    const byRow = this.universesByRow();
     const subs = this.subsidiariesWorth(byRow, seed);
     const own = byRow.get(this.id) ?? 0;
     return { net: this.netWith(own, seed) + subs, holdings: own + this.libraryValue(seed) + subs };
   }
 
   /** The company's worth as a price: its net worth, never below 0. Buying a media group buys its subsidiaries too. */
-  value(year: number, seed = 0): number {
-    return Math.max(0, this.worth(year, seed).net);
+  value(seed = 0): number {
+    return Math.max(0, this.worth(seed).net);
   }
 
   /** What its lenders could take beyond the cash in hand: a closure sells exactly these (insolvency.ts closeStudio). */
-  holdings(year: number, seed = 0): number {
-    return this.worth(year, seed).holdings;
+  holdings(seed = 0): number {
+    return this.worth(seed).holdings;
   }
 
   /** How hard the owner holds this company: its most prized living universe anywhere in the subtree sets it, 0.15 with none held. */
@@ -269,8 +269,8 @@ export class Company {
    * better owner (companies-plan §4.2), and a cash pile is never worth more than itself. A media group buying, or
    * being bought, is not a film-size question: the group buys the company, its subsidiaries keep making the films.
    */
-  bidFor(buyer: number, year: number, seed = 0): number {
-    return this.bidAt(buyer, this.worth(year, seed), seed);
+  bidFor(buyer: number, seed = 0): number {
+    return this.bidAt(buyer, this.worth(seed), seed);
   }
 
   /** bidFor at a worth (and coordination loads) already worked out, so a caller asking many buyers prices the company once. */
@@ -284,8 +284,8 @@ export class Company {
    * is clearly more (at least 1.1x). This is what a studio borrows against when it buys on credit (game/debt.ts
    * acquisition borrowing): it borrows the shortfall to this price, not to whatever its cash happens to cap the bid at.
    */
-  uncappedBidFor(buyer: number, year: number, seed = 0): number {
-    return this.uncappedBidAt(buyer, this.worth(year, seed), seed);
+  uncappedBidFor(buyer: number, seed = 0): number {
+    return this.uncappedBidAt(buyer, this.worth(seed), seed);
   }
 
   /**

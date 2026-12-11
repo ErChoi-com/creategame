@@ -13,7 +13,7 @@ import { Purpose, stream } from '../core/rng.ts';
 import { drawTraits, FAMILY_RUSH, FAMILY_TRUST, MEMORY_KEEP, recordWeight, sequelPull, spacingPull, trendBacking, type SeriesTraits, FAMILY_OVERLAP } from '../genre/franchise.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
 import { techFactor, techRightsBonus } from '../studio/tech.ts';
-import { studioTaste, type OwnerReads } from '../studio/companies.ts';
+import { KINDS } from '../actor/ambition.ts';
 import { FILM_FLAGS, FLAG, paidYourself, STAGE, CAST_FLAGS } from './world.ts';
 import type { WorldDraft } from './draft.ts';
 
@@ -33,6 +33,12 @@ export interface SeriesReads {
 /** A draft's tables and world values, as the readers here want them. */
 export function seriesReads(d: WorldDraft): SeriesReads {
   return { franchises: d.franchises, films: d.films, people: d.people, studios: d.studios, seed: d.field('seed'), norms: d.field('norms'), genreHeat: d.field('genreHeat'), q: d.field('q') };
+}
+
+/** A series that began as a TV season is a show: its next instalment is another season, not a film (part-05 §5.18). */
+export function isShow(d: Pick<SeriesReads, 'franchises' | 'films'>, k: number): boolean {
+  const first = d.franchises.get('first', k);
+  return first >= 0 && KINDS[d.films.get('kind', first)] === 'tv';
 }
 
 /** The one write of who a series is built around, and how much it needs them (part-06 §6.4). */
@@ -140,6 +146,8 @@ export interface NextFilm {
   readonly film?: number;
   /** The other series of the universe whose leads are in it: a team-up (§9.6). */
   readonly team?: readonly number[];
+  /** The number of the film its record is read from: the one before it, unless it is a film further ahead. */
+  readonly after?: number;
 }
 
 /**
@@ -184,7 +192,7 @@ function ownPull(w: SeriesReads, k: number, next: NextFilm, aside: readonly numb
   const size = Math.pow(Math.min(1, next.budget / lastBudget), 0.7);
   // The table measures each number against a fresh film, so the step from the last film is the ratio of the two.
   // Stacking them would compound the glow with every sequel.
-  const step = Math.max(0.1, 1 + glow / 100) / Math.max(0.1, 1 + sequelPull(next.installment - 1, t) / 100);
+  const step = Math.max(0.1, 1 + glow / 100) / Math.max(0.1, 1 + sequelPull(next.after ?? next.installment - 1, t) / 100);
   // A save from before openings were kept: read one back from the run.
   const opened = w.films.get('opening', last) || w.films.get('gross', last) / legsFor(liked, liked);
   // The last film's reception moves the opening both ways. An older weak run still weighs on it until better films outlast it.
@@ -252,6 +260,9 @@ function holdOn(w: Pick<SeriesReads, 'franchises' | 'films' | 'studios'>, k: num
   return seriesBacking(w, k, studio) ** (w.franchises.get('indisp', k) / 100);
 }
 
+/** A film greenlit now comes out in about six quarters: what its forecast reads, and how far off its money is. */
+export const SEQUEL_LEAD = 6;
+
 export interface Forecast {
   /** The studio's expected return on production plus marketing. */
   readonly roi: number;
@@ -263,10 +274,20 @@ export interface Forecast {
   readonly profit: number;
   /** What the visiting leads are expected to ask in all. */
   readonly visitors: number;
+  /** The gross it is expected to take, $M. */
+  readonly gross: number;
+  /** The audience score it is expected to get. */
+  readonly audience: number;
+  /** Its number in the series. */
+  readonly installment: number;
 }
 
-/** What a studio expects from the series' next film at this budget, before there is a script or a cast. */
-export function forecastSequel(w: SeriesReads, k: number, studio: number, budget: number, team: readonly number[] = []): Forecast {
+/**
+ * What the series' next film is expected to do for `studio` (§9.5). `ahead` films past the next: the same film
+ * further down the line, read from the same record, where every film the audience has already had pulls a little less
+ * (sequelPull), so a series' later films are worth less than its next one.
+ */
+export function forecastSequel(w: SeriesReads, k: number, studio: number, budget: number, team: readonly number[] = [], ahead = 0): Forecast {
   const tend = studioTendencies(w.seed, w.studios, studio);
   const lead = availableLead(w, k);
   const p = w.people;
@@ -286,8 +307,8 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   const prodFactor = techFactor(w.studios.get('techProd', studio), budget);
   const mktFactor = techFactor(w.studios.get('techMkt', studio), budget);
   const inputs = { budget, effBudget: budget * prodFactor, effMarketingShare: mkt * mktFactor / prodFactor, starPower: star, demand, isAnimation: last >= 0 && w.films.get('animation', last) === 1 };
-  // A film greenlit now comes out in about six quarters.
-  const series = seriesPull(w, k, { installment: w.franchises.get('installments', k) + 1, release: w.q + 6, budget, lead, spinoff: false, team });
+  const made = w.franchises.get('installments', k);
+  const series = seriesPull(w, k, { installment: made + 1 + ahead, after: made, release: w.q + SEQUEL_LEAD, budget, lead, spinoff: false, team });
   const open = expectedOpening({ ...inputs, starPower: draw, series }, mkt);
   const typical = (w.norms ?? DOC_NORMS).audience;
   const audience = (w.franchises.get('audience', k) + typical) / 2;
@@ -295,7 +316,7 @@ export function forecastSequel(w: SeriesReads, k: number, studio: number, budget
   const rights = calculateRightsShare(budget, tend.distributionLeverage, legs, 0, techRightsBonus(w.studios.get('techDist', studio), budget));
   const cost = budget * (1 + mkt) + visitors;
   const roi = (rights * open * legs) / cost;
-  return { roi, edge: open / expectedOpening(inputs, mkt), cost, profit: (roi - 1) * cost, visitors };
+  return { roi, edge: open / expectedOpening(inputs, mkt), cost, profit: (roi - 1) * cost, visitors, gross: open * legs, audience, installment: made + 1 + ahead };
 }
 
 /**
@@ -345,8 +366,3 @@ export function leadAsk(w: Pick<SeriesReads, 'franchises' | 'films' | 'studios'>
   return holdOn(w, k, w.films.get('studio', film));
 }
 
-/** How well a studio does with a series of this genre: its taste, its marketing and its reach. */
-export function studioFit(seed: number, studios: OwnerReads, studio: number, genre: number, year: number): number {
-  const t = studioTendencies(seed, studios, studio);
-  return (studioTaste(seed, studios, studio, year)[genre] ?? 1) * Math.pow(t.marketingPush, 0.25) * t.distributionLeverage;
-}

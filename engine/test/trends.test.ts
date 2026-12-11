@@ -202,7 +202,14 @@ describe('a whole game', () => {
     // streamers pass in 6 of 6 (was 5), groups end at $833M (was $1.2B) and fail in 2 of 6, owner HHI ends at 0.42 (was
     // 0.63) and fails in 4 of 6 (was 5), the largest chain in 3 of 6 (was 4); gross HHI now fails in 2 of 6 and mid cash
     // in 3 of 6: a studio with a strong head stays strong longer. This seed's list is its ripple, recorded, not tuned to.
-    expect(failed).toEqual(['no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no runaway money: blockbuster_cash_per_studio', 'no runaway money: group_cash_per_studio', 'no concentration: gross_hhi', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
+    // 2026-12-11 (series priced on what they earn, part-09 §9.12a: a holder's worth is the profit, merchandise and library
+    // its next films should bring, at their odds of being made and of the series ending; rivals bid their own worth, the
+    // runner-up's bid sets the price): fewer bad buys keep more studios independent. Across six worlds parent HHI ends at
+    // 0.10 (was 0.42) and the largest chain at 5.1 (was 22.0), both passing in 6 of 6 (were failing 4 and 3); gross HHI,
+    // mid, group and blockbuster cash pass in at least 5 of 6. Live series now end at 293 (was 256) and fail "no runaway"
+    // in 4 of 6 (passed in 6): more studios survive to keep their series, and a dormant series stays alive while its
+    // face still works. On this seed actor Prestige now passes and director craft fails (it passes in 6 of 6).
+    expect(failed).toEqual(['no runaway: franchises_alive', 'no creep: actor_affection_mean', 'no creep: director_craft_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

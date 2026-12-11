@@ -1413,3 +1413,32 @@ Six medium worlds (before → after):
 Still open: only about one producer in forty runs a company, so most producers' and executives' prestige still never
 moves. The player cannot be hired to run someone else's studio. Producers never retire (life() retires only actors,
 directors and writers), so a head can run a studio into old age.
+
+## 2026-12-11 — series priced on what they earn
+
+The user asked why series sales lose money and to price a series on both gross and profit; then to keep what works
+and fix the rest. part-09 §9.12 and §9.12a (rewritten).
+Kept: one sale path (`transferFranchise`); a universe sells whole through its head; the holder's refusal roll; the
+holder's protectiveness premium on its asking price; a holder never sells below its ask.
+Fixed:
+- **Worth is profit, not a multiple of the trailing gross.** A holder's worth (FRANCHISES `worth`, replacing `trailing`)
+  is what its next films should earn it: forecast profit, plus merchandise (game/merch.ts, the same rule a release uses)
+  plus the library a film leaves (studio/books.ts `libraryWorth`), discounted at the world's interest rate.
+- **Survival.** Each later film is forecast on its own (installment fade included), weighted by its odds of being made
+  (`comebackOdds`, the sequel rule; a show's renewal odds) and by the odds that the film before it ends the series
+  (`endOdds`: audience and return both below the bar, from the spread of results the world measures each year,
+  `Norms.spread`). The chain stops when what is left is negligible.
+- **Bids.** A rival bids what the series is worth to it, from its own forecast with its own team and budget, up to its
+  cash; groups that make no films do not bid. The runner-up's bid (or the ask) sets the price: a second-price sale.
+  Removed: `buyoutCost`, `bidFor`, the fit ratio (`studioFit`), `SALE_MARGIN`; and the unused `year` parameter from every
+  worth and bid function in company, company_sale, debt, buyouts and insolvency.
+Seed 2112, medium, 40 years (before → after): series sold 1,185 → 1,906; deals that lost money 92% → 71%; paid
+$228B → $156B; worst deal −$3.68B → −$0.89B. Company deals: worst −$243M → −$39M (62 of 206 lose).
+Calibration: film sequel odds 0.53 forecast vs 0.52 real; show renewal 0.74 vs 0.68; end odds 0.24 vs 0.27.
+Six medium worlds: parent HHI 0.42 → 0.10 and largest chain 22.0 → 5.1, both now pass in 6 of 6 (failed 4 and 3);
+mid cash passes in 5 of 6 (failed 3). Live series end at 293 (was 256), failing "no runaway" in 4 of 6 (passed in 6):
+more studios survive to keep their series, and a dormant series lives while its face still works.
+Still open: worth still runs about 1.5× what the series later earns, sold and kept alike, so it is not a winner's
+curse: film forecasts are about 25% optimistic (`forecastSequel`); shows are forecast low but their renewal odds are
+counted twice (renewal and afford). Series are flipped (median hold 7 years, up to 9 sales of one series). Old saves
+have worth 0 until the next winter's pricing.

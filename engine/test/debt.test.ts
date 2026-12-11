@@ -225,7 +225,7 @@ describe('studios and NPCs borrow on the same system', () => {
     d.studios.set('library', st, 20);
     d.studios.set('debt', st, 10);
     d.studios.set('borrowedTot', st, 10);
-    const prof = studioProfile(d, st, 2032, 7);
+    const prof = studioProfile(d, st, 7);
     expect(creditLimit(prof)).toBeGreaterThanOrEqual(0);
     worldTurn(d, 7);
     expect(d.studios.get('interestPaid', st)).toBeGreaterThan(0);
@@ -294,7 +294,7 @@ describe('loan terms and scheduled repayment', () => {
     const g = richGame();
     const pid = g.state.player.id;
     const year = yearOf(g.state.q);
-    const prof = personProfile(g.state, pid, year, 7, pid);
+    const prof = personProfile(g.state, pid, 7, pid);
     expect(negotiateTerm(prof, 1).years).toBeGreaterThanOrEqual(5);
     expect(negotiateTerm(prof, 1).years).toBeLessThanOrEqual(20);
     expect(negotiateTerm(prof, 20).years).toBeGreaterThanOrEqual(negotiateTerm(prof, 1).years);
@@ -316,7 +316,7 @@ describe('loan terms and scheduled repayment', () => {
     const g = richGame();
     const pid = g.state.player.id;
     const year = yearOf(g.state.q);
-    const prof = personProfile(g.state, pid, year, 7, pid);
+    const prof = personProfile(g.state, pid, 7, pid);
     const loan = negotiateLoan(prof, 2, worldBooks(7).interest, year);
     g.perform('borrow', 2);
     // Both numbers are stored on the loan, agreed in the one negotiateLoan call.
@@ -324,7 +324,7 @@ describe('loan terms and scheduled repayment', () => {
     expect(decodeRate(g.state.people.get('debtRate', pid))).toBeCloseTo(loan.rate, 2);
     // Then the borrower's history gets much worse — and the loan does not move with it.
     g.debugger.patchEntity('people', pid, { heat: 10, prestige: 10, affection: 5, debtDefaults: 2 });
-    const worse = personProfile(g.state, pid, year, 7, pid);
+    const worse = personProfile(g.state, pid, 7, pid);
     expect(borrowRate(worse, 2, worldBooks(7).interest)).toBeGreaterThan(loan.rate);
     const d = new WorldDraft(g.state);
     d.people.set('cash', pid, 1);
@@ -351,7 +351,7 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('borrowedTot', pid, 11.7);
     // Cash for every year's interest: a borrower who pays it keeps the principal where it is (no compounding).
     d.people.set('cash', pid, 1000);
-    const prof = personProfile(d, pid, 2032, 7, pid);
+    const prof = personProfile(d, pid, 7, pid);
     const rate = borrowRate({ ...prof, currentDebt: 11.7 }, 11.7, BASE_RATE);
     for (let y = 0; y < 65; y++) chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
     // Yearly interest on the outstanding principal at the agreed rate, every year, no ceiling.
@@ -369,7 +369,7 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('cash', pid, 0);
     d.people.set('debt', pid, 10);
     d.people.set('borrowedTot', pid, 10);
-    const prof = personProfile(d, pid, 2032, 7, pid);
+    const prof = personProfile(d, pid, 7, pid);
     const rate = borrowRate({ ...prof, currentDebt: 10 }, 10, BASE_RATE);
     for (let y = 0; y < 3; y++) chargeInterest(d, 'person', pid, () => prof, BASE_RATE);
     expect(d.people.get('debt', pid)).toBeCloseTo(10 * (1 + rate) ** 3, 3);
@@ -425,7 +425,7 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('debt', pid, 10);
     d.people.set('borrowedTot', pid, 10);
     d.people.set('debtDue', pid, year + 10);
-    const res = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const res = serviceDebt(d, 'person', pid, () => personProfile(d, pid, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(res.missed).toBe(0);
     expect(res.renegotiated).toBe(false);
     expect(res.repossessed).toBe(false);
@@ -444,14 +444,14 @@ describe('loan terms and scheduled repayment', () => {
     d.people.set('debt', pid, 5);
     d.people.set('borrowedTot', pid, 5);
     d.people.set('debtDue', pid, year + 10);
-    const first = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const first = serviceDebt(d, 'person', pid, () => personProfile(d, pid, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(first.missed).toBe(1);
     expect(first.renegotiated).toBe(true);
     expect(first.repossessed).toBe(false);
     expect(d.people.get('debtDue', pid)).toBe(year + 13);
     // No cash, so the year's interest joined the loan (compounding, 2026-12-09).
     expect(d.people.get('debt', pid)).toBeCloseTo(5 + d.people.get('interestPaid', pid), 5);
-    const second = serviceDebt(d, 'person', pid, () => personProfile(d, pid, year, 7, pid), BASE_RATE, year, 7, 0, pid);
+    const second = serviceDebt(d, 'person', pid, () => personProfile(d, pid, 7, pid), BASE_RATE, year, 7, 0, pid);
     expect(second.missed).toBe(2);
     expect(second.repossessed).toBe(true);
     // Nothing to seize, so the whole debt is written off as a default and a bankruptcy.
@@ -481,10 +481,9 @@ describe('loan terms and scheduled repayment', () => {
 
 describe('repossession takes the smallest assets first, and only enough to cover the debt', () => {
   function ownedFranchises(d: WorldDraft, _pid: number, n: number): number[] {
-    const year = yearOf(d.field('q'));
     const out: number[] = [];
     for (let k = 0; k < d.franchises.count && out.length < n; k++) {
-      if (d.franchises.get('alive', k) === 1 && familyValue(d, k, year) > 0.5) {
+      if (d.franchises.get('alive', k) === 1 && familyValue(d, k) > 0.5) {
         d.franchises.set('playerOwned', k, 1);
         out.push(k);
       }
@@ -496,16 +495,15 @@ describe('repossession takes the smallest assets first, and only enough to cover
     const g = richGame();
     const pid = g.state.player.id;
     const d = new WorldDraft(g.state);
-    const year = yearOf(g.state.q);
     const owned = ownedFranchises(d, pid, 3);
     expect(owned.length).toBe(3);
-    const valued = owned.map((k) => ({ k, v: familyValue(d, k, year) })).sort((a, b) => a.v - b.v);
+    const valued = owned.map((k) => ({ k, v: familyValue(d, k) })).sort((a, b) => a.v - b.v);
     const [small, mid, large] = valued as [{ k: number; v: number }, { k: number; v: number }, { k: number; v: number }];
     // The debt is exactly what the two smallest cover: they go, the large one stays.
     const debt = small.v + mid.v;
     d.people.set('debt', pid, debt);
     d.people.set('borrowedTot', pid, debt);
-    const out = repossess(d, 'person', pid, year, 7, pid);
+    const out = repossess(d, 'person', pid, 7, pid);
     expect(out.covered).toBeCloseTo(debt, 3);
     expect(out.writtenOff).toBe(0);
     expect(out.franchisesLost).toBe(2);
@@ -562,7 +560,7 @@ describe('repossession takes the smallest assets first, and only enough to cover
     const year = yearOf(g.state.q);
     borrow(d, 'studio', s, 5, { year, years: 5, rate: 0.06 });
     d.studios.set('cash', s, 100);
-    serviceDebt(d, 'studio', s, () => studioProfile(d, s, year, 7), worldBooks(7).interest, year, 7, 0, pid);
+    serviceDebt(d, 'studio', s, () => studioProfile(d, s, 7), worldBooks(7).interest, year, 7, 0, pid);
     const mine = d.seal().log.toArray().filter((e) => (e.kind === 'interest' || e.kind === 'repaid') && e.data.studio === s);
     expect(mine.map((e) => e.kind).sort()).toEqual(['interest', 'repaid']);
     for (const e of mine) expect(e.actors).toEqual([pid]);
@@ -576,13 +574,12 @@ describe('repossession takes the smallest assets first, and only enough to cover
     expect(companies.length).toBe(1);
     const s = companies[0]!.id;
     const d = new WorldDraft(g.state);
-    const year = yearOf(g.state.q);
     d.studios.set('library', s, 20);
-    const value = studioLibraryValue(d, s, 7) + studioFranchiseValue(d, s, year);
+    const value = studioLibraryValue(d, s, 7) + studioFranchiseValue(d, s);
     expect(value).toBeGreaterThan(0);
     d.people.set('debt', pid, value);
     d.people.set('borrowedTot', pid, value);
-    const out = repossess(d, 'person', pid, year, 7, pid);
+    const out = repossess(d, 'person', pid, 7, pid);
     expect(out.companiesLost).toBe(1);
     expect(out.writtenOff).toBeCloseTo(0, 3);
     expect(d.studios.get('playerOwned', s)).toBe(0);
@@ -598,32 +595,30 @@ describe('repossession takes the smallest assets first, and only enough to cover
     g.perform('company:start:0');
     const s = (g.status() as { companies: { id: number }[] }).companies[0]!.id;
     const d = new WorldDraft(g.state);
-    const year = yearOf(g.state.q);
     let k = -1;
     for (let j = 0; j < d.franchises.count; j++) {
-      if (rootOf(d, j) === j && familyValue(d, j, year) > 0.5) { k = j; break; }
+      if (rootOf(d, j) === j && familyValue(d, j) > 0.5) { k = j; break; }
     }
     expect(k).toBeGreaterThanOrEqual(0);
     d.franchises.set('studio', k, s);
     d.franchises.set('playerOwned', k, 1);
-    const own = studioLibraryValue(d, s, 7) + studioFranchiseValue(d, s, year);
+    const own = studioLibraryValue(d, s, 7) + studioFranchiseValue(d, s);
     let others = 0;
     for (let j = 0; j < d.franchises.count; j++) {
-      if (j !== k && d.franchises.get('playerOwned', j) === 1 && d.franchises.get('studio', j) !== s) others += familyValue(d, j, year);
+      if (j !== k && d.franchises.get('playerOwned', j) === 1 && d.franchises.get('studio', j) !== s) others += familyValue(d, j);
     }
-    expect(personProfile(d, pid, year, 7, pid).libraryValue).toBeCloseTo(own + others, 6);
+    expect(personProfile(d, pid, 7, pid).libraryValue).toBeCloseTo(own + others, 6);
   });
 
     it('a studio in default loses slices of its own library, not the whole library', () => {
     const g = richGame();
     const d = new WorldDraft(g.state);
-    const year = yearOf(g.state.q);
     const st = 0;
     d.studios.set('library', st, 20);
     d.studios.set('debt', st, 2);
     d.studios.set('borrowedTot', st, 2);
     const before = d.studios.get('library', st);
-    const out = repossess(d, 'studio', st, year, 7, -1);
+    const out = repossess(d, 'studio', st, 7, -1);
     expect(out.covered).toBeCloseTo(2, 3);
     expect(out.libraryTaken).toBeCloseTo(2, 3);
     expect(out.writtenOff).toBe(0);
@@ -671,9 +666,9 @@ describe('acquisition borrowing is scored and capped', () => {
   // franchise. Only the columns the plan reads are set; the rest read as 0.
   function acqWorld(opts: { buyerCash?: number; buyerLibrary?: number; buyerUsualResult?: number; targetCash?: number; targetUsualRoi?: number; acqYear?: number; extraFranchise?: boolean } = {}) {
     const frInit: Record<number, Record<string, number>> = {
-      0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, trailing: 20, playerOwned: 0, alive: 1 },
+      0: { studio: 1, parent: 0, installments: 4, audience: 75, indisp: 60, lastYear: 2040, worth: 50, playerOwned: 0, alive: 1 },
     };
-    if (opts.extraFranchise) frInit[1] = { studio: 0, parent: 0, installments: 2, audience: 70, indisp: 50, lastYear: 2040, trailing: 5000, playerOwned: 0, alive: 1 };
+    if (opts.extraFranchise) frInit[1] = { studio: 0, parent: 0, installments: 2, audience: 70, indisp: 50, lastYear: 2040, worth: 12500, playerOwned: 0, alive: 1 };
     const franchises = table(frInit);
     const studios = table({
       0: { kind: 3, cash: opts.buyerCash ?? 100, library: opts.buyerLibrary ?? 5000, playerOwned: 1, owner: 0, usualResult: opts.buyerUsualResult ?? 0, acqYear: opts.acqYear ?? 0 },
@@ -702,7 +697,7 @@ describe('acquisition borrowing is scored and capped', () => {
   it('a good deal is planned: the amount is the shortfall, and the score clears the threshold', () => {
     const w = acqWorld();
     const seed = seedWhereGain(1.2);
-    const price = companyBidUncapped(w, 1, 2041, 0, seed);
+    const price = companyBidUncapped(w, 1, 0, seed);
     expect(price).toBeGreaterThan(100);
     const plan = planAcquisitionBorrow(w, 0, 1, 2041, seed, BASE_RATE);
     expect(plan.allowed).toBe(true);
@@ -720,7 +715,7 @@ describe('acquisition borrowing is scored and capped', () => {
       const ht = studioTendencies(s, kindOnly(1), 1);
       if ((bt.distributionLeverage * Math.pow(bt.marketingPush, 0.25)) / (ht.distributionLeverage * Math.pow(ht.marketingPush, 0.25)) < 1.05) { seed = s; break; }
     }
-    expect(companyBidUncapped(w, 1, 2041, 0, seed)).toBe(0);
+    expect(companyBidUncapped(w, 1, 0, seed)).toBe(0);
     const plan = planAcquisitionBorrow(w, 0, 1, 2041, seed, BASE_RATE);
     expect(plan.allowed).toBe(false);
     expect(plan.reason).toBe('gain below 1.1');

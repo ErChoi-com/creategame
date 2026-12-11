@@ -356,15 +356,43 @@ Note the two outliers. **Animation and voice work has the best longevity in the 
 - **Owner at birth.** A franchise belongs to whoever financed its first installment. A self-financed first film gives the player the IP; any other gives the studio.
 - **Who makes sequels.** Only the owner. A studio never makes a sequel to IP it does not own, and a player-owned franchise gets a self-financed sequel action instead.
 - **Start chance.** Ownership does not change how often a franchise starts (§9.5 fades, budget ignored).
-- **Buyout (v33–v34).** A studio-owned franchise can be bought only by a director who has directed one of its installments. A universe is bought whole (§9.6). The price is 2.5 × the trailing gross × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
+- **Buyout (v33–v34, priced again 2026-12-11).** A studio-owned franchise can be bought only by a director who has directed one of its installments. A universe is bought whole (§9.6). The price is what the universe is worth to its holder (§9.12a) × a protectiveness premium of up to +50%. Protectiveness is 9 per installment (capped at 8 installments) plus 0.7 per audience point above 50, capped at 100. The studio may refuse, with chance 0.007 × protectiveness, capped at 0.70. A refusal costs only the attempt. The sale is one-way.
 - **Not yet decided.** Selling a player-owned franchise back to a studio is not allowed. Reboots keep the same owner, but the engine has no reboot path in this build.
 
-### 9.12a The sale formula (engine note, 2026-11)
+### 9.12a The sale formula (engine note, 2026-11; priced again 2026-12-11)
 
 *(Implementation note. The constants are the engine's own choices, not doc rules.)*
 
-- **Value V** = trailing gross × 2.5 × (1 + 0.5 × protectiveness ÷ 100) × audience factor (0.8 + 0.2 × audience ÷ 100) × lead factor (0.9 + 0.2 × lead's Indispensability ÷ 100) × dormancy factor (1 − min(0.5, 0.05 × years idle)).
-- **Player bid** = V. The player needs the cash, and must have directed an installment.
-- **Rival studio bid** = V × gain, capped at the bidder's cash. Gain = the bidder's fit ÷ the holder's fit, × 0.6 when their budget ranges do not overlap. Fit = the studio's taste for the genre × (its marketing push)^0.25 × its distribution leverage. Below a gain of 1.1 it bids nothing. Fit is fixed for a world, so a series sold to a better home has no reason to go back. (This replaces an "appetite" that let any same-sized rival outbid the holder, so series sold back and forth.)
-- **Owner's answer.** A bid below V is declined (the owner will not sell below its own value). A bid at or above V then faces the refusal roll, 0.007 × protectiveness, capped at 0.70.
-- **One path.** `transferFranchise` in `franchise_sale.ts` is the only code that changes ownership. Rival studios get one bid per franchise per year.
+v34 priced a series at 2.5 × its recent gross. That paid for gross, not profit, and ignored that most series end
+after a film or two, so nine series sales in ten lost money (seed 2112: one show sold for $3.85B, made one film and
+died). The price is now what the series is expected to earn, the way a buyer of a film library or a franchise reasons.
+
+- **Worth** (game/series_worth.ts) = the sum, film by film down the line, of: the chance the series gets that far ×
+  the chance that film is made × what money that far off is worth today × what the film would make its holder.
+  - *What one film makes* = the forecast profit for the holder (`forecastSequel`: its share of the gross less
+    production and marketing) + the merchandise that gross sells (the same formula a released film uses) + the
+    library it leaves (the same library rules a released film adds to its studio). Never below 0.
+  - *Whether it is made* = the holder's own sequel call: a film series' yearly chance (`sequelChance`) taken over every
+    year it could wait, starting from where it stands for the next film; a show's one renewal call, a season a year.
+  - *Whether the series lasts* = a film ends it as it comes out when the audience likes it less than a typical film and
+    it earns less than its bar (§9.5, seriesFailed). The chance of both comes from how widely this world's films land:
+    the spread of audience scores and of the log of returns, and how they move together, measured each year like the
+    other norms.
+  - *Later films* are forecast as the series further on: every film the audience has had pulls a little less
+    (sequelPull), so a long run ends by itself. (A first draft priced every later film like the next one and valued
+    top shows at fifteen more seasons where they really got two or three.)
+  - *Discount* = the world's interest rate; a sequel greenlit now comes out about six quarters later.
+  - Worked out for every living series each winter before rivals bid, and after each of its releases. A series whose
+    studio has closed keeps the worth it had.
+- **Asking price** = the universe's worth (its living series' worths) × (1 + 0.5 × protectiveness ÷ 100): a loved,
+  long-running series is part of who the studio is, so its owner wants up to half as much again.
+- **Player bid** = the asking price. The player needs the cash, and must have directed an installment.
+- **Rival studio bid** = what the universe would earn in its own hands: the same worth worked out with its own
+  marketing, distribution and tech, capped at its cash. A media group makes no films and bids nothing. The rival it is
+  worth most to wins and pays the asking price, or the next rival's bid if that is higher, never its whole worth: a
+  sale that is good for the buyer stays good. (This replaces "V × fit ratio", where fit was a taste ratio that never
+  showed up in a studio's films, and the winner paid all of it.)
+- **Owner's answer.** An offer below the asking price is declined. One at or above it faces the refusal roll,
+  0.007 × protectiveness, capped at 0.70.
+- **One path.** `transferFranchise` in `franchise_sale.ts` is the only code that changes ownership. Rival studios get
+  one bid per universe per year (`bestBid`, series_worth.ts), and a closing studio's series go the same way.

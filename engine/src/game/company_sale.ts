@@ -120,8 +120,8 @@ function setSubtreePlayerOwned(d: CompanyWrites, s: number, owned: boolean): voi
 }
 
 /** What the universes a studio holds are worth, living series only (familyValue already filters the dead). */
-export function studioFranchiseValue(r: CompanyReads, s: number, year: number): number {
-  return Company.forRow(r, s).franchiseValue(year);
+export function studioFranchiseValue(r: CompanyReads, s: number): number {
+  return Company.forRow(r, s).franchiseValue();
 }
 
 /** What a studio's library is still worth: this year's library income, over the yearly decay. */
@@ -136,8 +136,8 @@ export function studioLibraryValue(r: CompanyReads, s: number, seed = 0): number
  * it is part of the price; a cash-rich studio is never cheap to buy just for its balance.
  * Debt counts against it through the cash it already drained, and the value never goes below 0.
  */
-export function studioValue(r: CompanyReads, s: number, year: number, seed = 0): number {
-  return Company.forRow(r, s).value(year, seed);
+export function studioValue(r: CompanyReads, s: number, seed = 0): number {
+  return Company.forRow(r, s).value(seed);
 }
 
 /** How hard the owner holds this company: its most prized living universe anywhere in its subtree sets it, 0.15 with none held. */
@@ -151,14 +151,14 @@ export function ownerReluctance(r: CompanyReads, s: number): number {
  * the holder does, capped at its own cash, and nothing unless that is clearly more. A media
  * group can buy a company: it owns studios, it just makes no films itself.
  */
-export function companyBidFor(r: CompanyReads, s: number, year: number, buyer: number, seed = 0): number {
-  return Company.forRow(r, s).bidFor(buyer, year, seed);
+export function companyBidFor(r: CompanyReads, s: number, buyer: number, seed = 0): number {
+  return Company.forRow(r, s).bidFor(buyer, seed);
 }
 
 /** What a buyer would offer with unlimited cash (Company.uncappedBidFor): the gain-capped
  * bid before the buyer's cash caps it. A studio borrows the shortfall to this price. */
-export function companyBidUncapped(r: CompanyReads, s: number, year: number, buyer: number, seed = 0): number {
-  return Company.forRow(r, s).uncappedBidFor(buyer, year, seed);
+export function companyBidUncapped(r: CompanyReads, s: number, buyer: number, seed = 0): number {
+  return Company.forRow(r, s).uncappedBidFor(buyer, seed);
 }
 
 /** The best NPC bid for a company, as its seller ranks them: from a studio that is not the player's and not in its
@@ -167,9 +167,9 @@ export function companyBidUncapped(r: CompanyReads, s: number, year: number, buy
  * review differ. `outside`: only buyers outside that whole empire (a break-up sells out of the group, not to a sister
  * company under the same top owner). `alternative`: another buyer would pay with less risk of a block, so a failing
  * company cannot claim this buyer is its only way out (the failing-firm defence, companies-plan §4.7). */
-export function bestBuyerForStudio(r: CompanyReads, s: number, year: number, seed = 0, outside = false): { buyer: number; bid: number; chance: number; alternative: boolean } | null {
+export function bestBuyerForStudio(r: CompanyReads, s: number, seed = 0, outside = false): { buyer: number; bid: number; chance: number; alternative: boolean } | null {
   const company = Company.forRow(r, s);
-  const worth = company.worth(year, seed);
+  const worth = company.worth(seed);
   const loads = coordinationLoads(r);
   const market = marketOf(r, loads);
   const top = topOwner(r.studios, s);
@@ -208,7 +208,7 @@ export function transferStudio(d: CompanyWrites, studio: number, buyer: number, 
   }
 
   const company = Company.forRow(d, studio);
-  const worth = company.worth(year, ctx.seed ?? 0);
+  const worth = company.worth(ctx.seed ?? 0);
   const value = Math.max(0, worth.net);
   const price = company.bidAt(buyer, worth, ctx.seed ?? 0);
   const cause = ctx.cause >= 0 ? [ctx.cause] : [];

@@ -143,7 +143,7 @@ describe('the sale-off: subsidiaries go up for sale before they go free', () => 
       d.studios.set('owner', sub, st + 1);
       d.studios.set('cash', sub, 500);
       d.studios.set('library', sub, 20);
-      const best = bestBuyerForStudio(d, sub, year, seed);
+      const best = bestBuyerForStudio(d, sub, seed);
       if (best) return { w, d, st, sub, best, year, seed };
     }
     throw new Error('no seed with a subsidiary buyer');
@@ -159,7 +159,7 @@ describe('the sale-off: subsidiaries go up for sale before they go free', () => 
     d.studios.set('playerOwned', sub, 1);
     d.people.set('cash', pid, 1000);
     const buyerCashBefore = d.studios.get('cash', best.buyer);
-    const value = Company.forRow(d, sub).value(year, seed);
+    const value = Company.forRow(d, sub).value(seed);
     const chance = Company.forRow(d, sub).saleChanceAt(best.bid, value);
     const draw = stream(seed, Purpose.companies, sub, year, 7).float();
     const sold = draw < chance;
@@ -213,9 +213,9 @@ describe('the sale-off: subsidiaries go up for sale before they go free', () => 
     d.studios.set('cash', sub, 0);
     d.studios.set('library', sub, 0);
     for (let k = 0; k < d.franchises.size; k++) if (d.franchises.get('studio', k) === sub) d.franchises.set('alive', k, 0);
-    expect(Company.forRow(d, sub).value(year, w.seed)).toBe(0);
+    expect(Company.forRow(d, sub).value(w.seed)).toBe(0);
     d.studios.set('owner', sub, st + 1);
-    expect(bestBuyerForStudio(d, sub, year, w.seed)).toBeNull();
+    expect(bestBuyerForStudio(d, sub, w.seed)).toBeNull();
     closeStudio(d, st, year, w.seed, 10, 0);
     const after = d.seal();
     expect(after.studios.get('closed', st)).toBeGreaterThan(0);

@@ -5,7 +5,7 @@
  * that need them, and links between kinds cost at most one pass over a table.
  */
 import { personName, studioName } from '../core/names.ts';
-import { seriesWear, familyOf } from './series.ts';
+import { seriesWear, familyOf, SEQUEL_LEAD } from './series.ts';
 import { KINDS } from '../actor/ambition.ts';
 import { GENRES, TYPES, topIndex } from '../actor/persona.ts';
 import { quote, standingBand, standingScore } from '../actor/standing.ts';
@@ -372,7 +372,7 @@ function franchises(w: World): Source {
       lead: named(id('lead'), (x) => nameOf(w, x)),
       leadId: ref(id('lead')),
       alive: { type: 'yes/no', get: (i) => s.get('alive', i) !== 0 },
-      wear: num((i) => Math.round(seriesWear(w, i, w.q + 6) * 10) / 10 || 0, 'how tired its audience is of weak films, its universe included: 0 is not at all, below 0 lowers the next opening'),
+      wear: num((i) => Math.round(seriesWear(w, i, w.q + SEQUEL_LEAD) * 10) / 10 || 0, 'how tired its audience is of weak films, its universe included: 0 is not at all, below 0 lowers the next opening'),
       affection: num((i) => round(s.get('affection', i), 1), 'what its films have left with the audience, against a typical film: below 0 means let down'),
       lastYear: num((i) => s.get('lastYear', i)),
       yours: yes((i) => s.get('playerOwned', i) !== 0, 'you own it'),

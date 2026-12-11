@@ -12,7 +12,7 @@ import { clamp } from '../core/util.ts';
 import { Purpose, stream } from '../core/rng.ts';
 import { drift, KINDS, nextDrive, type FilmKind, type Weights } from '../actor/ambition.ts';
 import { GENRES, legibility, topIndex } from '../actor/persona.ts';
-import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Standing } from '../actor/standing.ts';
+import { AFFECTION_DECAY, HEAT_KEEP, NOTORIETY_DECAY, PRESTIGE_DECAY, quote, reach, standingScore, type Norms, type Standing } from '../actor/standing.ts';
 import { buzzScore, narrativeBonus, CATEGORY_FRAUD_ADVANTAGE } from '../awards/awards.ts';
 import { agencyKind, agentCut, signUtility, type ClientFacts } from '../leverage/agents.ts';
 import { deathChance, retireChance } from '../life/mortality.ts';
@@ -237,7 +237,7 @@ export function life(d: WorldDraft, seed: number): void {
     // player, the floor for everyone else — then a missed payment renegotiates the term
     // once, and a second miss or the pay-by year repossesses. The player is not exempt.
     const spent = isPlayer ? spendingPaid(before, gross, pl.team) : 0;
-    const svc = serviceDebt(d, 'person', i, () => personProfile(d, i, year, seed, pl.id, pl.tendencies.latePayments), worldBooks(seed).interest, year, seed, isPlayer ? Math.max(0.1, spent) : Math.max(0.1, m.floor), pl.id);
+    const svc = serviceDebt(d, 'person', i, () => personProfile(d, i, seed, pl.id, pl.tendencies.latePayments), worldBooks(seed).interest, year, seed, isPlayer ? Math.max(0.1, spent) : Math.max(0.1, m.floor), pl.id);
     // A missed scheduled payment is a fact about the borrower, not just this loan: it counts
     // toward the player's tendency (game/tendencies.ts), so a miss that is later repaid still
     // costs on the next loan, where the dollar totals alone would forget it. One per year.
@@ -255,7 +255,7 @@ export function life(d: WorldDraft, seed: number): void {
       // An NPC in real trouble borrows to cover the shortfall, up to their own
       // history-based limit (game/debt.ts) — the same system as the player's Borrow action,
       // with the same negotiated term: the loan comes with a pay-by year.
-      const profNow = personProfile(d, i, year, seed, pl.id);
+      const profNow = personProfile(d, i, seed, pl.id);
       const lim = creditLimit(profNow);
       const need = Math.min(-p.get('cash', i), lim);
       if (need > 0.01) {
@@ -363,6 +363,17 @@ export function population(d: WorldDraft, seed: number): void {
   }
 }
 
+/** How widely a year's films landed (part-09 §9.12): the spread of their audience scores and of the log of their returns, and how closely the two moved together. Nothing with fewer than two films. */
+function spreadOf(landed: readonly (readonly [number, number])[]): Norms['spread'] | null {
+  const n = landed.length;
+  if (n < 2) return null;
+  const ma = landed.reduce((t, [a]) => t + a, 0) / n, mr = landed.reduce((t, [, r]) => t + r, 0) / n;
+  let va = 0, vr = 0, c = 0;
+  for (const [a, r] of landed) { va += (a - ma) ** 2; vr += (r - mr) ** 2; c += (a - ma) * (r - mr); }
+  const sa = Math.sqrt(va / (n - 1)), sr = Math.sqrt(vr / (n - 1));
+  return { audience: sa, roi: sr, link: sa > 0 && sr > 0 ? c / (n - 1) / (sa * sr) : 0 };
+}
+
 /** How far each year moves the norms toward that year's releases (§4.3). */
 const NORM_BLEND = 0.5;
 
@@ -410,12 +421,15 @@ export function worldTurn(d: WorldDraft, seed: number): void {
   const part = { weight: 0, critic: 0, notices: 0, seen: 0, audience: 0, perf: 0 };
   const helm = { films: 0, voice: 0, command: 0 };
   const rois: number[] = [];
+  /** Each release's audience score and the log of its return: how widely films land (Norms.spread). */
+  const landed: [number, number][] = [];
   const cast = d.cast;
 
   for (let film = 0; film < f.size; film++) {
     if (f.get('stage', film) !== STAGE.released || yearOf(f.get('release', film)) !== year) continue;
     filmsReleasedYear++;
     rois.push(f.get('roi', film));
+    if (f.get('roi', film) > 0) landed.push([f.get('audience', film), Math.log(f.get('roi', film))]);
     const gross = f.get('gross', film);
     const budget = f.get('budget', film);
     totalGrossYear += gross;
@@ -480,7 +494,10 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     rois.sort((a, b) => a - b);
     const medianRoi = (rois[(rois.length - 1) >> 1]! + rois[rois.length >> 1]!) / 2;
     const roi = move(was?.roi ?? medianRoi, medianRoi);
-    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), voice, command, crowd, roi } : { ...now, voice, command, crowd, roi });
+    const seen = spreadOf(landed);
+    const spread = seen && (was?.spread ? { audience: move(was.spread.audience, seen.audience), roi: move(was.spread.roi, seen.roi), link: move(was.spread.link, seen.link) } : seen);
+    const extra = { voice, command, crowd, roi, ...(spread ? { spread } : {}) };
+    d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), ...extra } : { ...now, ...extra });
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
@@ -546,7 +563,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // What the company keeps to make films: its own spend. A slate's reserve is held once, by the company that makes
     // it; a media group makes nothing itself and keeps no reserve (Company.operatingFloor).
     const payoutReserve = wb.reserveYears * Math.max(studioSpend[st] as number, startCash);
-    const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, pid);
+    const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, seed), wb.interest, year, seed, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, pid);
     const debtInterest = svc.interest;
     // Studio tech (game/tech.ts, user 2026-12-10): the world moves on — every tech
     // track decays each year, and the studio reinvests a share of its spare cash to keep
@@ -615,7 +632,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // What it owes is one net figure: borrowed principal plus any overdraft, less cash in hand. One test, so a
     // solvent studio whose cash covers its principal is never closed, and an overdraft and a
     // principal that each fit under the library but not together are not missed.
-    const { debt, worth, short } = studioShortfall(d, st, seed, year);
+    const { debt, worth, short } = studioShortfall(d, st, seed);
     // Insolvency de minimis (game/insolvency.ts): a shortfall that is dust relative to
     // the studio's own scale — under 1% of its operating floor — is not insolvency, so
     // a newborn blockbuster is not closed over a $7.5M residual on $1,500M of scale.
@@ -633,7 +650,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
           // the best buyer first, exactly as an NPC-owned one is below: a sale puts the price
           // in your pocket (company_sale.ts) instead of the lenders closing it. Only with no
           // buyer, or a refused sale, does it close.
-          const best = bestBuyerForStudio(d, st, year, seed);
+          const best = bestBuyerForStudio(d, st, seed);
           if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 5), { playerId: pid, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
         }
       } else if (owner >= 0 && s.get('cash', owner) >= short && worth > short
@@ -649,7 +666,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
         // it, the best NPC buyer gets its price-scaled chance through the one sale path (company_sale.ts). A sale
         // moves the whole company, debt included, to a buyer that values it more; only with no buyer, or a refused
         // sale, does it close.
-        const best = bestBuyerForStudio(d, st, year, seed);
+        const best = bestBuyerForStudio(d, st, seed);
         if (!best || transferStudio(d, st, best.buyer, year, stream(seed, Purpose.companies, st, year, 4), { playerId: pid, cause: -1, seed, failing: !best.alternative }) !== 'sold') closeStudio(d, st, year, seed, debt, worth);
       }
     }
