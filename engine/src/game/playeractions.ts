@@ -1800,8 +1800,9 @@ export function playerActions(w: World, budget: number | null = null, source: st
       if (!directs) {
         for (const writer of [i, ...writersFor(w, film)]) if (w.films.get('writer', film) !== writer) out.push(new OwnerScriptNote(film, writer));
       }
-      // Only a project still in development can change director (fireBlocked).
-      if (!directs && stage === STAGE.development) {
+      // Only a project still in development, with a director to sack, can change director (fireBlocked):
+      // one still waiting for its director has nobody to fire or replace.
+      if (!directs && stage === STAGE.development && w.films.get('director', film) >= 0) {
         out.push(new OwnerFireDirector(film));
         for (const dir of (hires ??= directorsForHire(w, 5))) out.push(new OwnerReplaceDirector(film, dir));
       }

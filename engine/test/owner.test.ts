@@ -208,6 +208,19 @@ describe('owner script note', () => {
 });
 
 describe('owner firing and replacing a director', () => {
+  // Fuzz bad-text: a project still waiting for its director was offered "Fire undefined undefined from ...".
+  it('a project with no director yet offers no fire or replace', () => {
+    const { g, studio } = ownedGame();
+    const { g: g2, film } = devFilm(g, studio);
+    const d = new WorldDraft(g2.state);
+    d.films.set('director', film, -1);
+    const g3 = Game.load(toSave(d.seal()));
+    const ids = g3.availableActions().map((a) => a.id);
+    expect(ids.some((id) => id === `owner:fire:${film}` || id.startsWith(`owner:replace:${film}:`))).toBe(false);
+    expect(ids).toContain(`owner:kill:${film}`);
+    for (const a of g3.availableActions()) expect(a.label).not.toMatch(/undefined/);
+  });
+
   it('a troubled project fires on the same chance and event as the quarterly loop', () => {
     const { g, studio } = ownedGame();
     const { g: g2, film, director } = devFilm(g, studio);

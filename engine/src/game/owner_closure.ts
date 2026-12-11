@@ -1,5 +1,5 @@
 /**
- * Voluntary owner closure (iteration-log 2026-12-10, replacing the rejected divestiture):
+ * design/companies-plan.md §4.5 — voluntary owner closure (iteration-log 2026-12-10, replacing the rejected divestiture):
  * an NPC owner — a studio or a media group, kind 5 — can close one of its own subsidiaries
  * when that subsidiary is a chronic loser, instead of carrying it forever via covers and
  * rescues or waiting for insolvency. At closure the parent DECIDES:
@@ -37,6 +37,7 @@
 import { clamp } from '../core/util.ts';
 import { Purpose, stream, type Rng } from '../core/rng.ts';
 import { isOpen, ownerOf } from '../studio/companies.ts';
+import { addCash, setCash } from './cash.ts';
 import { Company } from './company.ts';
 import { isPlayerOwned, playerControls, studioActors } from './company_sale.ts';
 import { writeOffDebt } from './debt.ts';
@@ -332,8 +333,8 @@ export function closeSubsidiary(d: WorldDraft, st: number, owner: number, year: 
     assumed = assumeLoan(d, st, parent);
     const cash = s.get('cash', st);
     if (cash !== 0) {
-      s.set('cash', parent, s.get('cash', parent) + cash);
-      s.set('cash', st, 0);
+      addCash(d, 'studio', parent, cash);
+      setCash(d, 'studio', st, 0);
     }
   }
   s.set('owner', st, 0);
@@ -349,7 +350,7 @@ export function closeSubsidiary(d: WorldDraft, st: number, owner: number, year: 
     s.set('debtReneg', st, 0);
   } else {
     writeOffDebt(d, 'studio', st);
-    s.set('cash', st, 0);
+    setCash(d, 'studio', st, 0);
   }
   s.set('closed', st, year);
   const r1 = (x: number): number => Math.round(x * 10) / 10;

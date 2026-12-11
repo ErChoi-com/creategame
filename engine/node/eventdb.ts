@@ -48,7 +48,8 @@ const DETAILS: Readonly<Record<string, Detail>> = { franchise_sold: SALE, buyout
 const ALL = [SALE, FILM_SALE, OFFER, RELEASE];
 
 /** The cast entry of a `released` event, by position (production.ts). Older releases stop before `bonus`. */
-const CAST_COLS = ['person', 'billing', 'part_type', 'notices', 'performance', 'fee', 'flags', 'heat_delta', 'bonus'] as const;
+// `points` is the back-end points a cast member held (production.ts release, index 9, only when held).
+const CAST_COLS = ['person', 'billing', 'part_type', 'notices', 'performance', 'fee', 'flags', 'heat_delta', 'bonus', 'points'] as const;
 
 const q = (name: string) => `"${name}"`;
 /** The columns of a detail table that hold a data key. `cast` holds the number of cast rows. */
@@ -179,7 +180,8 @@ function castRows(db: Db): Map<number, number[][]> {
   const out = new Map<number, number[][]>();
   for (const r of db.prepare('SELECT * FROM release_cast ORDER BY event, pos').all()) {
     const entry: number[] = [];
-    for (const c of CAST_COLS) { if (r[c] === null) break; entry.push(Number(r[c])); }
+    // A column an older database never had reads as undefined: the entry simply ends there, as at a null.
+    for (const c of CAST_COLS) { if (r[c] === null || r[c] === undefined) break; entry.push(Number(r[c])); }
     const id = Number(r.event);
     const list = out.get(id);
     if (list) list.push(entry); else out.set(id, [entry]);

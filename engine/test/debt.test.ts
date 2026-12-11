@@ -8,7 +8,7 @@ import { Game } from '../src/game/game.ts';
 import { WorldDraft } from '../src/game/draft.ts';
 import { life, worldTurn } from '../src/game/yearly.ts';
 import { slate } from '../src/game/market.ts';
-import { borrow, borrowRate, chargeInterest, creditLimit, decodeRate, historyFactor, negotiateLoan, negotiateTerm, personProfile, planAcquisitionBorrow, repossess, repay, serviceDebt, writeOffDebt, studioProfile, type DebtProfile } from '../src/game/debt.ts';
+import { borrow, borrowRate, chargeInterest, creditLimit, decodeRate, RATE_MAX, historyFactor, negotiateLoan, negotiateTerm, personProfile, planAcquisitionBorrow, repossess, repay, serviceDebt, writeOffDebt, studioProfile, type DebtProfile } from '../src/game/debt.ts';
 import { companyBidUncapped } from '../src/game/company_sale.ts';
 import { studioTendencies } from '../src/studio/tendencies.ts';
 import { STUDIO_KINDS } from '../src/studio/studios.ts';
@@ -247,7 +247,12 @@ describe('studios and NPCs borrow on the same system', () => {
     d.studios.set('debtDue', st, year + 10);
     worldTurn(d, 7);
     expect(d.studios.get('cash', st)).toBeGreaterThan(0);
-    expect(d.studios.get('debt', st)).toBeGreaterThan(0);
+    // Not busted: still open, no default on its record. Lenders come before dividends now
+    // (yearly.ts DEBT_SERVICE_RESERVE_FRACTION), so cash above a quarter of the reserve
+    // repays the principal instead of the loan sitting untouched.
+    expect(d.studios.get('closed', st)).toBe(0);
+    expect(d.studios.get('debtDefaults', st)).toBe(0);
+    expect(d.studios.get('debt', st)).toBeLessThan(floor / 4);
   });
 
     it('an NPC person in trouble borrows to cover the shortfall', () => {
@@ -378,9 +383,9 @@ describe('loan terms and scheduled repayment', () => {
 
   it('rate and term vary by borrower: a clean high-standing borrower pays less, for longer, than a defaulted low-standing one', () => {
     // Exact formulas (game/debt.ts):
-    //   rate = baseRate × (1 + 0.5×utilisation + 0.25×defaults + 0.5×bankruptcies
-    //                     + 0.02×latePayments (capped at 10) − 0.2×clean − 0.2×standing/100),
-    //          clamped to [0.03, 0.30]; utilisation = amount / (creditLimit + currentDebt);
+    //   rate = baseRate × (1 + 0.5×utilisation + 0.5×defaults + 1.5×bankruptcies
+    //                     + latePaymentRateAdd − 0.2×clean − 0.2×standing/100),
+    //          clamped to [RATE_MIN, RATE_MAX]; utilisation = amount / (creditLimit + currentDebt);
     //          clean = 1 when borrowed > 0 and repaid/borrowed ≥ 0.9.
     //   years = clamp(5 + round(10×utilisation) + 5×clean − 2×defaults − 4×bankruptcies, 5, 20).
     //   negotiateLoan agrees rate and term together at borrowing time; borrow() stores both.
@@ -390,7 +395,8 @@ describe('loan terms and scheduled repayment', () => {
     const defaultedRate = borrowRate(defaulted, 5, BASE_RATE);
     expect(cleanRate).toBeLessThan(defaultedRate);
     expect(cleanRate).toBeCloseTo(0.04, 2);
-    expect(defaultedRate).toBeCloseTo(0.148, 2);
+    // Two defaults and a bankruptcy: the steepened punishment puts it at the distressed ceiling.
+    expect(defaultedRate).toBe(RATE_MAX);
     expect(negotiateTerm(clean, 5).years).toBe(11);
     expect(negotiateTerm(defaulted, 5).years).toBe(7);
     // The same pair, agreed together in one negotiateLoan call.

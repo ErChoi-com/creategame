@@ -63,7 +63,7 @@ export const AREAS: Area[] = [
     keywords: ['leverage', 'favour', 'favor', 'agent', 'deal', 'negotiation', 'fee', 'holdout', 'indispensable', 'package'],
     paths: ['callback/engine/leverage/', 'engine/src/leverage/'],
     design: [D + 'part-06-leverage.md'],
-    testWords: ['leverage', 'deals', 'multi_picture', 'package_offer'],
+    testWords: ['leverage', 'deals', 'multi_picture', 'package_offer', 'npc_points'],
     check: [
       { kind: 'play-mcp', use: 'debug_explain {topic:"negotiation", fee:<m>, budget:<m>}', for: 'the negotiation odds and what moves them' },
       { kind: 'play-mcp', use: 'look {detail:true}', for: 'which leverage actions are open or blocked, and why' },
@@ -75,7 +75,7 @@ export const AREAS: Area[] = [
     keywords: ['studio', 'tendencies', 'risk', 'taste', 'relationship', 'business', 'greenlight'],
     paths: ['callback/engine/studio/', 'callback/engine/simulation/_relationships.py', 'engine/src/studio/'],
     design: [D + 'part-08-the-studio.md'],
-    testWords: ['studios', 'companies', 'company', 'studio_economy', 'overhead', 'trends', 'genre_studio', 'tendencies', 'relationships', 'owner', 'money_audit', 'film_sale', 'bankruptcy'],
+    testWords: ['studios', 'companies', 'company', 'studio_economy', 'overhead', 'trends', 'genre_studio', 'tendencies', 'relationships', 'owner', 'money_audit', 'film_sale', 'bankruptcy', 'tech'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"studio", id:<id>}', for: 'one studio\'s tendencies, slate and director jail' },
     ],
