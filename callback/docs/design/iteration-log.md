@@ -1203,3 +1203,29 @@ price-scaled chance.
   test's dated comment, with stars runaway/collapse and Prestige/Affection creep still standing;
   and the new bankruptcy.test.ts needed a `bankruptcy` testWord in mcp/dev/repo_map.ts, or
   mcp_dev_map.test.ts fails it as an orphan.
+
+## 2026-12-11 — merge to main, and the tech poverty trap
+
+`feature/owner-closure` and `fix/bankruptcy-cleanout` merged into main. Owner-closure is the later version of
+the same work, so its code won every conflict; bankruptcy-cleanout kept its tests, this log's entry above and its
+doc corrections, and the dead `TableDraft.bump()` is gone again.
+
+What the branches shipped failing, and the fixes:
+- Tests out of step with the branch's own rules (slateHealthFloor removed for greenlightExpected; techFactor's
+  budget argument; the steepened default rate; lenders-first service repaying principal). Rewritten to the rules.
+- The release log's points value (NPC backend points) had no `release_cast` column: added, old databases read.
+- "Fire undefined undefined" on a project still waiting for its director (fuzz): fire/replace listed only with one.
+- owner_closure.ts wrote cash around game/cash.ts; it goes through the one writer now.
+
+**The tech poverty trap (studio-economy-plan §5 health checks).** Seed 3: one group-owned studio held tech 1.00
+and 0.89 of the year's box office by the last decade (gross_hhi 0.25 to 0.78) while every independent's tech
+decayed to about 0.05. Cause: a studio reinvested only out of cash above its full payout reserve, which in
+practice only a studio a cash-hoarding group feeds ever has; everyone else decayed, performed below budget,
+earned less and fell further. Bisected: no decay, or tech neutral, each clears the concentration. Fix
+(yearly.ts): keeping distribution and production current is a cost of doing business, senior to dividends like
+debt service, so it draws on cash above the same quarter-reserve cushion. Six small worlds, before → after:
+gross_hhi fails 2 → 1, stars collapse 2 → 0, mid-studio cash runaway 4 → 2.
+
+**Still open, not tuned:** group and streamer cash run away (6 and 5 of 6 worlds). Money reaches them and nothing
+spends it: a group makes no films, an independent streamer keeps its own cash. That is a missing sink, a design
+question for the economy, not a number to nudge. Franchises alive also grow 1.5× over a run in 3 of 6 worlds.

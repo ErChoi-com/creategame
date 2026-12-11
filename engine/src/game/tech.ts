@@ -89,7 +89,7 @@ export function investTech(d: WorldDraft, studio: number, amount: number): numbe
  * parent has no excess anyway — but groups are the case that matters: they hold
  * the cash. Returns the $M actually spent.
  */
-export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, payoutReserve: number, seed: number): number {
+export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, reserve: number, seed: number): number {
   const s = d.studios;
   const subs: number[] = [];
   for (let i = 0; i < s.count; i++) {
@@ -105,7 +105,7 @@ export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, payout
   // from new tech: the insolvency de minimis draws the line.
   const eligible = subs.filter((sub) => studioShortfall(d, sub, seed).short <= insolvencyDeMinimis(Company.forRow(d, sub).startCash));
   if (eligible.length === 0) return 0;
-  let budget = TECH_INVEST_SHARE * Math.max(0, s.get('cash', studio) - payoutReserve);
+  let budget = TECH_INVEST_SHARE * Math.max(0, s.get('cash', studio) - reserve);
   const given = new Map<number, number>();
   let spent = 0;
   // Proportional rounds: each round splits what is left by weight among the
@@ -140,7 +140,7 @@ export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, payout
 /**
  * One year's tech step for a studio (yearly.ts, after debt service, before the
  * payout): every track decays, then the studio reinvests a share of its excess cash
- * above the payout reserve — capped at a share of its kind starting cash a year, and
+ * above `reserve`, the operating cushion it keeps (yearly.ts: the same quarter-reserve debt service keeps) — capped at a share of its kind starting cash a year, and
  * at what it still needs to reach full tech on all four tracks. A rich studio stays
  * sharp; a studio with no excess cash falls behind a little more every year. Then
  * the studio allocates to its subsidiaries (allocateTechToSubsidiaries, user
@@ -148,12 +148,12 @@ export function allocateTechToSubsidiaries(d: WorldDraft, studio: number, payout
  * starves the other when the parent is cash-rich, and a cash-poor parent spends
  * little on either. Returns the $M actually spent, deducted from the studio's cash here.
  */
-export function techYearStep(d: WorldDraft, studio: number, payoutReserve: number, seed: number): number {
+export function techYearStep(d: WorldDraft, studio: number, reserve: number, seed: number): number {
   const s = d.studios;
   for (const track of TECH_TRACKS) s.set(track, studio, s.get(track, studio) * TECH_DECAY);
   const startCash = Company.forRow(d, studio).startCash;
   const scale = techFullCost(startCash);
-  const excess = Math.max(0, s.get('cash', studio) - payoutReserve);
+  const excess = Math.max(0, s.get('cash', studio) - reserve);
   const need = TECH_TRACKS.reduce((a, t) => a + Math.max(0, (1 - s.get(t, studio)) * scale), 0);
   const invest = Math.min(TECH_INVEST_SHARE * excess, TECH_INVEST_CAP_SCALE * startCash, need);
   let spent = 0;
@@ -163,7 +163,7 @@ export function techYearStep(d: WorldDraft, studio: number, payoutReserve: numbe
   }
   // Parent allocation runs after own investment, from the cash that remains: the
   // group's own tracks are maintained first, its subsidiaries are lifted second.
-  return spent + allocateTechToSubsidiaries(d, studio, payoutReserve, seed);
+  return spent + allocateTechToSubsidiaries(d, studio, reserve, seed);
 }
 
 /** What the player InvestTech action spends from a studio's cash: half its kind starting cash. */

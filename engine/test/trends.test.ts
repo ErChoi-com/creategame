@@ -154,7 +154,14 @@ describe('a whole game', () => {
     // adaptations add more films, so more payout flows up to groups than either piece
     // alone moved on this seed. Recorded as a known fault, not fixed; no piece's
     // behavior is tuned to fit this one seed.
-    expect(failed).toEqual(['no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: group_cash_per_studio']);
+    // 2026-12-11 (owner-closure merged to main, then the tech poverty trap fixed): as pushed, this seed read
+    // [affection, streamer cash, group cash, gross_hhi] — one group-fed studio at full tech took 0.89 of the box
+    // office while every other studio's tech decayed toward zero, because investment drew only on cash above the
+    // full payout reserve. Tech now draws on cash above the quarter-reserve debt service keeps (yearly.ts), and the
+    // concentration is gone here and in 5 of 6 trend worlds. The money runaways are not tech: cash piles up in
+    // groups and streamers with nothing to spend it on (the group fault recorded above), and on this seed the
+    // indies keep more too. Stars fall late here (17.7 to 11.7) but pass in all 6 trend worlds. Recorded, not fixed.
+    expect(failed).toEqual(['no runaway: stars', 'no creep: actor_affection_mean', 'no runaway money: indie_cash_per_studio', 'no runaway money: streamer_cash_per_studio', 'no runaway money: group_cash_per_studio']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

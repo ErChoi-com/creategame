@@ -534,12 +534,16 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const svc = serviceDebt(d, 'studio', st, () => studioProfile(d, st, year, seed), wb.interest, year, seed, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, pid);
     const debtInterest = svc.interest;
     // Studio tech (game/tech.ts, user 2026-12-10): the world moves on — every tech
-    // track decays each year, and the studio reinvests a share of its excess cash above
-    // the payout reserve to keep up. A rich studio stays sharp; a studio with no excess
-    // falls behind a little more every year. The spend comes before the payout, so
-    // investment competes with dividends: money a studio puts into tech is money its
-    // owner does not take out this year.
-    const techInvested = techYearStep(d, st, payoutReserve, seed);
+    // track decays each year, and the studio reinvests a share of its spare cash to keep
+    // up. Keeping its distribution and production current is a cost of doing business,
+    // senior to dividends like debt service above, so it draws on cash above the same
+    // quarter-reserve operating cushion, not above the full payout reserve. Above the
+    // full reserve, only a studio already rich (in practice, one a cash-hoarding group
+    // feeds) ever invested: every other studio's tech decayed toward zero, its films
+    // performed below their budget, it earned less, and one group's studio took ~90% of
+    // the box office by the last decade (trends gross_hhi 0.25 to 0.78, 2026-12-11).
+    // A studio with no spare cash still falls behind, which is the point of the decay.
+    const techInvested = techYearStep(d, st, DEBT_SERVICE_RESERVE_FRACTION * payoutReserve, seed);
     // Lever 4 (borrowing-cycle fix, 2026-12-10; floored at 0.5 in round 3): the payout
     // share itself is scaled down by the debt the studio still carries AFTER service
     // (studio/books.ts payoutDebtFactor) — a dividend covenant, so an indebted studio
