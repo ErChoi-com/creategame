@@ -1059,6 +1059,72 @@ Greenlight: each quarter the studio judges the package (named cast bankability, 
 standing, genre heat) against difficulty, weighted by its tendencies. `slate()` should use the same
 judgement later, as its own step, because it changes every world.
 
+### 15.5a Studio goals (user 2026-12-12)
+
+"Different studios can have different goals and different ways of getting there." A company is in the
+business for four things, in its own mix (`studio/goals.ts`, `game/studio_goals.ts`):
+
+- **money**: what its films return;
+- **acclaim**: what critics make of them;
+- **reach**: how many people see them;
+- **series**: keeping stories going.
+
+**The mix.** Its kind sets the base:
+- an indie house: money and acclaim
+- a prestige house: mostly acclaim
+- a blockbuster machine: reach and series
+- a streamer: mostly reach
+- a mid-major: mostly money
+- a media group: money first, the rest evenly
+
+Its own culture moves each goal from half to half again as much, so two houses of a kind can care three times
+as much as each other about one goal. The goals are four more culture traits (`gMoney`…`gSeries`,
+`studio/tendencies.ts CULTURE`). Heads therefore pull them toward their own style. Boards hire heads who share
+their owner's. A new owner replaces a head whose goals are far from its own.
+
+**One rule.** A film's outcome is read on each goal in the world's own spreads (`goalScores`), against the
+typical release, as `Norms.goals` measures it each year:
+
+| Goal | What is measured | Against the typical release |
+|---|---|---|
+| money | log of its return | median return |
+| acclaim | its reviews | typical review, over the spread of reviews |
+| reach | log of its gross | mean, over its spread |
+| series | whether it carries a series, then how loved it is | how common a series film is |
+
+A studio weighs these by how much more or less than the typical studio *of its own kind* it cares
+(`goalLean`, against `Norms.goals.mean[kind]`). The engine already prices what such a studio gets from a review
+or a series, and the kind's habits (what films it makes, how big) already follow its kind's goals, so only the
+difference is new. Measured against all studios, a blockbuster machine overrated every film it made and made
+worse ones (sim 2026-12-12). That lean multiplies what the film's money is to the studio: `goalValue`, money
+× e^(lean). A loss on a film it is glad of is divided by the same factor instead.
+
+**Different ways of getting there** come out of that one rule. Nothing is scripted per goal.
+
+- *What it makes.* Each slate's mix of film kinds and its genre pick lean by what each kind and genre usually
+  does for the goals the studio cares about more than most (`Norms.goals.kinds`, `.genres`, measured
+  yearly). A genre with few releases in a year is pulled toward zero in proportion to how noisy its mean is
+  against how far genres truly differ (empirical-Bayes shrinkage), so one lucky drama does not turn a slate. A prestige-minded house makes more prestige pictures and dramas. A reach-minded one makes bigger,
+  wider films.
+- *What it pays.* A finished film's worth to a bidder (`film_sale.ts worthTo`), and so every bid, every
+  keep-or-sell, and every added part (§14.11), is that worth as the studio's goals value it. A series-minded
+  rival bids more for a series (`series_worth.ts universeValue`). Its owner makes the next film on a weaker
+  return (`market.ts planSequel`, and `seriesWorth` with it).
+- *When it opens.* A house that cares for reviews dates a film it expects critics to like late, where awards
+  voters remember it, and one it does not early (`release_dates.ts`).
+- *How it is judged.* `goalVerdict` (−1 to 1) is its usual return against what it owes, and its Prestige,
+  reach and series records (`usualReach`, `usualSeries`) against its kind's peers (`Norms.goals.records`),
+  weighed by the goals of whoever judges. Three things read it:
+  - the greenlight's confidence;
+  - the head's Heat and Prestige, and the board's firing;
+  - the owner's backing of its slate and the payout it takes (by the owner's goals).
+
+**The downsides stay real.** Cash, credit, debt and insolvency read money alone. A house that chases reviews
+on films that lose money keeps its head and its owner's backing only while that owner shares its goals, and
+keeps making films only while its cash, library and credit last.
+
+Not built: an NPC studio's own awards campaign (only people campaign, §4.11).
+
 ### 15.6 Crew (user 2026-11-21)
 
 Cinematographer, editor, composer, production designer, first AD. Crew uses the same rules as cast:

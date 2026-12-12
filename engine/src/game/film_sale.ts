@@ -27,7 +27,10 @@ import { addCash, earn } from './cash.ts';
 import { decodeRate } from './debt.ts';
 import type { WorldDraft } from './draft.ts';
 import { player, pushItem } from './inbox.ts';
-import { backEndOf, datedWindow, filmRentals, receptionBasis, SCREENING_SPREAD, type ReceptionBasis } from './production.ts';
+import { backEndOf, filmRentals, receptionBasis, SCREENING_SPREAD, type ReceptionBasis } from './production.ts';
+import { datedWindow } from './release_dates.ts';
+import { goalValue } from '../studio/goals.ts';
+import { leanOf } from './studio_goals.ts';
 import { techFactor, techRightsBonus } from '../studio/tech.ts';
 import { studioTechForRelease } from './tech.ts';
 import { FILM_FLAGS, paidYourself, STAGE, titleOf, yearOf, type World } from './world.ts';
@@ -47,7 +50,8 @@ export function finished(d: WorldDraft, seed: number, film: number): Finished {
 /**
  * What a finished film is worth to studio `st`, read through its own screening (`read`, a draw in quality points):
  * the opening the town would expect at its marketing, the run its read of the audience suggests, its share of that
- * gross less the marketing, merchandise, and what the film would add to its library over the years.
+ * gross less the marketing, merchandise, and what the film would add to its library over the years; and that money
+ * as the studio's goals value it (studio/goals.ts goalValue, design/open-calendar-redesign.md §15.5a).
  */
 export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x: Finished, read: number): number {
   const kind = d.studios.get('kind', st);
@@ -75,7 +79,10 @@ export function worthTo(d: WorldDraft, seed: number, film: number, st: number, x
   // The buyer pays the people's points too.
   const backEnd = backEndOf(d, film, gross, filmRentals(d, seed, film, { gross, audience, rightsShare, marketing: 0 }).merch);
   const lib = libraryGain(seed, kind, theatrical, quality, audience, critic, d.films.get('franchise', film));
-  return rentals - backEnd + libraryWorth(seed, lib);
+  // What that money is to this studio, by its goals (§15.5a): a house in the business of reviews, of reach or of series
+  // makes more of a film that brings them, and less of one that does not.
+  const lean = leanOf(d, seed, st, { roi: 0, critic, gross, audience, series: d.films.get('franchise', film) >= 0 });
+  return goalValue(rentals - backEnd + libraryWorth(seed, lib), lean);
 }
 
 /** What a year of waiting costs an owner: its own loan's rate while it owes, else what money earns in this world. */

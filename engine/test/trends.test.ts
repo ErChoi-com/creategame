@@ -222,7 +222,14 @@ describe('a whole game', () => {
     // Prestige still drifts down and now fails in 6 of 6 (was 4), prestige-studio cash fails in 2 of 6 (was 0), mid cash
     // passes in 6 of 6 (was 5). Owner HHI and the largest chain fail in 1 of 6 each. On this seed the extra billed parts
     // make more stars and lift Prestige late, and ownership ends more concentrated.
-    expect(failed).toEqual(['no runaway: franchises_alive', 'no runaway: stars', 'no creep: actor_heat_mean', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean', 'no creep: director_craft_mean', 'no runaway money: blockbuster_cash_per_studio', 'no concentration: parent_hhi', 'no concentration: largest_chain']);
+    // 2026-12-12 (studio goals, open-calendar §15.5a: each company weighs money, acclaim, reach and series in its own mix,
+    // and its slate, its bids, its added parts, its sequels, its release dates, its board and its owner read them):
+    // across six worlds live series fail "no runaway" in 2 of 6 (was 5), prestige-studio cash in 1 of 6 (was 2) and
+    // director craft in 0 of 6 (was 2); stars fail in 3 of 6 (was 1) and blockbuster cash in 3 of 6 (was 2). Owner HHI
+    // fails in 1 of 6 (as before), but that world consolidates hard enough to fail the mean. Actor Prestige and Affection
+    // still drift down in 6 of 6. On this seed live series, Heat, director craft, blockbuster cash and ownership now
+    // pass, and stars still run away.
+    expect(failed).toEqual(['no runaway: stars', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

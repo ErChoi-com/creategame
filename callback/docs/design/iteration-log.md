@@ -1493,3 +1493,50 @@ market.ts studioAddsParts; the rewrite rules moved to game/rewrite.ts.
 - A medium world now logs about 627 events a year (under 550 before): each film with added parts logs its rewrite. The event
   budget is raised 550 → 650 (test/budget.test.ts). The rewrite's history line no longer says "the parts you added".
 Still open: studios add for the same reasons, so how often varies little by company.
+
+## 2026-12-12 — studios with their own goals
+
+The user asked that different studios can have different goals and different ways of getting there.
+open-calendar §15.5a. Each company weighs four goals in its own mix: money, acclaim, reach and series. Its kind
+sets the base, and four new culture traits (`gMoney`…`gSeries`) move each goal from half to half again as much.
+Heads and owners move those traits like the rest of the culture. One rule (studio/goals.ts) reads a film's outcome
+on each goal in the world's own spreads. A studio weighs those readings by how far its mix stands from the typical
+studio of its kind, and that lean multiplies what the film's money is worth to it. The places that read it:
+- the slate's film kinds and genres;
+- bids, keep-or-sell and added parts (film_sale.ts worthTo);
+- what a series is worth and when to make the next film;
+- release dates;
+- the greenlight's confidence;
+- the head's standing and firing;
+- the owner's backing and payout (`goalVerdict`).
+
+Cash, credit and insolvency still read money alone. The release calendar moved out of production.ts into
+game/release_dates.ts.
+- **First run: blockbuster machines made fewer, worse films.** The lean was measured against the typical studio of
+  any kind, and a blockbuster's reach and series scores are high by construction. Every film it made looked better
+  to it than it was. Now the lean is measured against its own kind's typical mix, and its non-money record against
+  its kind's peers.
+- **The family-genre test failed** (a family-minded house made 8 family films to a dry one's 4). The per-genre means
+  were noisy in a year with few releases of a genre. They are now shrunk toward zero by how noisy they are against
+  how far genres really differ (empirical Bayes). That gives 9 vs 3, as before.
+- Six medium worlds (20 years, seeds 2112/7/3/11/42/99): companies that lean to one goal get it, each at a cost.
+  - Acclaim-leaners get the best reviews in every kind (prestige 53.3 against money-leaners' 49.7).
+  - Reach-leaners get the biggest grosses (blockbuster $116.6M).
+  - Series-leaners make the most sequels and are the poorest blockbusters and streamers.
+  - Money-leaners hold the most cash at mid-majors, prestige houses and blockbusters, with worse reviews, and more of
+    their heads are fired at indies and streamers.
+  - No goal wins everywhere.
+- Trends against the last commit, six medium worlds:
+  - live series fail "no runaway" in 2 of 6 (was 5);
+  - prestige-studio cash fails in 1 of 6 (was 2);
+  - director craft fails in 0 of 6 (was 2);
+  - stars fail in 3 of 6 (was 1);
+  - blockbuster cash fails in 3 of 6 (was 2);
+  - owner HHI fails in 1 of 6 (as before), but that world consolidates hard enough to fail the mean.
+
+  Actor Prestige and Affection still drift down in 6 of 6. Speed is unchanged.
+
+Not built:
+- an NPC studio's own awards campaign;
+- a holder's asking price does not read its goals;
+- a reach-minded house does not tilt its budgets within a kind.

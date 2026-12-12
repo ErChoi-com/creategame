@@ -2,11 +2,11 @@
  * companies-plan §3.1 (studio heads) and open-calendar-redesign §15.5 (studio tendencies): every company is run by a
  * real person from the producers and executives (ROLE.producer), and over the years its culture drifts toward how
  * that person likes to work: how much risk it takes, how much it leans on stars, how often and how hard it gives
- * notes, how hard it pushes marketing and how much of the gross its distribution keeps (studio/tendencies.ts CULTURE).
- * Each year, after the books:
+ * notes, how hard it pushes marketing and how much of the gross its distribution keeps, and what it is in the business
+ * for (its goals, §15.5a) (studio/tendencies.ts CULTURE). Each year, after the books:
  * - a head who died or retired leaves, and a closed company's head with it;
- * - the studio's results make the head hot or cold (Heat and Prestige, as a lead's are);
- * - a board fires a head over losses, with grace for a new one, at its own patience;
+ * - how the studio does at its goals makes the head hot or cold (Heat and Prestige, as a lead's are);
+ * - a board fires a head over its goals going unmet, with grace for a new one, at its own patience;
  * - a new owner replaces the head it inherited more often the further their styles are apart;
  * - an empty chair is filled from a shortlist: track record and fit, and a head running another company leaves it
  *   only for better pay, against their own loyalty;
@@ -26,6 +26,7 @@ import { setStat } from './stats.ts';
 import { livingWith } from './identity.ts';
 import { FLAG, ROLE } from './world.ts';
 import type { WorldDraft } from './draft.ts';
+import { goalVerdict } from './studio_goals.ts';
 
 /** What a studio chief is paid a year, as a share of what the company runs (its films and everything under it):
  * about 1%, so a chief whose studio spends $2B a year earns about $20M, as the major studios' chairs do. Each
@@ -58,13 +59,6 @@ export function headOf(s: { get(name: 'head', row: number): number }, studio: nu
 /** How far apart two styles are: the mean gap over the six traits, 0 (alike) to 1. */
 function distance(a: readonly number[], b: readonly number[]): number {
   return a.reduce((sum, x, i) => sum + Math.abs(x - (b[i] ?? 0)), 0) / a.length;
-}
-
-/** How a company is doing for whoever runs it, -1 to 1: its usual return on films against a bar. 0 when it has no
- * record (no release yet, or a media group, which makes none). */
-function results(d: WorldDraft, studio: number, bar: number): number {
-  const roi = d.studios.get('usualRoi', studio);
-  return roi === 0 ? 0 : Math.tanh(2 * (roi - bar));
 }
 
 /** A head's standing, 0 to 100: what a board reads as their track record and what their pay follows. */
@@ -136,18 +130,20 @@ class HeadsYear {
     const { d, seed, year } = this;
     const head = headOf(d.studios, st);
     if (head < 0) return;
-    // A name is made against rivals: the head's Heat and Prestige follow how the studio does against the world's
-    // usual return (norms.roi). Scored against the cost of money instead, nearly every head of a profitable industry
-    // only ever rose, to Prestige 90 and more (seed 2112, 2026-12-11). A board fires over real losses: against what
-    // money costs.
+    // A name is made against rivals, at what the studio is in the business for (game/studio_goals.ts goalVerdict, §15.5a):
+    // the head's Heat and Prestige follow how the studio does at its own goals, its money against the world's usual
+    // return (norms.roi). Scored against the cost of money instead, nearly every head of a profitable industry only ever
+    // rose, to Prestige 90 and more (seed 2112, 2026-12-11). A board fires over its goals going unmet, its money against
+    // what money costs: a house in the business of reviews keeps a head whose acclaimed films lose money, as long as
+    // it can pay for them, and one in the business of money does not.
     const usual = d.field('norms')?.roi;
-    const rivals = usual ? results(d, st, usual) : 0;
+    const rivals = usual && d.studios.get('usualRoi', st) !== 0 ? goalVerdict(d, seed, st, usual) : 0;
     if (rivals !== 0) {
       setStat(d, head, 'heat', d.people.get('heat', head) * HEAT_KEEP.lead + HEAT_PER_YEAR * rivals);
       setStat(d, head, 'prestige', d.people.get('prestige', head) * PRESTIGE_DECAY + PRESTIGE_PER_YEAR * rivals);
     }
     const tenure = year - d.studios.get('headSince', st);
-    const loss = Math.max(0, -results(d, st, 1 + worldBooks(seed).interest));
+    const loss = d.studios.get('usualRoi', st) === 0 ? 0 : Math.max(0, -goalVerdict(d, seed, st, 1 + worldBooks(seed).interest));
     const fire = loss * loss * (1 - Math.exp(-tenure / 2)) * between(seed, st, SALT.patience, PATIENCE);
     const owner = ownerOf(d.studios, st);
     const bought = owner >= 0 && d.studios.get('since', st) === year && tenure > 0;

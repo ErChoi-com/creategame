@@ -34,33 +34,31 @@ describe('dividends to outside shareholders (game/yearly.ts)', () => {
   });
 });
 
-describe('a parent backs a studio by its returns (studio/companies.ts parentBacking)', () => {
-  it('gives more to a studio whose films earn past the cost of money, half on trust to one with no record', () => {
-    const hurdle = 1.06;
-    expect(parentBacking(1000, 0, hurdle)).toBeCloseTo(500, 9);
-    expect(parentBacking(1000, hurdle, hurdle)).toBeCloseTo(500, 9);
+describe('a parent backs a studio by how it does at the parent\'s goals (studio/companies.ts parentBacking)', () => {
+  it('gives more to a studio doing better by its owner, half on trust to one with no record', () => {
+    expect(parentBacking(1000, 0)).toBeCloseTo(500, 9);
     let last = 0;
-    for (const roi of [0.3, 0.7, 0.9, 1.1, 1.5, 3]) {
-      const b = parentBacking(1000, roi, hurdle);
+    for (const record of [-0.9, -0.4, -0.1, 0.1, 0.5, 0.9]) {
+      const b = parentBacking(1000, record);
       expect(b).toBeGreaterThan(last);
       expect(b).toBeLessThan(1000);
       last = b;
     }
-    expect(parentBacking(0, 2, hurdle)).toBe(0);
+    expect(parentBacking(0, 0.8)).toBe(0);
   });
 });
 
 describe('each company has its own payout habit, and it moves (studio/companies.ts payoutShare)', () => {
   it('differs between companies, keeps more while films earn, hands more back while they lose', () => {
-    const seed = 7, norm = 0.45, hurdle = 1.06;
-    const habits = new Set(Array.from({ length: 10 }, (_, c) => payoutShare(seed, c, norm, 0, hurdle).toFixed(4)));
+    const seed = 7, norm = 0.45;
+    const habits = new Set(Array.from({ length: 10 }, (_, c) => payoutShare(seed, c, norm, 0).toFixed(4)));
     expect(habits.size).toBe(10);
     for (let c = 0; c < 10; c++) {
-      const habit = payoutShare(seed, c, norm, 0, hurdle);
+      const habit = payoutShare(seed, c, norm, 0);
       expect(habit).toBeGreaterThanOrEqual(norm * COMPANY_RANGES.payoutTilt[0]);
       expect(habit).toBeLessThanOrEqual(norm * COMPANY_RANGES.payoutTilt[1]);
-      expect(payoutShare(seed, c, norm, 1.6, hurdle)).toBeLessThan(habit);
-      expect(payoutShare(seed, c, norm, 0.7, hurdle)).toBeGreaterThan(habit);
+      expect(payoutShare(seed, c, norm, 0.6)).toBeLessThan(habit);
+      expect(payoutShare(seed, c, norm, -0.4)).toBeGreaterThan(habit);
     }
   });
 });

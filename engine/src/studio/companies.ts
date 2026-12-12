@@ -64,26 +64,24 @@ export function ownerTake(seed: number, owner: number): number {
 /**
  * The share of what a company holds beyond its reserve that it pays out this year (§3, "Up"). Each company has its
  * own habit, a tilt drawn per company around the world's norm (studio/books.ts worldBooks payout, 0.3–0.6: an era of
- * generous or of thrifty boards), and it moves with how its films earn: a company whose films return more than money
- * costs (`hurdle`, 1 + the world's interest rate) keeps more to make more of them, one whose films lose money hands
- * more back, on the unit tanh slope the greenlight reads a record with. No record yet (`usualRoi` 0), its habit alone.
+ * generous or of thrifty boards), and it moves with how the company is doing at what it is in the business for
+ * (`record`, −1 to 1, game/studio_goals.ts goalVerdict, design/open-calendar-redesign.md §15.5a): one doing well keeps
+ * more to make more films like them, one doing badly hands more back. No record yet (0), its habit alone.
  */
-export function payoutShare(seed: number, company: number, norm: number, usualRoi: number, hurdle: number): number {
-  const habit = norm * draw(seed, company, 3, COMPANY_RANGES.payoutTilt);
-  return usualRoi === 0 ? habit : habit * (1 - 0.5 * Math.tanh(usualRoi - hurdle));
+export function payoutShare(seed: number, company: number, norm: number, record: number): number {
+  return norm * draw(seed, company, 3, COMPANY_RANGES.payoutTilt) * (1 - 0.5 * record);
 }
 
 /**
  * How much of its share of a parent's cash a studio's slate can call on (§3, internal financing, read by game/market.ts slate): a
- * parent puts money where it earns. A studio whose films return more than the money costs (the hurdle, 1 + the world's
- * interest rate) gets most of its share, one whose films lose money little of it, on the same unit tanh slope the
- * greenlight reads a studio's own record with; a studio with no release yet gets half, on trust. Before 2026-12-11
- * the whole share backed every studio, so a rich group's studios ran at the capacity ceiling while their films
- * returned 0.89 of their cost (seed 3, year 30).
+ * parent puts money where it gets what it is in the business for. `record` is how the studio is doing by the parent's
+ * own goals (−1 to 1, game/studio_goals.ts goalVerdict, §15.5a): an owner that cares for reviews keeps backing a
+ * studio whose films are acclaimed and lose money, one that cares for money does not. A studio with no record gets
+ * half, on trust. Before 2026-12-11 the whole share backed every studio, so a rich group's studios ran at the
+ * capacity ceiling while their films returned 0.89 of their cost (seed 3, year 30).
  */
-export function parentBacking(share: number, usualRoi: number, hurdle: number): number {
-  const trust = usualRoi === 0 ? 0.5 : 0.5 + 0.5 * Math.tanh(usualRoi - hurdle);
-  return share * trust;
+export function parentBacking(share: number, record: number): number {
+  return share * (0.5 + 0.5 * record);
 }
 
 /** The years this owner takes to bring its studios' taste most of the way to its own (§3, "Taste"). */

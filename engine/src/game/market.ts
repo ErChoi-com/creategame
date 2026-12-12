@@ -35,6 +35,8 @@ import { transferFranchise, setLastYear } from './franchise_sale.ts';
 import { greenlightProbability, developmentReadyGap, MOMENTUM_DEATH_FLOOR, MOMENTUM_DECAY, packageStrength, projectDifficulty } from '../director/development.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { isOpen, ownerOf, parentBacking, studioTaste } from '../studio/companies.ts';
+import { goalValue } from '../studio/goals.ts';
+import { goalVerdict, leanFrom, seriesLean } from './studio_goals.ts';
 import { personName, studioName } from '../core/names.ts';
 import { filmWord, quarterWords } from '../story/words.ts';
 import { WorldAction, costWords, money } from './actions.ts';
@@ -745,6 +747,19 @@ export function moveStudioSizes(d: WorldDraft, releases: readonly StudioRelease[
 }
 
 /** The kind of a new original film from a studio, drawn from what it makes. Real sequels come from franchises, not from here. */
+const NO_SCORES = [0, 0, 0, 0] as const;
+
+/**
+ * A studio's mix of kinds of film leaned by its goals (§15.5a): each kind by what such films usually do for the goals
+ * it cares about more than most (studio/goals.ts goalLean on Norms.goals.kinds). The sequel share stays: a studio's
+ * sequels are its series' calls (planSequel).
+ */
+function goalMix(d: WorldDraft, seed: number, st: number, mix: Readonly<Partial<Record<FilmKind, number>>>): Partial<Record<FilmKind, number>> {
+  const kinds = d.field('norms')?.goals?.kinds;
+  if (!kinds) return mix;
+  return Object.fromEntries(Object.entries(mix).map(([k, w]) => [k, k === 'sequel' ? w : w * Math.exp(leanFrom(d, seed, st, kinds[k] ?? NO_SCORES))]));
+}
+
 export function originalKind(r: Rng, mix: Readonly<Partial<Record<FilmKind, number>>>): FilmKind {
   const kind = pickWeighted(r, Object.entries(mix) as [string, number][]) as FilmKind;
   return kind === 'sequel' ? 'studio' : kind;
@@ -775,11 +790,12 @@ export function heatAlignment(taste: readonly number[], heat: readonly number[])
  *   (2026-12-11: the old tanh topped out at 1.1, so cash past twice the start did nothing and
  *   piled up — groups $1.8B to $43B a studio over 67 years). Backing is the parent's cash shared
  *   over its film-making companies: a group's money reaches films through its studios.
- * - recent performance, 1 + 0.15·tanh(usualRoi − 1), 0.85 to 1.15: ROI is a ratio with
- *   breakeven at 1.0, so a studio whose films usually pay leans in and one whose films
- *   usually lose leans out. usualRoi 0 is the no-release-yet sentinel, read as neutral.
- *   usualResult is left out: it is the same record in absolute dollars, so it would
- *   double-count performance at different scales for different kinds.
+ * - recent performance, 1 + 0.15·record, 0.85 to 1.15: how the studio is doing at what it is in
+ *   the business for (game/studio_goals.ts goalVerdict, design/open-calendar-redesign.md §15.5a),
+ *   its money read against breakeven 1.0: a studio getting what it wants leans in, one that is
+ *   not leans out, so a house that cares for reviews keeps going on acclaimed films that lose
+ *   money while its cash and credit last. No record yet reads as neutral. usualResult is left
+ *   out: it is the same money record in absolute dollars, so it would double-count it.
  * - library, 0.9 + 0.25·(value/(startCash + value)), 0.9 to 1.15: a catalogue worth its own
  *   scale is steady income and borrowing collateral, so a gambler with a strong library
  *   bets the company; a studio with nothing behind it holds back a little.
@@ -817,8 +833,9 @@ export interface GreenlightInputs {
   /** The owner's cash this studio can call on, $M: its share of the parent's cash, as far as its films earn
    * (studio/companies.ts parentBacking). 0 for an independent studio. */
   readonly backing: number;
-  /** Usual film ROI ratio, breakeven 1.0; 0 = no release yet. */
-  readonly usualRoi: number;
+  /** How the studio is doing at what it is in the business for, −1 to 1 (game/studio_goals.ts goalVerdict, its money
+   * against breakeven); 0 = no record yet. */
+  readonly record: number;
   /** Present value of the library $M (company_sale.ts studioLibraryValue). */
   readonly libraryValue: number;
   /** Outstanding borrowed principal $M. */
@@ -842,7 +859,7 @@ export function greenlightExpected(x: GreenlightInputs): number {
   // market (seasons.ts crowdFactor) is what makes too many films cost the studio that made them.
   const funds = (x.cash + Math.max(0, x.backing)) / scale;
   const cashFactor = funds < 0 ? 0.7 + 0.4 * Math.tanh(funds) : 0.7 + 0.3 * Math.log2(1 + funds);
-  const perfFactor = x.usualRoi === 0 ? 1 : 1 + 0.15 * Math.tanh(x.usualRoi - 1);
+  const perfFactor = 1 + 0.15 * x.record;
   const libRatio = Math.max(0, x.libraryValue) / scale;
   const libraryFactor = 0.9 + 0.25 * (libRatio / (1 + libRatio));
   const totalLimit = Math.max(0, x.creditLimitRemaining) + Math.max(0, x.debt);
@@ -874,7 +891,7 @@ export function slate(d: WorldDraft, seed: number): void {
   }
   const backingOf = (st: number): number => {
     const parent = ownerOf(s, st);
-    return parent >= 0 && isOpen(s, parent) ? parentBacking(Math.max(0, s.get('cash', parent)) / (owned.get(parent) ?? 1), s.get('usualRoi', st), 1 + worldBooks(seed).interest) : 0;
+    return parent >= 0 && isOpen(s, parent) ? parentBacking(Math.max(0, s.get('cash', parent)) / (owned.get(parent) ?? 1), goalVerdict(d, seed, st, 1 + worldBooks(seed).interest, parent)) : 0;
   };
   for (let st = 0; st < s.size; st++) {
     const kind = STUDIO_KINDS[s.get('kind', st)];
@@ -890,7 +907,10 @@ export function slate(d: WorldDraft, seed: number): void {
     const tend = owned && pid >= 0 ? player(d).tendencies : null;
     const weights = heat.map((h, g) => Math.pow(h, 1.5) * (taste[g] ?? 1.0)
       * (tend ? slateGenreTilt(d.people.get(`g${g}` as Col, pid)) : 1));
-    const studioWeights: [string, number][] = weights.map((w, g) => [String(g), w]);
+    // A studio's goals lean what it picks (§15.5a): each genre by what its films usually do for the goals the studio
+    // cares about more than most.
+    const genreScores = d.field('norms')?.goals?.genres;
+    const studioWeights: [string, number][] = weights.map((w, g) => [String(g), w * Math.exp(leanFrom(d, seed, st, genreScores?.[g] ?? NO_SCORES))]);
     const r = stream(seed, Purpose.slate, st, q);
     // A studio short of cash borrows to make its slate (game/debt.ts): an explicit borrow
     // decision, up to its own history-based credit limit and never past what its library
@@ -954,7 +974,7 @@ export function slate(d: WorldDraft, seed: number): void {
       riskAppetite: effectiveRiskAppetite(d, st),
       cash: s.get('cash', st),
       backing: backingOf(st),
-      usualRoi: s.get('usualRoi', st),
+      record: goalVerdict(d, seed, st, 1),
       libraryValue: profile().worth,
       debt: s.get('debt', st),
       creditLimitRemaining: profile().lim,
@@ -968,7 +988,7 @@ export function slate(d: WorldDraft, seed: number): void {
       // The slate's sequel share is the room the studio keeps for its own series, greenlit once a year below: an
       // original drawn into it would put every sequel on top of a full slate, and the industry would only grow.
       if (pickWeighted(r, Object.entries(kind.mix) as [string, number][]) === 'sequel') continue;
-      const fk = originalKind(r, kind.mix);
+      const fk = originalKind(r, goalMix(d, seed, st, kind.mix));
       // Slate coordination: a genre a sibling under the same parent already picked
       // this quarter is nudged down, 0.8 per sibling already on it — a smooth
       // multiplicative nudge, never zero, never a ban — so a group's studios spread
@@ -1077,7 +1097,9 @@ function planSequel(d: WorldDraft, k: number, year: number, r: Rng): { budget: n
   const prot = studioProtectiveness(fr.get('installments', k), fr.get('audience', k));
   // A studio short of cash finds a big film harder to say yes to.
   const afford = affords(d.studios.get('cash', studio), budget + f.visitors);
-  const chance = isShow(d, k) ? renewalChance(f.edge, f.roi, prot) : sequelChance(f.edge, f.roi, year - fr.get('lastYear', k), prot);
+  // It reads the return by its goals (§15.5a): a studio in the business of series keeps one going on less.
+  const roi = goalValue(f.roi, seriesLean(d, d.field('seed'), k, studio));
+  const chance = isShow(d, k) ? renewalChance(f.edge, roi, prot) : sequelChance(f.edge, roi, year - fr.get('lastYear', k), prot);
   return { budget, chance: chance * afford, edge: f.edge, team: team.length > 0 };
 }
 

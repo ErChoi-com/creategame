@@ -69,6 +69,7 @@ const OWNERS: Record<string, string> = {
   gross: 'game/production.ts', roi: 'game/production.ts', profit: 'game/production.ts',
   // what a series' margin trend is measured against (§9.5)
   prev: 'game/production.ts', usualRoi: 'game/production.ts', usualResult: 'game/production.ts', sizeShift: 'game/market.ts',
+  usualReach: 'game/studio_goals.ts', usualSeries: 'game/studio_goals.ts',
   extraPay: 'game/inbox.ts',
 };
 

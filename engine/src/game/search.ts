@@ -13,6 +13,8 @@ import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { STUDIO_KINDS, studioSizes } from '../studio/studios.ts';
 import { ownerOf, topOwner } from '../studio/companies.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
+import { GOALS } from '../studio/goals.ts';
+import { goalsOf } from './studio_goals.ts';
 import { living } from './market.ts';
 import { FILM_FLAGS, FLAG, ROLE, STAGE, titleOf, yearOf, type PEOPLE, type World } from './world.ts';
 import { ratingBand, ratingScore } from '../actor/animation.ts';
@@ -213,8 +215,14 @@ function films(w: World): Source {
   };
 }
 
+/** The goal a mix weighs most. */
+function mainGoal(goals: readonly number[]): number {
+  return goals.indexOf(Math.max(...goals));
+}
+
 function studios(w: World): Source {
   const habit = once((i: number) => studioTendencies(w.seed, w.studios, i));
+  const goals = once((i: number) => goalsOf(w.seed, w.studios, i));
   const goodwill = (i: number): number => w.player.goodwill[i] ?? 0;
   let owns: Int32Array | undefined;
   const owned = (): Int32Array => {
@@ -238,7 +246,7 @@ function studios(w: World): Source {
     count: w.studios.count,
     // Those with a view of you first, warm or cold.
     order: '-feeling,id',
-    columns: ['id', 'name', 'kind', 'trust', 'directorJail', 'risk', 'wantsStars', 'notes'],
+    columns: ['id', 'name', 'kind', 'goal', 'trust', 'directorJail', 'risk', 'wantsStars', 'notes'],
     fields: {
       id: num((i) => i),
       name: text((i) => studioName(w.seed, i)),
@@ -246,6 +254,9 @@ function studios(w: World): Source {
       trust: num((i) => round(goodwill(i)), 'in you'),
       feeling: num((i) => Math.abs(round(goodwill(i))), 'how strongly it feels about you, either way'),
       directorJail: yes((i) => goodwill(i) <= -15),
+      // What it is in the business for (design/open-calendar-redesign.md §15.5a): the goal it weighs most, and how much.
+      goal: text((i) => GOALS[mainGoal(goals(i))], [...GOALS]),
+      goalWeight: num((i) => round(Math.max(...goals(i)), 2), 'how much of what it wants its main goal is, 0 to 1'),
       risk: num((i) => round(habit(i).riskAppetite, 2)),
       wantsStars: num((i) => round(habit(i).starReliance, 2)),
       usualBudget: num((i) => {

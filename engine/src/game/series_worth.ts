@@ -25,6 +25,8 @@ import type { WorldDraft } from './draft.ts';
 import { filmMerch } from './merch.ts';
 import { familyOf, forecastSequel, isShow, seriesBacking, seriesReads, SEQUEL_LEAD, type Forecast } from './series.ts';
 import { yearOf } from './world.ts';
+import { goalValue } from '../studio/goals.ts';
+import { seriesLean } from './studio_goals.ts';
 
 /**
  * What `studio` (the holder, unless another is asked about) would spend on the series' next film before chance moves
@@ -88,6 +90,8 @@ export function seriesWorth(d: WorldDraft, k: number, owner = d.franchises.get('
   const lead = SEQUEL_LEAD / 4;
   const idle = yearOf(d.field('q')) - fr.get('lastYear', k);
   const made = fr.get('installments', k);
+  // Its owner calls each film by its own goals, as planSequel does (§15.5a).
+  const lean = seriesLean(d, d.field('seed'), k, studio);
   let worth = 0;
   // The chance the series is still running at the last film's release, and what money then is worth today.
   let reach = 1;
@@ -101,8 +105,9 @@ export function seriesWorth(d: WorldDraft, k: number, owner = d.franchises.get('
     // The series' own odds of each call (market.ts planSequel). How far this year's cash stretches to a film also moves
     // the call, but it is the studio's state, not the series': it changes year to year, and it falls by the price the
     // moment a buyer pays, so a worth that read it would make every buyer value the series less than it paid.
-    const comes = show ? renewalChance(f.edge, f.roi, prot) / (1 + rate)
-      : comebackOdds(f.edge, f.roi, prot, ahead === 0 ? idle : 1, rate, ahead === 0 ? lead : 1 + lead).present;
+    const roi = goalValue(f.roi, lean);
+    const comes = show ? renewalChance(f.edge, roi, prot) / (1 + rate)
+      : comebackOdds(f.edge, roi, prot, ahead === 0 ? idle : 1, rate, ahead === 0 ? lead : 1 + lead).present;
     worth += reach * comes * nextFilmWorth(d, k, studio, f);
     // Each film made can end the series as it comes out; only one that does not leaves room for the next.
     reach *= comes * (1 - endOdds(norms, f, prot));
@@ -115,9 +120,14 @@ export function priceSeries(d: WorldDraft, k: number): void {
   d.franchises.set('worth', k, seriesWorth(d, k));
 }
 
-/** What a universe would be worth to `owner`: each of its living series in its hands (part-09 §9.6, a universe sells whole). */
-function universeWorth(d: WorldDraft, k: number, owner: number): number {
-  return familyOf(d, k).filter((m) => d.franchises.get('alive', m) !== 0).reduce((sum, m) => sum + seriesWorth(d, m, owner), 0);
+/**
+ * What a universe would be worth to `owner`: each of its living series in its hands (part-09 §9.6, a universe sells
+ * whole), as its goals value what the series do (§15.5a): one in the business of series, or of what these series
+ * are known for, pays more for them than their money alone.
+ */
+function universeValue(d: WorldDraft, k: number, owner: number): number {
+  const seed = d.field('seed');
+  return familyOf(d, k).filter((m) => d.franchises.get('alive', m) !== 0).reduce((sum, m) => sum + goalValue(seriesWorth(d, m, owner), seriesLean(d, seed, m, owner)), 0);
 }
 
 /**
@@ -136,7 +146,7 @@ export function bestBid(d: WorldDraft, k: number): { buyer: number; price: numbe
     if (s === holder || !isOpen(d.studios, s) || !makesFilms(d.studios.get('kind', s))) continue;
     const cash = d.studios.get('cash', s);
     if (cash < ask) continue;
-    const bid = Math.min(universeWorth(d, k, s), cash);
+    const bid = Math.min(universeValue(d, k, s), cash);
     if (bid <= second) continue;
     if (bid > top) { second = top; top = bid; buyer = s; } else second = bid;
   }

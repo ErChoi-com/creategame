@@ -100,6 +100,10 @@ export const STUDIOS = {
   usualRoi: 'f32', usualResult: 'f32',
   /** What the finished films it bought earned it against their price (game/film_sale.ts), blended like usualRoi; 0 = it has bought none. */
   buyRecord: 'f32',
+  /** How far its films usually land from the typical release on reach and on series (studio/goals.ts goalScores,
+   * §15.5a), in the world's spreads, blended like usualRoi; its acclaim is its Prestige and its money its usualRoi. 0 = no
+   * release yet, as in old saves. */
+  usualReach: 'f32', usualSeries: 'f32',
   /** How far the sizes of its films have moved from where its kind started, as a log (§8.2). 0 = the start, as in old saves. */
   sizeShift: 'f32',
   /** What its older films will earn it this year (studio-economy-plan phase 1): one value, decaying yearly. 0 in old saves. */
@@ -152,9 +156,11 @@ export const STUDIOS = {
   /** Who runs it (game/heads.ts): the studio head's person id + 1, 0 = nobody, as in old saves. `headSince`: the year
    * they took over. */
   head: 'i32', headSince: 'u16',
-  /** Its culture (studio/tendencies.ts CULTURE): six traits, each stored as 1 + a draw in [0, 1), that its heads move
-   * toward their own style over the years. 0 = never moved, read as its founding nature from the seed, as in old saves. */
+  /** Its culture (studio/tendencies.ts CULTURE): six traits and how much it cares about each of its four goals
+   * (studio/goals.ts, §15.5a), each stored as 1 + a draw in [0, 1), that its heads move toward their own style over the
+   * years. 0 = never moved, read as its founding nature from the seed, as in old saves. */
   cRisk: 'f32', cStar: 'f32', cFreq: 'f32', cSev: 'f32', cMkt: 'f32', cLev: 'f32',
+  gMoney: 'f32', gAcclaim: 'f32', gReach: 'f32', gSeries: 'f32',
 } as const satisfies Schema;
 
 export const FRANCHISES = {

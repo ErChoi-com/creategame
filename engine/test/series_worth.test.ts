@@ -1,4 +1,6 @@
 /** part-09 §9.12–§9.12a — what a series is worth to whoever holds it, and how a rival buys it. */
+import { goalValue } from '../src/studio/goals.ts';
+import { seriesLean } from '../src/game/studio_goals.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Game } from '../src/game/index.ts';
 import { WorldDraft } from '../src/game/draft.ts';
@@ -83,7 +85,8 @@ describe('a series’ worth', () => {
 describe('a rival buying a series', () => {
   // Bug (2026-12-11): a rival paid the holder's worth times a taste ratio that never showed up in its films, and
   // paid away all of it, so nine sales in ten lost money. It now bids what the series would earn in its own hands
-  // and pays only what it takes to beat the asking price and the next rival.
+  // and pays only what it takes to beat the asking price and the next rival. Since 2026-12-12 'its own hands' include
+  // its goals: a rival in the business of series values one past its money (open-calendar §15.5a).
   it('wins only when the series is worth more to it than the asking price, pays no more than that, and is never the holder or a group', () => {
     const d = new WorldDraft(world);
     for (let s = 0; s < d.studios.size; s++) d.studios.set('cash', s, 1e6);
@@ -91,7 +94,8 @@ describe('a rival buying a series', () => {
       if (d.franchises.get('parent', k) || !d.franchises.get('alive', k)) continue;
       const won = bestBid(d, k);
       if (!won) continue;
-      const theirs = familyOf(d, k).filter((m) => d.franchises.get('alive', m)).reduce((sum, m) => sum + seriesWorth(d, m, won.buyer), 0);
+      // What it is worth to the buyer: its money, as the buyer's goals value it (studio goals, §15.5a).
+      const theirs = familyOf(d, k).filter((m) => d.franchises.get('alive', m)).reduce((sum, m) => sum + goalValue(seriesWorth(d, m, won.buyer), seriesLean(d, d.field('seed'), m, won.buyer)), 0);
       expect(won.buyer).not.toBe(d.franchises.get('studio', k));
       expect(makesFilms(d.studios.get('kind', won.buyer))).toBe(true);
       expect(won.price).toBeGreaterThanOrEqual(askingPrice(d, k) - 1e-9);

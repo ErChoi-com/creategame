@@ -15,6 +15,8 @@ import { backersFor, checkBudget, pitchOdds, pitchParts, townOf } from './pitchi
 import { commandOf, skillOf } from './market.ts';
 import { projectDifficulty, packageStrength, greenlightProbability, momentumWords } from '../director/development.ts';
 import { studioTendencies } from '../studio/tendencies.ts';
+import { GOALS } from '../studio/goals.ts';
+import { goalsOf } from './studio_goals.ts';
 import { worldGenreTraits } from '../genre/traits.ts';
 import { releaseMarket, seasonFactor } from '../world/seasons.ts';
 import { kindBooks, worldBooks } from '../studio/books.ts';
@@ -312,6 +314,8 @@ export class EngineDebugger {
         marketingPush: Math.round(tend.marketingPush * 100) / 100,
         distributionLeverage: Math.round(tend.distributionLeverage * 100) / 100,
       },
+      /** What it is in the business for, summing to 1 (§15.5a). */
+      goals: Object.fromEntries(goalsOf(w.seed, s, studioId).map((x, g) => [GOALS[g], Math.round(x * 100) / 100])),
       playerRelationship: {
         trust,
         inDirectorJail: inJail,

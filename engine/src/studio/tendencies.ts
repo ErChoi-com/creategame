@@ -1,6 +1,6 @@
 /**
  * design/open-calendar-redesign.md §15.5 (studio tendencies): each studio has its own taste and risk.
- * A studio's kind sets its base; its culture moves it: six traits that start as its founding nature (hashKey of seed
+ * A studio's kind sets its base; its culture moves it: six traits and its goals (§15.5a) that start as its founding nature (hashKey of seed
  * and studio, so a new world is unchanged) and drift toward the style of whoever runs it (game/heads.ts, stored in
  * the studios table). Genre taste stays its founding taste; an owner moves that (studio/companies.ts studioTaste).
  * Pure and derived on the fly: passes the layering test (rank 2, importing only core and studio).
@@ -32,9 +32,12 @@ function hashFloat(seed: number, studio: number, salt: number): number {
   return (hashKey(seed, studio, salt) >>> 0) / 4294967296;
 }
 
-/** The six traits a studio's culture carries and a studio head's style pulls on, in the studios table (stored as
- * 1 + a draw in [0, 1); 0 = never moved, read as the studio's founding nature from the seed, as in old saves). */
-export const CULTURE = ['cRisk', 'cStar', 'cFreq', 'cSev', 'cMkt', 'cLev'] as const;
+/** The traits a studio's culture carries and a studio head's style pulls on, in the studios table (stored as
+ * 1 + a draw in [0, 1); 0 = never moved, read as the studio's founding nature from the seed, as in old saves): six
+ * habits, then how much it cares about each of its goals (studio/goals.ts GOALS, §15.5a), in that order. */
+export const CULTURE = ['cRisk', 'cStar', 'cFreq', 'cSev', 'cMkt', 'cLev', 'gMoney', 'gAcclaim', 'gReach', 'gSeries'] as const;
+/** Where the goal draws start in a culture (CULTURE above). */
+export const GOAL_DRAWS = 6;
 export type CultureCol = (typeof CULTURE)[number];
 export interface CultureReads { get(name: 'kind' | CultureCol, row: number): number }
 

@@ -35,7 +35,9 @@ import { changeLiving, player, pushItem, setPlayer } from './inbox.ts';
 import { actorSpec, addPerson, directorSpec, otherSpec, writerSpec } from './population.ts';
 import { Campaign, NoAgent, SignAgent } from './playeractions.ts';
 import { CAST_FLAGS, FLAG, MAX_AGE, paidYourself, ROLE, STAGE, yearOf, type PEOPLE } from './world.ts';
-import { billingShares, bookedFilms, filledBillings, loseFromFilm, typicalWindow } from './production.ts';
+import { billingShares, bookedFilms, filledBillings, loseFromFilm } from './production.ts';
+import { typicalWindow } from './release_dates.ts';
+import { goalVerdict, measureGoals } from './studio_goals.ts';
 import { sequelNorms } from './series.ts';
 import { addCash, setCash, setFloor } from './cash.ts';
 import { addStat, setStat, setStudioMeter } from './stats.ts';
@@ -506,6 +508,9 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     const sequels = sequelNorms(d, out, was?.audience ?? now.audience, was?.sequels, 1 - NORM_BLEND);
     const extra = { voice, command, crowd, roi, ...(spread ? { spread } : {}), ...(window !== undefined ? { window } : {}), sequels };
     d.set('norms', was ? { critic: move(was.critic, now.critic), notices: move(was.notices, now.notices), audience: move(was.audience, now.audience), perf: move(was.perf ?? now.perf, now.perf), star: move(was.star ?? now.star, now.star), ...extra } : { ...now, ...extra });
+    // What the studio goals read (§15.5a), against the norms just set.
+    const goals = measureGoals(d, seed, out, NORM_BLEND);
+    if (goals) d.set('norms', { ...d.field('norms')!, goals });
   }
   d.emit('genres', [], { heat: heat.map((h) => Math.round(h)) });
 
@@ -605,7 +610,7 @@ export function worldTurn(d: WorldDraft, seed: number): void {
     // 2026-12-10, when the sim had no outside shareholders), and groups and streamers piled up tens of billions they
     // could only spend on more films and more companies (user 2026-12-11: "an actual logical place the money is
     // ending up").
-    const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, payoutShare(seed, st, wb.payout, s.get('usualRoi', st), 1 + wb.interest) * payoutDebtFactor(Math.max(0, s.get('debt', st)), payoutReserve));
+    const paid = payout(s.get('cash', st), studioSpend[st] as number, startCash, wb.reserveYears, payoutShare(seed, st, wb.payout, goalVerdict(d, seed, st, 1 + wb.interest)) * payoutDebtFactor(Math.max(0, s.get('debt', st)), payoutReserve));
     const dividend = owner < 0 && !playerOwned ? paid : 0;
     addCash(d, 'studio', st, -paid);
     // An owned company pays its owner its share of the payout.

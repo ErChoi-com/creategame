@@ -19,13 +19,13 @@ import { franchiseChance, holdBar, indispensabilityGain, strength, studioProtect
 import { genreTrait } from '../genre/traits.ts';
 import { condition } from '../life/mortality.ts';
 import { affinity, clashed, ensure, hasClash, nudge, workedTogether, changeOwed } from '../contacts/edges.ts';
-import { affords, KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
+import { KIND_GATEKEEPER, KIND_SLOTS } from '../studio/studios.ts';
 import { libraryGain, libraryWorth } from '../studio/books.ts';
 import { postQuarters, ratingBand, ratingScore } from '../actor/animation.ts';
 import { adaptationEffects, sourceOf, sourcePopOf } from '../genre/adaptation.ts';
 import { restFatigue } from '../director/development.ts';
-import { audienceRoom, crowdFactor, crowdOf, releaseMarket, seasonFactor } from '../world/seasons.ts';
-import { quarterName } from '../story/words.ts';
+import { calKey, datedFilms, dateRelease, windowFor, type Calendar } from './release_dates.ts';
+import { recordGoals } from './studio_goals.ts';
 import { calculateStudioFavorability, studioTendencies, umbrellaBlend } from '../studio/tendencies.ts';
 import { techFactor, techRightsBonus } from '../studio/tech.ts';
 import { filmMerch } from './merch.ts';
@@ -212,127 +212,6 @@ export function shoot(d: WorldDraft, seed: number): void {
     }
     f.set('stage', film, STAGE.post);
     dateRelease(d, seed, (cal ??= datedFilms(d)), film);
-  }
-}
-
-// ---- the release calendar (part-08 §8.6) ------------------------------------------------------
-
-/** How long a studio looks ahead for a date, in quarters after the earliest the film can be ready. */
-const DATE_WINDOW = 4;
-
-/** The films dated to come out, by quarter: their size in all and by genre, and how many of each genre. */
-interface Calendar { readonly size: Map<number, number>; readonly count: Map<number, number> }
-const calKey = (q: number, genre = 63): number => q * 64 + genre;
-
-function addDated(cal: Calendar, q: number, genre: number, size: number, sign: 1 | -1): void {
-  for (const k of [calKey(q), calKey(q, genre)]) {
-    cal.size.set(k, (cal.size.get(k) ?? 0) + sign * size);
-    cal.count.set(k, (cal.count.get(k) ?? 0) + sign);
-  }
-}
-
-/** Every film shot and waiting for its date, on the calendar. Built once a step, then kept as films are dated. */
-function datedFilms(d: WorldDraft): Calendar {
-  const cal: Calendar = { size: new Map(), count: new Map() };
-  for (const film of d.field('live')) {
-    if (d.films.get('stage', film) === STAGE.post) addDated(cal, d.films.get('release', film), d.films.get('genre', film), d.films.get('budget', film), 1);
-  }
-  return cal;
-}
-
-/**
- * A film's share of the audience in quarter `q` (§8.6): the season, times its share of the screens against the
- * competition dated there. `counted` says whether the film is on the calendar already.
- */
-function windowFor(d: WorldDraft, seed: number, cal: Calendar, film: number, q: number, counted: boolean): number {
-  const genre = d.films.get('genre', film);
-  const size = d.films.get('budget', film);
-  const add = counted ? 0 : size;
-  const m = releaseMarket(seed);
-  const crowd = crowdOf((cal.size.get(calKey(q)) ?? 0) + add, (cal.size.get(calKey(q, genre)) ?? 0) + add, size, m.crossGenre);
-  return seasonFactor(seed, q) * crowdFactor(crowd, audienceRoom(seed, Math.floor(q / 4), d.field('norms')?.crowd), m.crowding);
-}
-
-/** The share of its audience the typical film of `films`, all out by now, got (§8.6): each against the others out with it. */
-export function typicalWindow(d: WorldDraft, seed: number, films: readonly number[]): number | undefined {
-  if (!films.length) return undefined;
-  const cal: Calendar = { size: new Map(), count: new Map() };
-  for (const film of films) addDated(cal, d.films.get('release', film), d.films.get('genre', film), d.films.get('budget', film), 1);
-  return films.reduce((sum, film) => sum + windowFor(d, seed, cal, film, d.films.get('release', film), true), 0) / films.length;
-}
-
-/** The quarters a film could come out, earliest first: from when it can be ready, `DATE_WINDOW` on. */
-function releaseDates(d: WorldDraft, film: number): number[] {
-  const first = Math.max(d.field('q') + 1, d.films.get('release', film));
-  return Array.from({ length: DATE_WINDOW }, (_, k) => first + k);
-}
-
-/**
- * Each date's worth to whoever dates the film (§8.6): its audience share, less what waiting costs. A studio with
- * money to spare is patient; one short of money for a film this size wants it out (`affords`).
- */
-function dateValues(d: WorldDraft, seed: number, cal: Calendar, film: number): { q: number; window: number; value: number }[] {
-  const dates = releaseDates(d, film);
-  const studio = d.films.get('studio', film);
-  const cash = studio >= 0 ? d.studios.get('cash', studio) : d.films.get('budget', film);
-  const wait = releaseMarket(seed).patience / affords(cash, d.films.get('budget', film));
-  return dates.map((q, k) => {
-    const window = windowFor(d, seed, cal, film, q, false);
-    return { q, window, value: window * Math.pow(1 - clamp(wait, 0, 0.9), k) };
-  });
-}
-
-/** Who dates a film: you, on a film you paid for or direct with final cut; otherwise its studio. */
-function youDate(d: WorldDraft, film: number): boolean {
-  const pid = player(d).id;
-  const h = d.films.get('honours', film);
-  return pid >= 0 && (paidYourself(h) || (d.films.get('director', film) === pid && (h & FILM_FLAGS.finalCut) !== 0));
-}
-
-/** A film just shot gets its date (§8.6): the best date by its studio's weights, and you are asked when it is yours. */
-function dateRelease(d: WorldDraft, seed: number, cal: Calendar, film: number): void {
-  const options = dateValues(d, seed, cal, film);
-  const best = options.reduce((a, b) => (b.value > a.value ? b : a));
-  const oldRelease = d.films.get('release', film);
-  setRelease(d, cal, film, best.q);
-  // A later date holds the NPC director for the extra quarters: they were booked through the release, and the
-  // release just moved. Your own dates are governed by your Booking records, not by this.
-  const dir = d.films.get('director', film);
-  if (best.q > oldRelease && dir >= 0 && dir !== player(d).id) {
-    bookQuarters(d, dir, bookingMask(d.field('q'), oldRelease, best.q - oldRelease));
-  }
-  if (!youDate(d, film)) return;
-  const actions = [best, ...options.filter((o) => o !== best)].map((o) => new DateRelease(film, o.q, Math.round(100 * o.window) / 100, o === best));
-  pushItem(d, { kind: 'release_date', film, about: 'release_date', options: actions, defaultIndex: 0, deadline: d.field('q') });
-}
-
-function setRelease(d: WorldDraft, cal: Calendar | null, film: number, q: number): void {
-  const genre = d.films.get('genre', film);
-  const size = d.films.get('budget', film);
-  if (cal && d.films.get('stage', film) === STAGE.post && cal.count.get(calKey(d.films.get('release', film), genre))) addDated(cal, d.films.get('release', film), genre, size, -1);
-  d.films.set('release', film, q);
-  if (cal) addDated(cal, q, genre, size, 1);
-}
-
-/** Your answer to the date question (§8.6): one quarter, with what the season and the competition there mean for the opening. */
-export class DateRelease extends WorldAction {
-  readonly key = 'release_date';
-  readonly id: string;
-  constructor(readonly film: number, readonly q: number, readonly window: number, readonly advised: boolean) {
-    super();
-    this.id = `date:${film}:${q}`;
-  }
-  describe(w: World): ActionView {
-    const pct = Math.round(100 * (this.window - 1));
-    const read = pct >= 5 ? `a good quarter for it: about ${pct}% more people than usual for a film like this` : pct <= -5 ? `a hard quarter for it: about ${-pct}% fewer people than usual for a film like this` : 'an ordinary quarter for a film like this';
-    return {
-      id: this.id, group: 'directing', label: `Open it in ${quarterName(this.q)}${this.advised ? ' (the studio’s pick)' : ''}`,
-      detail: `${titleOf(w, this.film)} in ${quarterName(this.q)}: ${read}, counting the season and what else is out.`,
-      cost: 'free',
-    };
-  }
-  apply(d: WorldDraft): void {
-    if (d.films.get('stage', this.film) === STAGE.post && this.q > d.field('q')) setRelease(d, null, this.film, this.q);
   }
 }
 
@@ -725,11 +604,6 @@ export function receptionBasis(d: WorldDraft, seed: number, film: number, window
   return { kind, genre, spent, extraPay, budget, lead, dir, craft, dirSkill, draw, z, demand, isAnimation, known, c0, n, share };
 }
 
-/** The release date's share of the audience for a film already on the calendar (§8.6). */
-export function datedWindow(d: WorldDraft, seed: number, film: number): number {
-  return windowFor(d, seed, datedFilms(d), film, d.films.get('release', film), true);
-}
-
 export function release(d: WorldDraft, seed: number): void {
   const q = d.field('q');
   const year = yearOf(q);
@@ -1084,6 +958,7 @@ export function release(d: WorldDraft, seed: number): void {
     }
     for (const i of favours) if (d.near(i)) d.emit('favour_owed', [dir, i], { film, from: dir, to: i }, [ev]);
     franchiseAfter(d, film, lead, rec.audience, rec.roi, year, r.float(), ev);
+    if (!yours) recordGoals(d, f.get('studio', film), { roi: rec.roi, critic: rec.critic, gross: rec.gross, audience: rec.audience, series: f.get('franchise', film) >= 0 });
     if (mine) setPlayer(d, (x) => ({ bookings: x.bookings.filter((b) => b.film !== film) }));
   }
   d.set('live', keep);
