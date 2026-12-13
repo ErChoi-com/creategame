@@ -23,7 +23,7 @@ import { greenlightProbability, momentumWords, packageStrength, projectDifficult
 import { money } from '../story/money.ts';
 import { eras, extendHistory, filmography, rediscovered, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
-import { storyBrief, type StoryBrief } from '../story/brief.ts';
+import { sketchPerson, storyBrief, type StoryBrief } from '../story/brief.ts';
 import { ERA_NAMES } from '../world/genres.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
 import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/words.ts';
@@ -365,6 +365,12 @@ export class Game {
         name: personName(w.seed, o), role: c?.role ?? (roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor'),
         age: y - p.get('born', o), alive: (p.get('flags', o) & FLAG.alive) !== 0, relation: c?.relation ?? 'someone you worked with', met: c?.met ?? 'on set',
         filmsTogether: c?.films.length ?? together(h, o).films.length, standing: standingBand(sto), why: reason,
+        // Meters are only known as they are now, so only the latest year gets a sketch.
+        sketch: y >= (h.years.at(-1)?.year ?? y) ? sketchPerson({
+          age: y - p.get('born', o), heat: p.get('heat', o), heatLast: p.get('heatLast', o), prestige: p.get('prestige', o),
+          notoriety: p.get('notoriety', o), affection: p.get('affection', o), craft: p.get('craft', o), drive: p.get('drive', o),
+          credits: p.get('credits', o), noms: p.get('noms', o), wins: p.get('wins', o),
+        }) : null,
       };
     });
     const order = GENRES.map((g, k) => ({ g, heat: w.genreHeat[k] ?? 50 })).sort((a, b) => b.heat - a.heat);

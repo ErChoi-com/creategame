@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Game, BRIEF_FORMAT, type StoryBrief } from '../src/game/index.ts';
+import { sketchPerson } from '../src/story/brief.ts';
 
 function played(years: number, seed = 11): Game {
   const g = Game.create({ seed, background: 'drama_school', ambition: 'work', name: 'Sam Reyes', size: 'small' });
@@ -65,5 +66,34 @@ describe('story brief (§11.9)', () => {
     expect(JSON.parse(JSON.stringify(last))).toEqual(last);
     const again = Game.load(JSON.parse(JSON.stringify(g.save())));
     expect(again.storyBrief(last.year)).toEqual(last);
+  });
+});
+
+describe('a person in words (§12.3)', () => {
+  const base = { age: 40, heat: 50, heatLast: 50, prestige: 50, notoriety: 20, affection: 50, craft: 50, drive: 50, credits: 12, noms: 1, wins: 0 };
+
+  it('reads where a career is heading from how heat moved', () => {
+    expect(sketchPerson({ ...base, heat: 60 }).trajectory).toBe('on the way up');
+    expect(sketchPerson({ ...base, heat: 40 }).trajectory).toBe('cooling');
+    expect(sketchPerson(base).trajectory).toBe('holding steady');
+  });
+
+  it('keeps the strongest few traits, strongest first', () => {
+    const s = sketchPerson({ ...base, age: 23, craft: 90, drive: 75, notoriety: 60, wins: 4 });
+    expect(s.manner.length).toBe(3);
+    expect(s.manner[0]).toBe('decorated');
+    expect(s.manner).toContain('respected for the work');
+    expect(sketchPerson(base).manner).toEqual([]);
+  });
+
+  it('says the record in words', () => {
+    expect(sketchPerson(base).record).toBe('12 credits, 1 nomination, no wins');
+  });
+
+  it('sketches people only in the latest year, the one the meters describe', () => {
+    const g = played(3, 4);
+    const last = g.storyBrief();
+    for (const p of last.people) expect(p.sketch).not.toBeNull();
+    if (last.chapter > 1) for (const p of g.storyBrief(last.year - 1).people) expect(p.sketch).toBeNull();
   });
 });

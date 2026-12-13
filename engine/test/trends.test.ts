@@ -229,7 +229,19 @@ describe('a whole game', () => {
     // fails in 1 of 6 (as before), but that world consolidates hard enough to fail the mean. Actor Prestige and Affection
     // still drift down in 6 of 6. On this seed live series, Heat, director craft, blockbuster cash and ownership now
     // pass, and stars still run away.
-    expect(failed).toEqual(['no runaway: stars', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean']);
+    // 2026-12-13 (cult films, part-09 §9.9: a film critics liked and audiences skipped can find its following years
+    // later; its people gain Prestige, a little Heat and Affection, its studio's library grows, and living people get
+    // residual cheques for a while): with the yearly cult step switched off this seed reads as before, so the step is the
+    // cause, and each of its levers alone (stat boosts, library revival, residuals) moves a different set of lines here,
+    // which is this seed's ripple. Across six worlds, cult on against cult off: streamer cash fails in 1 of 6 (was 4),
+    // group cash in 0 of 6 (was 1), the largest chain and owner HHI pass in 6 of 6 (were failing 1 each), Heat drifts
+    // down in 2 of 6 (was 3), live series still fail in 4 of 6, and actor Prestige fails in 6 of 6 (was 3) and Affection
+    // in 6 of 6 (as before). On this seed stars now pass and live series, Heat, director craft and streamer cash fail.
+    // Recorded, not tuned to this seed.
+    expect(failed).toEqual([
+      'no runaway: franchises_alive', 'no creep: actor_heat_mean', 'no creep: actor_prestige_mean', 'no creep: actor_affection_mean',
+      'no creep: director_craft_mean', 'no runaway money: streamer_cash_per_studio',
+    ]);
     // These can rise and fall today. Studios are added here as the economy gives them real books.
     for (const kind of ['actors (standing)', 'genres (demand)', 'franchises (audience)']) expect(movement[kind]?.both, kind).toBeGreaterThan(0);
   }, 240000);

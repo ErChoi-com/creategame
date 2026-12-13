@@ -64,6 +64,51 @@ export interface BriefPerson {
   readonly standing: string;
   /** Why they are in this chapter. */
   readonly why: string;
+  /** The record's read of them as they are now, for a narrator to give them a voice that fits; null for a past year, which the record cannot read back. */
+  readonly sketch: PersonSketch | null;
+}
+
+/** What the numbers say about a person, in words a narrator can write a character from. */
+export interface PersonSketch {
+  /** Where their career is heading: "on the way up", "cooling", "holding steady". */
+  readonly trajectory: string;
+  /** Two or three traits the record shows ("young", "respected for the work", "hungry"). */
+  readonly manner: readonly string[];
+  /** Their record in a line: credits and honours. */
+  readonly record: string;
+}
+
+/** The numbers a sketch reads. */
+export interface SketchFacts {
+  readonly age: number; readonly heat: number; readonly heatLast: number; readonly prestige: number; readonly notoriety: number;
+  readonly affection: number; readonly craft: number; readonly drive: number; readonly credits: number; readonly noms: number; readonly wins: number;
+}
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n === 0 ? 'no' : n} ${n === 1 ? one : many}`;
+
+/**
+ * A person in words (§12.3 readings applied to anyone): the same meters the town reads for the player, read for a
+ * character. Pure, so a test can hold every threshold; the order of the traits is the order of how strongly the
+ * record shows them, and at most three are kept, because a character is a few strong lines, not a list.
+ */
+export function sketchPerson(f: SketchFacts): PersonSketch {
+  const moved = f.heat - f.heatLast;
+  const trajectory = moved >= 4 ? 'on the way up' : moved <= -4 ? 'cooling' : 'holding steady';
+  const traits: [number, string][] = [];
+  if (f.age < 30) traits.push([30 - f.age, 'young']);
+  if (f.age >= 60) traits.push([f.age - 55, 'a veteran']);
+  if (f.craft >= 70) traits.push([f.craft - 60, 'respected for the work']);
+  if (f.craft <= 35) traits.push([45 - f.craft, 'not much of a craftsperson']);
+  if (f.notoriety >= 55) traits.push([f.notoriety - 45, 'trailed by gossip']);
+  if (f.prestige - f.heat >= 15) traits.push([f.prestige - f.heat, 'taken more seriously than they are famous']);
+  if (f.heat - f.prestige >= 15) traits.push([f.heat - f.prestige, 'more famous than they are taken seriously']);
+  if (f.affection >= 65) traits.push([f.affection - 55, 'liked by audiences']);
+  if (f.drive >= 70) traits.push([f.drive - 60, 'hungry']);
+  if (f.drive <= 35) traits.push([45 - f.drive, 'coasting']);
+  if (f.wins >= 2) traits.push([10 * f.wins, 'decorated']);
+  traits.sort((a, b) => b[0] - a[0]);
+  const record = `${plural(f.credits, 'credit')}, ${plural(f.noms, 'nomination')}, ${plural(f.wins, 'win')}`;
+  return { trajectory, manner: traits.slice(0, 3).map((t) => t[1]), record };
 }
 
 /** A shape the year gave the career, read from the record (§12.3 readings): a breakout, a comeback, a slump. */
