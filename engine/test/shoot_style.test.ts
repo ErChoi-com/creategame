@@ -43,3 +43,27 @@ describe('shoot style, overage, and final cut (§14.3, §14.4)', () => {
     expect(disowned.notorietyGain).toBeGreaterThan(0);
   });
 });
+
+import { createWorld, SMALL } from '../src/game/population.ts';
+import { runYears } from '../src/game/loop.ts';
+import { SelectShootStyle } from '../src/game/beats.ts';
+import { Purpose, stream } from '../src/core/rng.ts';
+
+describe('choosing a shoot style again replaces it (§14.3)', () => {
+  it('asking for the same style repeatedly never stacks its tilt on the set', () => {
+    let w = runYears(createWorld(11, SMALL), 1);
+    const film = w.live[0]!;
+    expect(film).toBeGreaterThanOrEqual(0);
+    const before = w.films.get('chaos', film);
+    const r = stream(11, Purpose.player, 1, w.q);
+    w = new SelectShootStyle(film, 'heavy_coverage').perform(w, r).state;
+    const once = w.films.get('chaos', film);
+    for (let k = 0; k < 5; k++) w = new SelectShootStyle(film, 'heavy_coverage').perform(w, r).state;
+    expect(w.films.get('chaos', film)).toBeCloseTo(once, 5);
+    // Switching to another style and back lands where the one choice did.
+    w = new SelectShootStyle(film, 'improvisation').perform(w, r).state;
+    w = new SelectShootStyle(film, 'heavy_coverage').perform(w, r).state;
+    expect(w.films.get('chaos', film)).toBeCloseTo(once, 5);
+    expect(once).toBeCloseTo(Math.max(0.05, before + SHOOT_STYLES.heavy_coverage.chaosTilt), 5);
+  });
+});

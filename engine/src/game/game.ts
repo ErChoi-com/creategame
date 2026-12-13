@@ -21,7 +21,7 @@ import type { ShootStyleKey } from '../director/shoot_style.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
-import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
+import { eras, extendHistory, filmography, rediscovered, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
 import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/words.ts';
@@ -75,7 +75,7 @@ export interface PersonMatch { readonly id: number; readonly name: string; reado
 export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number; readonly maxSalary?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
 const STAGE_WORDS: readonly string[] = ['casting', 'booked', 'shooting', 'post', 'released', 'dead', 'development'];
-export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
+export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; /** The film the item is about, when it is about one (a casting call opens that film's casting room). */ readonly film?: number; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
   readonly year: number; readonly season: string; readonly quarter?: string; readonly age: number;
@@ -193,7 +193,7 @@ export class Game {
     return w.player.inbox.map((item) => {
       const t = item.film >= 0 ? titleOf(w, item.film) : '';
       const text = itemText(w.seed, item.kind, item.about, t);
-      return { id: item.id, kind: item.kind, about: item.about, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
+      return { id: item.id, kind: item.kind, about: item.about, ...(item.film >= 0 ? { film: item.film } : {}), title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
     });
   }
 
@@ -318,8 +318,12 @@ export class Game {
     const h = this.hist();
     const wanted = new Set(h.events.filter((e) => e.kind === 'passed_role').map((e) => Number(e.data.film)));
     const releases = new Map<number, WorldEvent>();
-    if (wanted.size) for (const e of this.w.log.since(0)) if (e.kind === 'released' && wanted.has(Number(e.data.film))) releases.set(Number(e.data.film), e);
-    return roadNotTaken(h, releases);
+    const later = new Map<number, number>();
+    if (wanted.size) for (const e of this.w.log.since(0)) {
+      if (e.kind === 'released' && wanted.has(Number(e.data.film))) releases.set(Number(e.data.film), e);
+      if (e.kind === 'reappraised' && wanted.has(Number(e.data.film))) later.set(Number(e.data.film), yearOf(e.t));
+    }
+    return roadNotTaken(h, releases, later);
   }
 
   /** Contacts: the top eight people you know, how you know them, and what you've been through (design docs: Rolodex). */
@@ -737,6 +741,8 @@ export class Game {
       others: AMBITIONS.filter((a) => a !== main && score(a) >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(v, a)}`),
       credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, roles: f.roles, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
       bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
+      // Its public counterpart (part-09 §9.9): the work nobody saw until they did.
+      rediscovered: [...rediscovered(h)].map(([film, year]) => ({ title: this.titler(film), year, wasOut: h.credits.find((c) => c.film === film)?.year ?? year })),
       honours: { nominations: v.noms, wins: v.wins, ...(v.honours ? { other: v.honours } : {}) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(peak * 10) / 10,
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
