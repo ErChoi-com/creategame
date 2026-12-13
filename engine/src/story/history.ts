@@ -675,6 +675,26 @@ export function news(h: History, from: number, to: number, fromQ: number, now: n
   return out;
 }
 
+/**
+ * One year of a person's news as beats for a narrator (story/brief.ts): the same sentences as the news, dated
+ * absolutely, plus the parts turned down, which the news leaves to the road not taken. Quiet quarters are left out.
+ */
+export function yearBeats(h: History, year: number): NewsLine[] {
+  const out: NewsLine[] = [];
+  for (const e of h.events) {
+    if (yearOfQ(e.t) !== year || quietKinds.has(e.kind)) continue;
+    const when = `Q${(e.t % 4) + 1} ${year}`;
+    if (e.kind === 'passed_role' && e.actors[0] === h.person) {
+      const took = num(e.data.tookIt);
+      out.push({ when, kind: 'work', text: `You turned down ${BILLING_WORDS[num(e.data.billing)] ?? 'a part'} in ${h.titleOf(num(e.data.film))}.${took >= 0 ? ` ${personName(h.seed, took)} took it.` : ''}`, lines: [] });
+      continue;
+    }
+    const line = sentence(h, e);
+    if (line) out.push({ when, kind: line.kind, text: line.text, lines: line.lines ?? [] });
+  }
+  return out;
+}
+
 function sentence(h: History, e: WorldEvent): { kind: string; text: string; lines?: (readonly [string, string])[] } | null {
   const s = h.seed;
   const d = e.data;

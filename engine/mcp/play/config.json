@@ -18,6 +18,7 @@
         "find",
         "person",
         "obituary",
+        "story_brief",
         "save_game",
         "load_game",
         "list_games",

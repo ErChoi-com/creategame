@@ -23,6 +23,8 @@ import { greenlightProbability, momentumWords, packageStrength, projectDifficult
 import { money } from '../story/money.ts';
 import { eras, extendHistory, filmography, rediscovered, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
+import { storyBrief, type StoryBrief } from '../story/brief.ts';
+import { ERA_NAMES } from '../world/genres.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
 import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/words.ts';
 import { WorldDraft } from './draft.ts';
@@ -305,13 +307,84 @@ export class Game {
   }
 
   timeline() {
+    return timeline(this.hist(), this.w.player.ambition, this.collaboratorDeaths());
+  }
+
+  /**
+   * One year of the life as a narrator's brief (story/brief.ts): the year's news in order, its films with their
+   * numbers and the game's words for them, the people in it, the shapes it gave the career, what the trades ran,
+   * and the career so far. Facts only: narrator/ (or Claude, through the MCP play server) writes the chapter.
+   * `year` defaults to the last year that has closed, or this one before any has.
+   */
+  storyBrief(year?: number): StoryBrief {
+    const w = this.w;
+    const h = this.hist();
+    const pl = w.player;
+    const i = pl.id;
+    const p = w.people;
+    const y = year ?? h.years.at(-1)?.year ?? yearOf(w.q);
+    const rec = h.years.find((x) => x.year === y)?.d;
+    const at = (k: string, live: number): number => (rec && typeof rec[k] === 'number' ? (rec[k] as number) : live);
+    const st = this.status();
+    const born = p.get('born', i);
+    const cash = at('cash', p.get('cash', i));
+    const floor = at('floor', p.get('floor', i));
+    const standingNow = standingScore({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
+    const protagonist = {
+      name: pl.name, age: y - born, born, background: st.background,
+      ambition: { name: st.ambition.name, progress: st.ambition.progress }, persona: st.persona,
+      standing: {
+        band: standingBand(at('standing', standingNow)), heat: Math.round(at('heat', p.get('heat', i))), prestige: Math.round(at('prestige', p.get('prestige', i))),
+        affection: Math.round(at('affection', p.get('affection', i))), notoriety: Math.round(at('notoriety', p.get('notoriety', i))),
+      },
+      money: { words: moneyWords(cash, floor), cashM: Math.round(cash * 1000) / 1000, debtM: Math.round(at('debt', p.get('debt', i)) * 1000) / 1000, lifestyle: lifestyleWord(floor) },
+      drive: rec ? driveSentence(Number(rec.drive), true) : st.drive,
+      agent: st.agent,
+      honours: st.honours,
+      credits: h.credits.filter((c) => c.year <= y).length,
+    };
+    // Who is in this chapter: the year's directors and co-stars first, then the people you know best.
+    const contacts = new Map(this.people().map((x) => [x.id, x] as const));
+    const why = new Map<number, string>();
+    for (const c of h.credits.filter((x) => x.year === y)) {
+      if (c.director >= 0 && c.director !== i) why.set(c.director, `directed ${c.title}`);
+      for (const x of c.cast.slice().sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 4)) {
+        const o = x[0] as number;
+        if (o !== i && !why.has(o)) why.set(o, `${['led', 'co-starred in', 'had a small part in'][x[1] as number] ?? 'was in'} ${c.title}`);
+      }
+    }
+    const agent = p.get('agent', i);
+    if (agent >= 0 && !why.has(agent)) why.set(agent, 'your agent');
+    for (const id of contacts.keys()) if (!why.has(id) && why.size < 12) why.set(id, 'someone you know');
+    const people = [...why.entries()].slice(0, 12).map(([o, reason]) => {
+      const c = contacts.get(o);
+      const roles = p.get('role', o);
+      const sto = standingScore({ heat: p.get('heat', o), prestige: p.get('prestige', o), affection: p.get('affection', o), notoriety: p.get('notoriety', o) });
+      return {
+        name: personName(w.seed, o), role: c?.role ?? (roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor'),
+        age: y - p.get('born', o), alive: (p.get('flags', o) & FLAG.alive) !== 0, relation: c?.relation ?? 'someone you worked with', met: c?.met ?? 'on set',
+        filmsTogether: c?.films.length ?? together(h, o).films.length, standing: standingBand(sto), why: reason,
+      };
+    });
+    const order = GENRES.map((g, k) => ({ g, heat: w.genreHeat[k] ?? 50 })).sort((a, b) => b.heat - a.heat);
+    const world = {
+      era: ERA_NAMES[w.era % ERA_NAMES.length] ?? null,
+      hotGenres: order.slice(0, 3).map((x) => GENRE_WORDS[x.g]),
+      coldGenres: order.slice(-2).map((x) => GENRE_WORDS[x.g]),
+      trades: this.tradeArticles(y, 6).map((a) => ({ outlet: a.outletName, headline: a.headline, snippet: a.snippet, rumor: a.isRumor })),
+    };
+    const ended = pl.endedAt !== null && yearOf(pl.endedAt) === y;
+    return storyBrief(h, y, { ambition: pl.ambition, protagonist, people, world, collaboratorDeaths: this.collaboratorDeaths(), ended, endReason: ended ? pl.endReason : null });
+  }
+
+  private collaboratorDeaths(): { year: number; who: number }[] {
     const h = this.hist();
     const collaborators = new Set<number>();
     for (const c of h.credits) for (const x of c.cast) collaborators.add(x[0] as number);
     collaborators.delete(h.person);
     const deaths: { year: number; who: number }[] = [];
     for (const e of this.w.log.since(0)) if (e.kind === 'died' && collaborators.has(e.actors[0] ?? -1)) deaths.push({ year: yearOf(e.t), who: e.actors[0] as number });
-    return timeline(h, this.w.player.ambition, deaths);
+    return deaths;
   }
 
   roadNotTaken() {

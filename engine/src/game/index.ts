@@ -8,3 +8,5 @@ export type { Stance } from './player.ts';
 export type { SaveFile } from './save.ts';
 export type { WorldEvent } from '../core/events.ts';
 export type { Ambition } from '../actor/ambition.ts';
+export type { StoryBrief, BriefFilm, BriefPerson, BriefArc, Scored } from '../story/brief.ts';
+export { BRIEF_FORMAT } from '../story/brief.ts';

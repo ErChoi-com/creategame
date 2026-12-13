@@ -1,0 +1,21 @@
+{
+  "name": "callback-narrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Narrative mode for Callback: Claude turns each year's story brief from the engine into a chapter of prose and dialogue.",
+  "scripts": {
+    "narrate": "vite-node src/cli.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  },
+  "devDependencies": {
+    "typescript": "5.6.3",
+    "vite-node": "2.1.8",
+    "vitest": "2.1.8",
+    "@types/node": "^22.10.0"
+  }
+}
