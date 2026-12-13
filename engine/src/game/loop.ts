@@ -11,6 +11,7 @@ import { casting, slate } from './market.ts';
 import { release, shoot } from './production.ts';
 import { filmMarket } from './film_sale.ts';
 import { stanceQuarter } from './playeractions.ts';
+import { cultYear } from './cult.ts';
 import { agentsTurn, ambitions, awards, contention, life, population, summary, worldTurn } from './yearly.ts';
 import { quarterOf, yearOf, type World } from './world.ts';
 import { passQuarter } from './calendar.ts';
@@ -39,6 +40,8 @@ export const SYSTEMS: readonly System<World>[] = [
   new Step('world', 6, 'yearly', worldTurn),
   new Step('agents', 7, 'yearly', agentsTurn),
   new Step('summary', 8, 'yearly', (d) => summary(d)),
+  // Last, so a save stopped inside the yearly systems resumes at the same step; its cheques count toward next year's pay.
+  new Step('cult', 9, 'yearly', cultYear),
 ];
 
 const QUARTERLY = new SystemPipeline(SYSTEMS, 'quarterly');

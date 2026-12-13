@@ -9,7 +9,7 @@ import { hashKey, Purpose, stream } from '../core/rng.ts';
 import { clamp } from '../core/util.ts';
 import type { WorldEvent } from '../core/events.ts';
 import { personName, studioName } from '../core/names.ts';
-import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, playerWeights, type Ambition } from '../actor/ambition.ts';
+import { AMBITIONS, AMBITION_LINES, AMBITION_NAMES, driveSentence, playerWeights, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, legibility, legibilityBand, topIndex, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand, standingRank, standingScore } from '../actor/standing.ts';
 import { agencyKind } from '../leverage/agents.ts';
@@ -17,12 +17,14 @@ import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
 import { KIND_WORDS } from '../story/words.ts';
 import { SelectShootStyle } from './beats.ts';
-import type { ShootStyleKey } from '../director/shoot_style.ts';
+import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
-import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
+import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
+import { sketchPerson, storyBrief, type StoryBrief } from '../story/brief.ts';
+import { ERA_NAMES } from '../world/genres.ts';
 import { measureWords, verdict, MILESTONES } from '../story/milestones.ts';
 import { lifestyleWord, moneyWords, movementWord, quarterName } from '../story/words.ts';
 import { WorldDraft } from './draft.ts';
@@ -75,7 +77,7 @@ export interface PersonMatch { readonly id: number; readonly name: string; reado
 export interface PersonFilter { readonly role?: 'actor' | 'director' | 'writer' | 'agent' | 'producer'; readonly alive?: boolean; readonly minAge?: number; readonly maxAge?: number; readonly maxSalary?: number }
 const BILLING_WORDS: readonly string[] = ['lead', 'supporting', 'bit'];
 const STAGE_WORDS: readonly string[] = ['casting', 'booked', 'shooting', 'post', 'released', 'dead', 'development'];
-export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
+export interface InboxView { readonly id: string; readonly kind: string; readonly about?: string; /** The film the item is about, when it is about one (a casting call opens that film's casting room). */ readonly film?: number; readonly title: string; readonly body: string; readonly options: readonly ChoiceView[]; readonly defaultOption: string }
 export type NewsView = NewsLine;
 export interface CalendarView {
   readonly year: number; readonly season: string; readonly quarter?: string; readonly age: number;
@@ -125,6 +127,7 @@ export class Game {
       custom: CUSTOM,
       ambitions: AMBITIONS.map((key) => ({ key, name: AMBITION_NAMES[key], line: AMBITION_LINES[key] })),
       stances: (Object.keys(STANCES) as Stance[]).map((key) => ({ key, ...STANCES[key] })),
+      shootStyles: Object.values(SHOOT_STYLES).map((x) => ({ key: x.key, label: x.label, detail: x.detail })),
     };
   }
 
@@ -193,7 +196,7 @@ export class Game {
     return w.player.inbox.map((item) => {
       const t = item.film >= 0 ? titleOf(w, item.film) : '';
       const text = itemText(w.seed, item.kind, item.about, t);
-      return { id: item.id, kind: item.kind, about: item.about, title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
+      return { id: item.id, kind: item.kind, about: item.about, ...(item.film >= 0 ? { film: item.film } : {}), title: text.title, body: text.body, options: item.options.map((a) => this.view(a)), defaultOption: item.options[item.defaultIndex]?.id ?? '' };
     });
   }
 
@@ -305,21 +308,112 @@ export class Game {
   }
 
   timeline() {
+    return timeline(this.hist(), this.w.player.ambition, this.collaboratorDeaths());
+  }
+
+  /**
+   * One year of the life as a narrator's brief (story/brief.ts): the year's news in order, its films with their
+   * numbers and the game's words for them, the people in it, the shapes it gave the career, what the trades ran,
+   * and the career so far. Facts only: narrator/ (or Claude, through the MCP play server) writes the chapter.
+   * `year` defaults to the last year that has closed, or this one before any has.
+   */
+  storyBrief(year?: number): StoryBrief {
+    const w = this.w;
+    const h = this.hist();
+    const pl = w.player;
+    const i = pl.id;
+    const p = w.people;
+    const y = year ?? h.years.at(-1)?.year ?? yearOf(w.q);
+    const rec = h.years.find((x) => x.year === y)?.d;
+    const at = (k: string, live: number): number => (rec && typeof rec[k] === 'number' ? (rec[k] as number) : live);
+    const st = this.status();
+    const born = p.get('born', i);
+    const cash = at('cash', p.get('cash', i));
+    const floor = at('floor', p.get('floor', i));
+    const standingNow = standingScore({ heat: p.get('heat', i), prestige: p.get('prestige', i), affection: p.get('affection', i), notoriety: p.get('notoriety', i) });
+    const protagonist = {
+      name: pl.name, age: y - born, born, background: st.background,
+      ambition: { name: st.ambition.name, progress: st.ambition.progress }, persona: st.persona,
+      standing: {
+        band: standingBand(at('standing', standingNow)), heat: Math.round(at('heat', p.get('heat', i))), prestige: Math.round(at('prestige', p.get('prestige', i))),
+        affection: Math.round(at('affection', p.get('affection', i))), notoriety: Math.round(at('notoriety', p.get('notoriety', i))),
+      },
+      money: { words: moneyWords(cash, floor), cashM: Math.round(cash * 1000) / 1000, debtM: Math.round(at('debt', p.get('debt', i)) * 1000) / 1000, lifestyle: lifestyleWord(floor) },
+      drive: rec ? driveSentence(Number(rec.drive), true) : st.drive,
+      agent: st.agent,
+      honours: st.honours,
+      credits: h.credits.filter((c) => c.year <= y).length,
+    };
+    const people = this.briefPeople(h, y);
+    const order = GENRES.map((g, k) => ({ g, heat: w.genreHeat[k] ?? 50 })).sort((a, b) => b.heat - a.heat);
+    const world = {
+      era: ERA_NAMES[w.era % ERA_NAMES.length] ?? null,
+      hotGenres: order.slice(0, 3).map((x) => GENRE_WORDS[x.g]),
+      coldGenres: order.slice(-2).map((x) => GENRE_WORDS[x.g]),
+      trades: this.tradeArticles(y, 6).map((a) => ({ outlet: a.outletName, headline: a.headline, snippet: a.snippet, rumor: a.isRumor })),
+    };
+    const ended = pl.endedAt !== null && yearOf(pl.endedAt) === y;
+    return storyBrief(h, y, { ambition: pl.ambition, protagonist, people, world, collaboratorDeaths: this.collaboratorDeaths(), ended, endReason: ended ? pl.endReason : null });
+  }
+
+  /** Who is in a year's chapter (story/brief.ts): the year's directors and co-stars first, then the people you know best. */
+  private briefPeople(h: History, y: number) {
+    const w = this.w;
+    const i = w.player.id;
+    const p = w.people;
+    const contacts = new Map(this.people().map((x) => [x.id, x] as const));
+    const why = new Map<number, string>();
+    for (const c of h.credits.filter((x) => x.year === y)) {
+      if (c.director >= 0 && c.director !== i) why.set(c.director, `directed ${c.title}`);
+      for (const x of c.cast.slice().sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 4)) {
+        const o = x[0] as number;
+        if (o !== i && !why.has(o)) why.set(o, `${['led', 'co-starred in', 'had a small part in'][x[1] as number] ?? 'was in'} ${c.title}`);
+      }
+    }
+    const agent = p.get('agent', i);
+    if (agent >= 0 && !why.has(agent)) why.set(agent, 'your agent');
+    for (const id of contacts.keys()) if (!why.has(id) && why.size < 12) why.set(id, 'someone you know');
+    return [...why.entries()].slice(0, 12).map(([o, reason]) => this.briefPerson(h, y, o, reason, contacts.get(o)));
+  }
+
+  private briefPerson(h: History, y: number, o: number, reason: string, c: ReturnType<Game['people']>[number] | undefined) {
+    const w = this.w;
+    const p = w.people;
+    const roles = p.get('role', o);
+    const sto = standingScore({ heat: p.get('heat', o), prestige: p.get('prestige', o), affection: p.get('affection', o), notoriety: p.get('notoriety', o) });
+    return {
+      name: personName(w.seed, o), role: c?.role ?? (roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor'),
+      age: y - p.get('born', o), alive: (p.get('flags', o) & FLAG.alive) !== 0, relation: c?.relation ?? 'someone you worked with', met: c?.met ?? 'on set',
+      filmsTogether: c?.films.length ?? together(h, o).films.length, standing: standingBand(sto), why: reason,
+      // Meters are only known as they are now, so only the latest year gets a sketch.
+      sketch: y >= (h.years.at(-1)?.year ?? y) ? sketchPerson({
+        age: y - p.get('born', o), heat: p.get('heat', o), heatLast: p.get('heatLast', o), prestige: p.get('prestige', o),
+        notoriety: p.get('notoriety', o), affection: p.get('affection', o), craft: p.get('craft', o), drive: p.get('drive', o),
+        credits: p.get('credits', o), noms: p.get('noms', o), wins: p.get('wins', o),
+      }) : null,
+    };
+  }
+
+  private collaboratorDeaths(): { year: number; who: number }[] {
     const h = this.hist();
     const collaborators = new Set<number>();
     for (const c of h.credits) for (const x of c.cast) collaborators.add(x[0] as number);
     collaborators.delete(h.person);
     const deaths: { year: number; who: number }[] = [];
     for (const e of this.w.log.since(0)) if (e.kind === 'died' && collaborators.has(e.actors[0] ?? -1)) deaths.push({ year: yearOf(e.t), who: e.actors[0] as number });
-    return timeline(h, this.w.player.ambition, deaths);
+    return deaths;
   }
 
   roadNotTaken() {
     const h = this.hist();
     const wanted = new Set(h.events.filter((e) => e.kind === 'passed_role').map((e) => Number(e.data.film)));
     const releases = new Map<number, WorldEvent>();
-    if (wanted.size) for (const e of this.w.log.since(0)) if (e.kind === 'released' && wanted.has(Number(e.data.film))) releases.set(Number(e.data.film), e);
-    return roadNotTaken(h, releases);
+    const later = new Map<number, number>();
+    if (wanted.size) for (const e of this.w.log.since(0)) {
+      if (e.kind === 'released' && wanted.has(Number(e.data.film))) releases.set(Number(e.data.film), e);
+      if (e.kind === 'reappraised' && wanted.has(Number(e.data.film))) later.set(Number(e.data.film), yearOf(e.t));
+    }
+    return roadNotTaken(h, releases, later);
   }
 
   /** Contacts: the top eight people you know, how you know them, and what you've been through (design docs: Rolodex). */
@@ -737,6 +831,8 @@ export class Game {
       others: AMBITIONS.filter((a) => a !== main && score(a) >= 0.5).map((a) => `${AMBITION_NAMES[a]}: ${measureWords(v, a)}`),
       credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, roles: f.roles, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
       bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
+      // Its public counterpart (part-09 §9.9): the work nobody saw until they did.
+      rediscovered: filmography(h).filter((f) => f.rediscovered !== null).map((f) => ({ title: f.title, year: f.rediscovered as number, wasOut: f.year })),
       honours: { nominations: v.noms, wins: v.wins, ...(v.honours ? { other: v.honours } : {}) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(peak * 10) / 10,
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),

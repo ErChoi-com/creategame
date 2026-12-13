@@ -2,22 +2,26 @@
 // the stance, what's asking for you (the inbox, pushed), what happened (news and reveals), what
 // you can do (actions by relevance), and "Your career" (pulled, never pushed, §11.9). Every option
 // on screen comes from the engine: calendar(), inbox(), availableActions().
-import { useState } from 'react';
-import { downloadLog, Game, nextFrame, saveGame, type NewsView, type YearCard } from '../engine';
-import { Attribution, ErrorNote, Ledger, Tag } from '../components/Data';
+import { useEffect, useRef, useState } from 'react';
+import { downloadLog, exportSave, Game, importSave, nextFrame, saveGame, type NewsView, type YearCard } from '../engine';
+import { ActionCard } from '../components/ActionCard';
+import { Attribution, ErrorNote, Ledger } from '../components/Data';
 import { Button, Segmented, TextField } from '../components/Inputs';
-import { Card, CardGrid, Section } from '../components/Layout';
+import { CardGrid, Section } from '../components/Layout';
 import { Career } from './Career';
+import { Projects } from './Projects';
 import { Decision } from './Decision';
 import { Reckoning } from './Reckoning';
 
-export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void; onQuit: () => void }) {
+export function Hub({ game, changed, onQuit, onLoad }: { game: Game; changed: () => void; onQuit: () => void; onLoad: (g: Game) => void }) {
   const [news, setNews] = useState<NewsView[]>([]);
   const [reckoning, setReckoning] = useState<YearCard | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [spend, setSpend] = useState('');
+  const [showBlocked, setShowBlocked] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
 
   const s = game.status();
   const cal = game.calendar();
@@ -26,13 +30,18 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
   const stances = Game.options().stances;
 
   const add = (more: NewsView[]) => { if (more.length) setNews((n) => [...more.reverse(), ...n].slice(0, 30)); };
-  const run = async (f: () => void) => {
+  // Every move goes through here: it runs, its news lands in "What happened", and the career is saved.
+  const run = async (f: () => NewsView[] | void, onError: (m: string) => void = setError) => {
     setError(null);
     setBusy(true);
     await nextFrame();
-    try { f(); } catch (e) { setError((e as Error).message); }
+    try {
+      const out = f();
+      if (Array.isArray(out)) add(out);
+    } catch (e) { onError((e as Error).message); }
     setBusy(false);
     changed();
+    void saveGame(game);
   };
 
   const advance = () => run(() => {
@@ -41,8 +50,25 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
     if (out.recap) { setReckoning(out.recap); void saveGame(game); }
   });
 
-  const groups = [...new Set(actions.map((a) => a.group))];
   const asking = inbox[0];
+  // Actions that need an amount or a source stay open: what blocks them may be the amount. The rest that are
+  // blocked (a studio you cannot afford, a job while you are booked) fold away so the open ones are easy to find.
+  const isOpen = (a: (typeof actions)[number]) => !a.blocked || !!a.budget || !!a.source;
+  const open_ = actions.filter(isOpen);
+  const closed = actions.filter((a) => !isOpen(a));
+  const groups = [...new Set(open_.map((a) => a.group))];
+
+  // Keys: Space lets time pass when nothing is asking; Enter opens what is asking.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (open || reckoning || busy || (t && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))) return;
+      if (e.key === ' ' && !asking) { e.preventDefault(); void advance(); }
+      else if (e.key === 'Enter' && asking) { e.preventDefault(); setOpen(asking.id); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   return (
     <main className="shell" style={{ paddingTop: 40, paddingBottom: 96 }}>
@@ -84,7 +110,7 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
           <span className="eyebrow">What you live on</span>
           <p className="dim" style={{ marginTop: 6 }}>${s.spendingThousands}K a year, {s.lifestyle}. Any amount from $60K up. Spending more helps a little, less each time. Cutting back costs Affection.</p>
         </div>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); if (spend) void run(() => { add(game.setSpending(Number(spend))); setSpend(''); }); }}>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); if (spend) void run(() => { setSpend(''); return game.setSpending(Number(spend)); }); }}>
           <TextField label="$K a year" value={spend} onChange={setSpend} placeholder={String(s.spendingThousands)} numeric />
           <Button type="submit" disabled={busy || !spend}>Set</Button>
         </form>
@@ -96,7 +122,7 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
             <p className="eyebrow">Someone is asking</p>
             <p className="headline" style={{ marginTop: 12 }}>{asking.title}</p>
             <p className="dim" style={{ marginTop: 8 }}>{inbox.length > 1 ? `${inbox.length} things are waiting for an answer.` : asking.body}</p>
-            <div className="row" style={{ marginTop: 24 }}><Button variant="primary" onClick={() => setOpen(asking.id)}>Answer →</Button></div>
+            <div className="row" style={{ marginTop: 24 }}><Button variant="primary" onClick={() => setOpen(asking.id)}>Answer →</Button><span className="mono faint">or press Enter</span></div>
           </>
         ) : (
           <>
@@ -104,6 +130,7 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
             <p className="headline" style={{ marginTop: 12 }}>{s.drive}</p>
             <div className="row" style={{ marginTop: 24 }}>
               <Button variant="primary" disabled={busy} onClick={advance}>{busy ? 'Time passes…' : 'Let time pass →'}</Button>
+              <span className="mono faint">or press Space</span>
             </div>
           </>
         )}
@@ -121,39 +148,57 @@ export function Hub({ game, changed, onQuit }: { game: Game; changed: () => void
         </Section>
       )}
 
+      <Projects game={game} busy={busy} run={(f) => void run(f)} />
+
       {actions.length > 0 && (
         <Section title="What you could do" index="Actions" hint="Nothing here is required. Each costs what it says.">
           {groups.map((grp) => (
             <div key={grp} style={{ marginBottom: 24 }}>
               <p className="eyebrow" style={{ marginBottom: 10 }}>{grp}</p>
-              <CardGrid min={240}>
-                {actions.filter((a) => a.group === grp).map((a) => (
-                  <Card key={a.id} title={a.label} tags={<Tag>{a.cost}</Tag>} muted={!!a.blocked}
-                    actions={<Button disabled={!!a.blocked || busy || !!asking} onClick={() => run(() => add(game.perform(a.id)))}>{a.blocked ?? 'Do it'}</Button>}>
-                    {a.detail}
-                  </Card>
+              <CardGrid min={260}>
+                {open_.filter((a) => a.group === grp).map((a) => (
+                  <ActionCard key={a.id} game={game} action={a} disabled={busy || !!asking}
+                    onDo={(budget, source) => void run(() => game.perform(a.id, budget, source))} />
                 ))}
               </CardGrid>
             </div>
           ))}
+          {closed.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <Button variant="ghost" onClick={() => setShowBlocked((v) => !v)}>{showBlocked ? 'Hide' : 'Show'} what isn’t open to you yet ({closed.length})</Button>
+              {showBlocked && (
+                <Ledger items={closed.map((a) => <span><strong>{a.label}</strong> <span className="mono faint">· {a.cost} · </span><span className="dim">{a.blocked}</span></span>)} />
+              )}
+            </div>
+          )}
         </Section>
       )}
 
       <Career game={game} />
 
       <footer className="spread" style={{ marginTop: 64, paddingTop: 20, borderTop: '1px solid var(--line)' }}>
-        <Button variant="ghost" onClick={() => downloadLog(game)}>Export the world’s log (.json)</Button>
+        <div className="row" style={{ gap: 8 }}>
+          <Button variant="ghost" onClick={() => exportSave(game)}>Save to a file</Button>
+          <Button variant="ghost" onClick={() => file.current?.click()}>Load a file</Button>
+          <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void importSave(f).then(onLoad, (err: Error) => setError(err.message));
+          }} />
+          <Button variant="ghost" onClick={() => downloadLog(game)}>Export the world’s log</Button>
+        </div>
         <Button variant="ghost" onClick={onQuit}>New career</Button>
       </footer>
 
       {open && inbox.find((i) => i.id === open) && (
-        <Decision item={inbox.find((i) => i.id === open)!} onAnswer={(opt) => {
+        <Decision game={game} item={inbox.find((i) => i.id === open)!} onAnswer={(opt) => {
           const id = open;
           setOpen(null);
           void run(() => {
-            add(game.answer(id, opt));
+            const out = game.answer(id, opt);
             const next = game.inbox()[0];
             if (next) setOpen(next.id);
+            return out;
           });
         }} onClose={() => setOpen(null)} />
       )}

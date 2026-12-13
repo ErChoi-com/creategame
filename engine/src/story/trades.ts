@@ -34,7 +34,9 @@ export type TradeKind =
   | 'blind_item'
   | 'festival'
   | 'awards'
-  | 'fallout';
+  | 'fallout'
+  /** A film the town went back to, years after it failed (part-09 §9.9). */
+  | 'retrospective';
 
 export type CriticArchetype = 'formalist' | 'populist' | 'cynic';
 
@@ -517,6 +519,46 @@ export function tradeArticles(
         },
       });
     }
+  }
+
+  // 3b. Rediscovered: a flop that found its audience years late (part-09 §9.9, game/cult.ts)
+  for (const e of thisYearEvents) {
+    if (e.kind !== 'reappraised') continue;
+    const d = e.data;
+    const filmId = num(d.film);
+    const title = titled(filmId);
+    const years = num(d.years);
+    const released = num(d.released);
+    const h = hashKey(seed, 709, e.id);
+    const face = e.actors[0];
+    const who = face !== undefined ? personName(seed, face) : null;
+    const headlines = [
+      `They're showing it at midnight now: how '${title}' found its audience ${years} years late`,
+      `'${title}' flopped in ${released}. Now it's the film everyone says they saw`,
+      `The second life of '${title}'`,
+    ];
+    const snippets = [
+      `Nobody went in ${released}. Revival houses are selling out its screenings, and the people who made it are taking calls again.`,
+      `The studio wrote it off. ${years} years on, a generation that found it at home is quoting it back${who ? ` to ${who}` : ''}.`,
+      `It opened to empty rooms and closed in weeks. The reappraisal has been building for years, and this year it arrived.`,
+    ];
+    candidates.push({
+      priority: 82,
+      article: {
+        id: `trade-retrospective-${e.id}`,
+        outlet: 'puck',
+        outletName: OUTLET_NAMES.puck,
+        kind: 'retrospective',
+        headline: pick(headlines, h),
+        byline: pick(BYLINES.puck, h >>> 3),
+        snippet: pick(snippets, h >>> 5),
+        isRumor: false,
+        year,
+        quarter: e.t % 4 + 1,
+        filmId,
+        personIds: e.actors,
+      },
+    });
   }
 
   // 4. Awards Season, Wins & Category Fraud Scandals

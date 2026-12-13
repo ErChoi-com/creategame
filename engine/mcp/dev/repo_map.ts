@@ -86,7 +86,7 @@ export const AREAS: Area[] = [
     keywords: ['world', 'era', 'boom', 'bust', 'strike', 'guild', 'trades', 'industry', 'market', 'genre'],
     paths: ['callback/engine/world/', 'engine/src/world/'],
     design: [D + 'part-10-the-world.md', D + 'world-sim-plan.md', D + 'npc-autonomy-and-world-state-plan.md'],
-    testWords: ['world', 'trades', 'genre_demand', 'npc_careers', 'living', 'studio_meters'],
+    testWords: ['world', 'trades', 'genre_demand', 'cult', 'npc_careers', 'living', 'studio_meters'],
     check: [
       { kind: 'play-mcp', use: 'debug_inspect {target:"world"}', for: 'the current era, genre cycle and market state' },
       { kind: 'play-mcp', use: 'history {view:"eras"} / {view:"trades"}', for: 'the eras lived through, and the trade headlines' },
@@ -171,13 +171,15 @@ export const AREAS: Area[] = [
   },
   {
     id: 'story',
-    purpose: 'The story layer: the career\'s history, milestones, trade headlines, and the words used for hidden numbers.',
-    keywords: ['story', 'history', 'milestones', 'trades', 'words', 'timeline', 'headline', 'inbox'],
-    paths: ['engine/src/story/', 'callback/engine/simulation/bands.py'],
+    purpose: 'The story layer: the career\'s history, milestones, trade headlines, words for hidden numbers, and narrative mode (a year told as a chapter).',
+    keywords: ['story', 'history', 'milestones', 'trades', 'words', 'timeline', 'headline', 'inbox', 'narrative', 'narrator', 'chapter', 'brief', 'voice', 'prose'],
+    paths: ['engine/src/story/', 'callback/engine/simulation/bands.py', 'narrator/'],
     design: [D + 'part-12-data-schemas.md'],
-    testWords: ['trades', 'person_view'],
+    testWords: ['trades', 'person_view', 'story_brief'],
     check: [
       { kind: 'play-mcp', use: 'history {view:"timeline"|"road"|"milestones"|"events"|"trades"}', for: 'the career told back, including roles passed on' },
+      { kind: 'play-mcp', use: 'story_brief {year}', for: 'a finished year as the brief the narrator tells' },
+      { kind: 'run', use: 'narrator/: vite-node src/cli.ts --dry-run', for: 'the narrator prompt for a year, without calling Claude' },
     ],
   },
   {

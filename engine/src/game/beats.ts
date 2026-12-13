@@ -772,9 +772,15 @@ export class SelectShootStyle extends WorldAction {
     const f = d.films;
     const s = SHOOT_STYLES[this.style];
     if (!s) return;
-    const styleIdx = (['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'] as const).indexOf(this.style) + 1;
+    const keys = ['heavy_coverage', 'long_takes', 'many_takes', 'improvisation', 'lean_and_fast'] as const;
+    const styleIdx = keys.indexOf(this.style) + 1;
+    // A film has one way of shooting. Choosing again replaces the earlier choice: its tilt on the
+    // set's chaos comes off before the new one goes on, so asking for the same style twice (or
+    // switching back and forth) never stacks its effect.
+    const prev = keys[f.get('shootStyle', this.film) - 1];
+    const base = f.get('chaos', this.film) - (prev ? SHOOT_STYLES[prev].chaosTilt : 0);
     f.set('shootStyle', this.film, styleIdx);
-    f.set('chaos', this.film, clamp(f.get('chaos', this.film) + s.chaosTilt, 0.05, 0.95));
+    f.set('chaos', this.film, clamp(base + s.chaosTilt, 0.05, 0.95));
     d.emit('shoot_style', [player(d).id], { film: this.film, style: this.style });
   }
 }

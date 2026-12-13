@@ -12,6 +12,7 @@ export default function App() {
   const [stage, setStage] = useState<'loading' | 'menu' | 'building' | 'playing' | 'over'>('loading');
   const [, setTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [gen, setGen] = useState(0);
 
   // Pointer parallax for the key light (styles.css .stage::before).
   useEffect(() => {
@@ -36,11 +37,13 @@ export default function App() {
     if (game.current?.isOver()) setStage('over');
   }, []);
 
+  const [buildLabel, setBuildLabel] = useState('');
   const begin = async (b: Begin) => {
+    setBuildLabel(b.size === 'full' ? 'Building the industry: twelve thousand careers, a hundred studios' : 'Building a smaller industry: three thousand careers');
     setStage('building');
     setError(null);
     try {
-      game.current = await newGame({ seed: b.seed, background: b.background, ambition: b.ambition, name: b.name, size: 'full' });
+      game.current = await newGame({ seed: b.seed, background: b.background, ambition: b.ambition, name: b.name, size: b.size });
       await saveGame(game.current);
       setStage('playing');
     } catch (e) {
@@ -59,9 +62,9 @@ export default function App() {
     <div className="stage">
       <div className="shell"><ErrorNote error={error} /></div>
       {stage === 'loading' && <div className="shell"><Busy label="Loading the reel" /></div>}
-      {stage === 'building' && <div className="shell" style={{ paddingTop: '30vh' }}><Busy label="Building the industry: twelve thousand careers, a hundred studios" /></div>}
-      {stage === 'menu' && <CharacterCreation onBegin={begin} />}
-      {stage === 'playing' && game.current && <Hub game={game.current} changed={changed} onQuit={quit} />}
+      {stage === 'building' && <div className="shell" style={{ paddingTop: '30vh' }}><Busy label={buildLabel} /></div>}
+      {stage === 'menu' && <CharacterCreation onBegin={begin} onLoad={(g) => { game.current = g; void saveGame(g); setStage(g.isOver() ? 'over' : 'playing'); setGen((n) => n + 1); }} />}
+      {stage === 'playing' && game.current && <Hub key={gen} game={game.current} changed={changed} onQuit={quit} onLoad={(g) => { game.current = g; void saveGame(g); setStage(g.isOver() ? 'over' : 'playing'); setGen((n) => n + 1); }} />}
       {stage === 'over' && game.current && <Obituary game={game.current} onAgain={quit} />}
     </div>
   );

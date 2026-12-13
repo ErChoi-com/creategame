@@ -67,6 +67,8 @@ export const Purpose = {
   adaptation: 38,
   /** A studio weighing and asking names for parts past a film's usual cast (open-calendar §14.11). */
   addedParts: 39,
+  /** How fast a flop finds its following, year by year (part-09 §9.9, game/cult.ts). */
+  cult: 40,
 } as const;
 
 function fmix32(h: number): number {

@@ -95,6 +95,7 @@
     "pitched",
     "prep",
     "project_killed",
+    "reappraised",
     "refocused",
     "release_shifted",
     "released",
@@ -3435,6 +3436,59 @@
     }
    },
    "description": "A company's head leaves: fired over losses, replaced by a new owner, poached by another company, or gone (game/heads.ts)."
+  },
+  {
+   "if": {
+    "properties": {
+     "kind": {
+      "const": "reappraised"
+     }
+    }
+   },
+   "then": {
+    "properties": {
+     "data": {
+      "type": "object",
+      "required": [
+       "film",
+       "studio",
+       "genre",
+       "released",
+       "years",
+       "critic",
+       "audience",
+       "prestige"
+      ],
+      "properties": {
+       "film": {
+        "type": "integer"
+       },
+       "studio": {
+        "type": "integer"
+       },
+       "genre": {
+        "type": "integer"
+       },
+       "released": {
+        "type": "integer"
+       },
+       "years": {
+        "type": "integer"
+       },
+       "critic": {
+        "type": "number"
+       },
+       "audience": {
+        "type": "number"
+       },
+       "prestige": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "description": "A film that flopped with its audience found it years later (part-09 §9.9, game/cult.ts): the people who made it gain Prestige. `released` is its year out, `years` how long ago that was."
   }
  ]
 }

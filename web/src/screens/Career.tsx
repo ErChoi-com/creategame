@@ -6,11 +6,13 @@ import type { Game } from '../engine';
 import { Attribution, EmptyState, KeyValueList, Ledger, Tag, TagList } from '../components/Data';
 import { Button, Tabs } from '../components/Inputs';
 import { Card, CardGrid, Section } from '../components/Layout';
+import { Story } from './Story';
 
-type Tab = 'films' | 'timeline' | 'road' | 'people' | 'you';
+type Tab = 'story' | 'films' | 'timeline' | 'road' | 'people' | 'trades' | 'money' | 'you';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'films', label: 'Credits' }, { id: 'timeline', label: 'Timeline' }, { id: 'road', label: 'The road not taken' },
-  { id: 'people', label: 'People' }, { id: 'you', label: 'You' },
+  { id: 'story', label: 'The story' }, { id: 'films', label: 'Credits' }, { id: 'timeline', label: 'Timeline' },
+  { id: 'road', label: 'The road not taken' }, { id: 'people', label: 'People' }, { id: 'trades', label: 'The trades' },
+  { id: 'money', label: 'Money' }, { id: 'you', label: 'You' },
 ];
 
 export function Career({ game }: { game: Game }) {
@@ -26,6 +28,9 @@ export function Career({ game }: { game: Game }) {
         {tab === 'road' && <Ledger items={game.roadNotTaken().map((r) => <span><span className="mono faint">{r.year} · </span>You passed on <em>{r.title}</em> ({r.part}). {r.tookIt} took it. {r.outcome}</span>)} empty="You haven’t turned anything down, or it hasn’t come out yet." />}
         {tab === 'people' && <People game={game} open={person} setOpen={setPerson} />}
         {tab === 'you' && <You game={game} />}
+        {tab === 'story' && <Story game={game} />}
+        {tab === 'trades' && <Trades game={game} />}
+        {tab === 'money' && <Money game={game} />}
       </div>
     </Section>
   );
@@ -55,6 +60,7 @@ function Films({ game, open, setOpen }: { game: Game; open: number | null; setOp
         </div>
         {open === key && (
           <div style={{ marginTop: 16 }}>
+            <Reviews game={game} film={f.film} />
             {f.costars.length > 0 && <p className="dim">With {f.costars.join(' and ')}.</p>}
             <Attribution lines={f.reveal.map(([k, v]) => [k, v] as [string, string])} />
             <KeyValueList rows={f.finance.map(([k, v]) => [k, v] as [string, string])} />
@@ -115,6 +121,69 @@ function You({ game }: { game: Game }) {
       <div style={{ marginTop: 24 }}>
         <Ledger items={game.eras().map((e) => `${e.label}: ${e.standing}. ${e.money}`)} empty="Your story is just starting." />
       </div>
+    </>
+  );
+}
+
+function Reviews({ game, film }: { game: Game; film: number }) {
+  const r = game.filmReviews(film);
+  if (!r || !r.reviews.length) return null;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <p className="dim" style={{ marginBottom: 8 }}>{r.consensus}</p>
+      <Ledger items={r.reviews.slice(0, 4).map((q) => <span><em>“{q.quote}”</em> <span className="mono faint">· {q.criticName}, {q.publication}{q.fresh ? '' : ' · rotten'}</span></span>)} />
+    </div>
+  );
+}
+
+function Trades({ game }: { game: Game }) {
+  const now = game.status().year;
+  const [year, setYear] = useState(now - 1);
+  const articles = game.tradeArticles(year, 12);
+  return (
+    <>
+      <div className="row" style={{ gap: 8 }}>
+        <Button variant="ghost" onClick={() => setYear((y) => y - 1)}>← {year - 1}</Button>
+        <span className="eyebrow">{year}</span>
+        <Button variant="ghost" disabled={year >= now} onClick={() => setYear((y) => y + 1)}>{year + 1} →</Button>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Ledger items={articles.map((a) => (
+          <div>
+            <p className="mono faint">{a.outletName}{a.isRumor ? ' · rumour' : ''}</p>
+            <p><strong>{a.headline}</strong></p>
+            <p className="dim" style={{ marginTop: 4 }}>{a.snippet}</p>
+            <p className="mono faint" style={{ marginTop: 4 }}>{a.byline}</p>
+          </div>
+        ))} empty="The trades had nothing on you or your films that year." />
+      </div>
+    </>
+  );
+}
+
+function Money({ game }: { game: Game }) {
+  const l = game.ledger();
+  const s = game.status();
+  const k = (thousands: number) => {
+    const neg = thousands < 0;
+    const a = Math.abs(thousands);
+    const t = a >= 1000 ? `$${Math.round(a / 100) / 10}M` : `$${a}K`;
+    return neg ? `−${t}` : t;
+  };
+  const rows: [string, string][] = [
+    ['In the bank now', k(l.bankNow)],
+    ['Earned so far this year', k(l.earnedThisYear)],
+    ['Your team’s cut', k(l.teamCut)],
+    ['Tax', k(l.tax)],
+    ['What you spend a year', `${k(l.spendPerYear)}, ${s.lifestyle}`],
+    ['In the bank at year end, if nothing changes', k(l.bankAtYearEnd)],
+    ...(l.debt > 0 ? [['You owe', k(l.debt)] as [string, string], ['Interest paid', k(l.interestPaid)] as [string, string]] : []),
+    ...(l.lastYear ? [['Last year', `earned ${k(l.lastYear.earned)}, kept ${k(l.lastYear.kept)}, spent ${k(l.lastYear.spent)}`] as [string, string]] : []),
+  ];
+  return (
+    <>
+      <p className="dim" style={{ marginBottom: 16 }}>{s.money}. Pay is collected through the year and settled at year end.</p>
+      <KeyValueList rows={rows} />
     </>
   );
 }

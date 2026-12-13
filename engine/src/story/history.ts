@@ -9,7 +9,7 @@
 import { filmWord, lifestyleWord } from './words.ts';
 import type { EventLog, WorldEvent } from '../core/events.ts';
 import { personName, plainTitles, studioName, type Titler } from '../core/names.ts';
-import { AMBITIONS, AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
+import { AMBITIONS, AMBITION_NAMES, driveSentence, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand } from '../actor/standing.ts';
 import { audienceWord, criticWord, festivalBuzzWord, festivalName, moneyWords, movementWord, performanceWord, quarterWords, roiWord, yearOfQ } from './words.ts';
@@ -418,6 +418,7 @@ export interface FilmRow {
   readonly boxOffice: string;
   readonly awards: readonly string[];
   readonly whatItDid: string | null;
+  readonly rediscovered: number | null; // the year the town called it a classic (part-09 §9.9), or null
   /** The four-line words card (ux/05). Money is kept out of it; see `finance`. */
   readonly reveal: readonly (readonly [string, string])[];
   /** The release's money lines, for the numbers view. */
@@ -433,6 +434,7 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
   const broke = breakout(h);
   let leads = 0;
   let best = 0;
+  const found = new Map(h.events.filter((e) => e.kind === 'reappraised').map((e) => [num(e.data.film), yearOfQ(e.t)] as const)); // part-09 §9.9
   return h.credits.map((c, k) => {
     const others = c.cast.filter((x) => x[0] !== h.person).sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 2).map((x) => nameOf(x[0] as number));
     let did: string | null = null;
@@ -446,11 +448,13 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
     if (c.acting) best = Math.max(best, c.notices);
     const aw = (h.awards.get(c.film) ?? []).map((a) => (a === 'won' ? 'won' : a === 'nominated' ? 'nominated' : a === 'critics' ? 'a critics’ prize' : 'a festival prize'));
     const isDisowned = h.events.some((e) => e.kind === 'edit_cut' && num(e.data.film) === c.film && e.data.disowned === true);
+    const later = found.get(c.film) ?? null;
+    if (later !== null) did = `Nobody went at the time. ${later - c.year} years later, they called it a classic.`;
     return {
       film: c.film, title: c.title, year: c.year, age: c.year - h.born, part: creditLine(c, isDisowned), roles: { acting: actingParts(c.billings), directing: c.directing, writing: c.writing },
       kind: KINDS[c.kind] ? filmWord(KINDS[c.kind]!, c.budget) : 'a film', animated: c.animated, genre: GENRE_WORDS[GENRES[c.genre] ?? 'drama'], director: isDisowned && c.directing ? 'Alan Smithee (disowned)' : c.director >= 0 ? nameOf(c.director) : 'nobody',
       writer: c.writer >= 0 ? nameOf(c.writer) : null,
-      costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: isDisowned ? 'Disowned under Alan Smithee pseudonym following creative clashes.' : did,
+      costars: others, reviews: criticWord(c.critic), audience: audienceWord(c.audience), boxOffice: roiWord(c.roi), awards: aw, whatItDid: isDisowned && later === null ? 'Disowned under Alan Smithee pseudonym following creative clashes.' : did, rediscovered: later,
       reveal: revealLines(h, c, own), finance: financeLines(c, own),
     };
   });
@@ -481,6 +485,7 @@ export function timeline(h: History, ambition: Ambition, collaboratorDeaths: rea
     if (e.kind === 'won' && e.actors[0] === h.person) add(y, `You won, for ${h.titleOf(num(e.data.film))}.`);
     if (e.kind === 'nominated' && e.actors[0] === h.person) add(y, `Nominated, for ${h.titleOf(num(e.data.film))}.`);
     if (e.kind === 'era') add(y, 'The industry turned under you.');
+    if (e.kind === 'reappraised') add(y, `${h.titleOf(num(e.data.film))} found its audience, ${num(e.data.years)} years late.`);
     if (e.kind === 'refocused') add(y, `You changed what you wanted: ${AMBITION_NAMES[e.data.ambition as Ambition] ?? ''}.`);
     if (e.kind === 'holdout' && e.data.held === true) add(y, e.data.result === 'paid' ? 'You held out, and they paid.' : e.data.result === 'recast' ? 'You held out, and they recast you.' : 'You held out. They didn’t budge.');
   }
@@ -493,7 +498,7 @@ export function timeline(h: History, ambition: Ambition, collaboratorDeaths: rea
 
 export interface RoadNotTaken { readonly title: string; readonly year: number; readonly part: string; readonly tookIt: string; readonly outcome: string }
 
-export function roadNotTaken(h: History, releases: ReadonlyMap<number, WorldEvent>): RoadNotTaken[] {
+export function roadNotTaken(h: History, releases: ReadonlyMap<number, WorldEvent>, rediscoveredFilms: ReadonlyMap<number, number> = new Map()): RoadNotTaken[] {
   const out: RoadNotTaken[] = [];
   for (const e of h.events) {
     if (e.kind !== 'passed_role') continue;
@@ -503,7 +508,8 @@ export function roadNotTaken(h: History, releases: ReadonlyMap<number, WorldEven
     const theirs = ((rel.data.cast as readonly (readonly number[])[]) ?? []).find((x) => x[0] === took);
     const heatDelta = theirs ? (theirs[7] as number) : 0;
     const name = took >= 0 ? personName(h.seed, took) : 'nobody';
-    const outcome = took >= 0 && heatDelta >= 10 ? `It made ${name} a star.` : num(rel.data.critic) >= 72 ? 'The critics loved it.' : num(rel.data.roi) >= 2 ? 'It made a fortune.' : num(rel.data.roi) < 0.9 ? 'It flopped.' : 'It came and went.';
+    const later = rediscoveredFilms.get(num(rel.data.film));
+    const outcome = later !== undefined ? `It flopped. ${later - yearOfQ(rel.t)} years later, it is the one they still show.` : took >= 0 && heatDelta >= 10 ? `It made ${name} a star.` : num(rel.data.critic) >= 72 ? 'The critics loved it.' : num(rel.data.roi) >= 2 ? 'It made a fortune.' : num(rel.data.roi) < 0.9 ? 'It flopped.' : 'It came and went.';
     out.push({ title: h.titleOf(num(rel.data.film)), year: yearOfQ(rel.t), part: BILLING_WORDS[num(e.data.billing)] ?? 'a part', tookIt: name, outcome });
   }
   return out;
@@ -585,13 +591,6 @@ export function progressWords(h: History, ambition: Ambition): string {
   const done = milestones(h, ambition).length;
   const next = MILESTONES[ambition].find((m) => !milestones(h, ambition).some((r) => r.key === m.key));
   return `${done} of 4${next ? `. Next: ${next.text.replace(/\.$/, '').toLowerCase()}` : '. All of it.'}`;
-}
-
-export function driveSentence(drive: number, rising: boolean): string {
-  if (drive >= 75) return rising ? 'You wake up wanting to work.' : 'You still love this. Most days.';
-  if (drive >= 55) return rising ? 'This is starting to feel like the life you wanted.' : 'You’re doing fine. You’re not sure it’s what you wanted.';
-  if (drive >= 35) return 'Some mornings it’s hard to remember why you started.';
-  return 'You’ve stopped wanting it. People can tell.';
 }
 
 export function yearCard(h: History, wanted: Ambition, year: number): YearCard | null {
@@ -738,6 +737,7 @@ function sentence(h: History, e: WorldEvent): { kind: string; text: string; line
     case 'honour': return { kind: 'awards', text: d.kind === 'festival' ? `A festival prize for ${h.titleOf(num(d.film))}.` : `A critics’ prize for ${h.titleOf(num(d.film))}.` };
     case 'campaign': return d.caught ? { kind: 'awards', text: 'The trades called out your category play. It’s a story now.' } : null;
     case 'holdout': return d.held ? { kind: 'work', text: d.result === 'paid' ? `They paid. Your fee on ${title()} went up.` : d.result === 'recast' ? `They called your bluff and recast you. ${num(d.tookIt) >= 0 ? `${personName(s, num(d.tookIt))} is in ${title()} now.` : `You are out of ${title()}.`}` : `They didn’t budge. You’re still in ${title()}.` } : null;
+    case 'reappraised': return { kind: 'work', text: `${h.titleOf(num(d.film))} is back. It died in ${num(d.released)}; now they show it at midnight and quote it at parties, and your name is on it.` };
     case 'era': return { kind: 'world', text: `The industry has turned. ${GENRE_WORDS[GENRES[num(d.rose)] ?? 'drama']} is suddenly everywhere; ${GENRE_WORDS[GENRES[num(d.fell)] ?? 'drama']} can’t get made.` };
     case 'bankruptcy': return { kind: 'money', text: `You filed for bankruptcy. ${money(num(d.debt))} of debt is gone.${num(d.franchisesLost) > 0 || num(d.companiesLost) > 0 ? ' So is what you owned.' : ''} The town read about it.` };
     case 'company_founded': return { kind: 'money', text: `You founded ${studioName(s, num(d.studio))} for ${money(num(d.cost))}. It is yours to run.` };

@@ -82,6 +82,8 @@ export const FILMS = {
   soldBy: 'i16',
   /** What its buyer paid for it finished, in $M; 0 when it was never sold. */
   salePrice: 'f32',
+  /** Its cult following (part-09 §9.9, world/cult.ts): one byte, read with followingOf / isReappraised. 0 on old saves. */
+  cult: 'u8',
 } as const satisfies Schema;
 
 export const CAST = {

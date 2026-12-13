@@ -36,7 +36,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
 
   it('MCP server registers exactly the 26 essential tools with zero redundant bloat', async () => {
     const { TOOLS } = await import('../mcp/server.ts');
-    expect(TOOLS.length).toBe(26); // codebase tools live in mcp/dev/, a separate server (test/mcp_dev.test.ts)
+    expect(TOOLS.length).toBe(27); // codebase tools live in mcp/dev/, a separate server (test/mcp_dev.test.ts)
     const names = TOOLS.map((t) => t.name).sort();
     expect(names).toEqual([
       'advance',
@@ -65,6 +65,7 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
       'set_shoot_style',
       'set_spending',
       'set_stance',
+      'story_brief',
     ].sort());
   });
 
@@ -182,6 +183,19 @@ describe('studio tendencies and Game facade extensions (§15.5)', () => {
     expect(obit).toHaveProperty('ambition');
     expect(obit).toHaveProperty('credits');
     expect(obit).toHaveProperty('money');
+
+    // Narrative mode: a year as a story brief
+    const briefRes: any = handle({
+      jsonrpc: '2.0',
+      id: 14,
+      method: 'tools/call',
+      params: { name: 'story_brief', arguments: { game_id } },
+    });
+    expect(briefRes.isError).toBeFalsy();
+    const brief = JSON.parse(briefRes.content[0].text);
+    expect(brief.format).toBe('callback-story-brief');
+    expect(Array.isArray(brief.beats)).toBe(true);
+    expect(brief.protagonist).toHaveProperty('name');
   });
 
   it('debug_patch provides surgical state modification across people, films, studios and edges', async () => {
@@ -690,12 +704,13 @@ describe('lean replies over stdio', () => {
 
   // Bug guard: the tool list is sent with every request, so what it costs is a budget.
   // 2026-12-10 (adaptations + time package): 9,000 → 9,100 for perform's new source parameter.
+  // 2026-12-13 (narrative mode): 9,100 → 9,400 for story_brief, the one core tool a narrator needs.
   it('keeps the tool list small', async () => {
     const { server } = await import('../mcp/play/server.ts');
     const size = () => JSON.stringify((server.handle({ method: 'tools/list' }) as any).tools).length;
     try {
       server.lazy('');
-      expect(size()).toBeLessThan(9_100);
+      expect(size()).toBeLessThan(9_400);
       server.lazy('directing');
       expect(size()).toBeLessThan(13_000);
     } finally { server.enableAll(); }

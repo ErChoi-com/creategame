@@ -603,6 +603,12 @@ const TOOLS: Tool[] = [
     run: (a) => game(a.game_id).obituary(),
   },
   {
+    name: 'story_brief',
+    description: 'A finished year as a story brief, to tell as a chapter (narrative mode; narrator/CRAFT.md). Outcomes are fixed; texture is yours.',
+    inputSchema: { type: 'object', properties: { game_id: { type: 'string' }, year: { type: 'integer' } }, required: ['game_id'] },
+    run: (a) => game(a.game_id).storyBrief(a.year === undefined ? undefined : Number(a.year)),
+  },
+  {
     name: 'debug_inspect',
     description: 'Debugger tool to inspect deep state of any entity or subsystem: player, person, film, studio, world (including what this world drew for each genre trait inside its range, its season by quarter and its release market), or network (contacts).',
     inputSchema: {
