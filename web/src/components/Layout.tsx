@@ -13,6 +13,13 @@ export function Screen({ eyebrow, title, lede, children, footer, onClose }: {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, []);
+  // Esc goes back to the hub, where there is a hub to go back to.
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="push" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : eyebrow}>
       <div className="push-inner">

@@ -5,7 +5,7 @@
 import { Game, type SaveFile } from '../../engine/src/game/index.ts';
 
 export { Game };
-export type { AdvanceResult, Ambition, BackgroundKey, ChoiceView, InboxView, NewsView, YearCard } from '../../engine/src/game/index.ts';
+export type { AdvanceResult, Ambition, BackgroundKey, ChoiceView, InboxView, NewsView, PersonMatch, ProjectView, ShootStyleKey, StoryBrief, TradeArticle, YearCard } from '../../engine/src/game/index.ts';
 
 export type Status = ReturnType<Game['status']>;
 export type Obituary = ReturnType<Game['obituary']>;
@@ -61,10 +61,29 @@ export async function newGame(o: Parameters<typeof Game.create>[0]): Promise<Gam
 
 /** The world event log as a .json download (§12.2). */
 export function downloadLog(g: Game): void {
-  const blob = new Blob([JSON.stringify({ format: 'callback-log', v: 1, events: g.events() })], { type: 'application/json' });
+  download(`callback-log-${slug(g)}.json`, { format: 'callback-log', v: 1, events: g.events() });
+}
+
+function download(name: string, data: unknown): void {
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `callback-log-${g.status().name.replace(/\s+/g, '-').toLowerCase()}.json`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const slug = (g: Game): string => g.status().name.replace(/\s+/g, '-').toLowerCase();
+
+/** The whole career as a save file, to keep, move to another browser, or hand to the narrator's command line. */
+export function exportSave(g: Game): void {
+  download(`callback-${slug(g)}-${g.status().year}.json`, g.save());
+}
+
+/** A save file chosen by the player, checked before it replaces anything. */
+export async function importSave(file: File): Promise<Game> {
+  const data = JSON.parse(await file.text()) as SaveFile;
+  if (!data || typeof data !== 'object' || !('snapshot' in data) || !('log' in data)) throw new Error('That file is not a Callback save.');
+  await nextFrame();
+  return Game.load(data);
 }

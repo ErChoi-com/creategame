@@ -17,7 +17,7 @@ import { EDGE_WORDS, edgeWord, slotsOf } from '../contacts/edges.ts';
 import { KIND_SLOTS, STUDIO_KINDS } from '../studio/studios.ts';
 import { KIND_WORDS } from '../story/words.ts';
 import { SelectShootStyle } from './beats.ts';
-import type { ShootStyleKey } from '../director/shoot_style.ts';
+import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
@@ -127,6 +127,7 @@ export class Game {
       custom: CUSTOM,
       ambitions: AMBITIONS.map((key) => ({ key, name: AMBITION_NAMES[key], line: AMBITION_LINES[key] })),
       stances: (Object.keys(STANCES) as Stance[]).map((key) => ({ key, ...STANCES[key] })),
+      shootStyles: Object.values(SHOOT_STYLES).map((x) => ({ key: x.key, label: x.label, detail: x.detail })),
     };
   }
 

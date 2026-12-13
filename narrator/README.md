@@ -48,10 +48,17 @@ Other flags: `--out dir` (default `chapters/`), `--no-edit` (skip the editor pas
 
 ## In the web client
 
-`web/vite.config.ts` mounts the narrator on the dev and preview servers at `POST /api/narrate`, so running
-`npm run dev` in `web/` with credentials in the environment turns on **Narrative mode**: the Career screen gets a
-Story tab that writes each year as a chapter, streaming as it goes. The static build has no server, so there the
-tab offers to copy the brief instead, for pasting into any Claude conversation.
+The Career screen's **The story** tab writes any finished year as a chapter, streaming as it goes. Chapters come
+from the narrator's small local server, which holds the key:
+
+```sh
+cd narrator && npm run serve     # listens on 127.0.0.1:8787 only
+cd web && npm run dev            # forwards /api/narrate to it (npm run preview does too)
+```
+
+Without the server (or in the static build) the tab still works: **Copy the prompt** puts the whole system prompt
+and brief on the clipboard, ready to paste into any Claude conversation. Written chapters are kept in the
+browser, and each new chapter picks up from the end of the last one.
 
 ## With Claude directly
 

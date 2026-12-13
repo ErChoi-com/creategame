@@ -80,7 +80,7 @@ export async function handleNarrate(req: IncomingMessage, res: ServerResponse): 
     if (abort.signal.aborted) return;
     const msg = e instanceof NarrationError ? e.message
       : e instanceof Error && /auth|api key|apiKey|401/i.test(e.message)
-        ? 'The narrator has no API credentials. Run `ant auth login`, or set ANTHROPIC_API_KEY, then restart the dev server.'
+        ? 'The narrator has no API credentials. Run `ant auth login`, or set ANTHROPIC_API_KEY, then restart the narrator (npm run serve).'
         : e instanceof Error ? e.message : String(e);
     send({ error: msg });
   } finally {

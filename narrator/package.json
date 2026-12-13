@@ -6,6 +6,7 @@
   "description": "Narrative mode for Callback: Claude turns each year's story brief from the engine into a chapter of prose and dialogue.",
   "scripts": {
     "narrate": "vite-node src/cli.ts",
+    "serve": "vite-node src/serve.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
   },
