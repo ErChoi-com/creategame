@@ -9,7 +9,7 @@
 import { filmWord, lifestyleWord } from './words.ts';
 import type { EventLog, WorldEvent } from '../core/events.ts';
 import { personName, plainTitles, studioName, type Titler } from '../core/names.ts';
-import { AMBITIONS, AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
+import { AMBITIONS, AMBITION_NAMES, driveSentence, type Ambition } from '../actor/ambition.ts';
 import { GENRE_WORDS, GENRES, TYPE_WORDS, TYPES } from '../actor/persona.ts';
 import { standingBand } from '../actor/standing.ts';
 import { audienceWord, criticWord, festivalBuzzWord, festivalName, moneyWords, movementWord, performanceWord, quarterWords, roiWord, yearOfQ } from './words.ts';
@@ -418,8 +418,7 @@ export interface FilmRow {
   readonly boxOffice: string;
   readonly awards: readonly string[];
   readonly whatItDid: string | null;
-  /** The year the town went back to it and called it a classic (part-09 §9.9); null when it never did. */
-  readonly rediscovered: number | null;
+  readonly rediscovered: number | null; // the year the town called it a classic (part-09 §9.9), or null
   /** The four-line words card (ux/05). Money is kept out of it; see `finance`. */
   readonly reveal: readonly (readonly [string, string])[];
   /** The release's money lines, for the numbers view. */
@@ -592,13 +591,6 @@ export function progressWords(h: History, ambition: Ambition): string {
   const done = milestones(h, ambition).length;
   const next = MILESTONES[ambition].find((m) => !milestones(h, ambition).some((r) => r.key === m.key));
   return `${done} of 4${next ? `. Next: ${next.text.replace(/\.$/, '').toLowerCase()}` : '. All of it.'}`;
-}
-
-export function driveSentence(drive: number, rising: boolean): string {
-  if (drive >= 75) return rising ? 'You wake up wanting to work.' : 'You still love this. Most days.';
-  if (drive >= 55) return rising ? 'This is starting to feel like the life you wanted.' : 'You’re doing fine. You’re not sure it’s what you wanted.';
-  if (drive >= 35) return 'Some mornings it’s hard to remember why you started.';
-  return 'You’ve stopped wanting it. People can tell.';
 }
 
 export function yearCard(h: History, wanted: Ambition, year: number): YearCard | null {
