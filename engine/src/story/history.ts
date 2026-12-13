@@ -232,13 +232,6 @@ export function extendHistory(prev: History & { seen: number }, log: EventLog): 
 
 // ---- checks: readings, not events (§12.3) ----------------------------------------------------
 
-/** The films of yours the town went back to (part-09 §9.9, game/cult.ts): film → the year it was reappraised. */
-export function rediscovered(h: History): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const e of h.events) if (e.kind === 'reappraised') out.set(num(e.data.film), yearOfQ(e.t));
-  return out;
-}
-
 /** The breakout: the first film whose Heat jumped 10 or more, from a small film or a small part. A later jump is a step up. */
 export function breakout(h: History): CreditFact | undefined {
   return h.credits.find((c) => c.acting && c.heatDelta >= 10 && (c.budget < 25 || c.billing >= 1));
@@ -442,7 +435,7 @@ export function filmography(h: History, viewer: number = h.person): FilmRow[] {
   const broke = breakout(h);
   let leads = 0;
   let best = 0;
-  const found = rediscovered(h);
+  const found = new Map(h.events.filter((e) => e.kind === 'reappraised').map((e) => [num(e.data.film), yearOfQ(e.t)] as const)); // part-09 §9.9
   return h.credits.map((c, k) => {
     const others = c.cast.filter((x) => x[0] !== h.person).sort((a, b) => (a[1] as number) - (b[1] as number)).slice(0, 2).map((x) => nameOf(x[0] as number));
     let did: string | null = null;
@@ -671,26 +664,6 @@ export function news(h: History, from: number, to: number, fromQ: number, now: n
       const line = sentence(h, e);
       if (line) out.push({ when: quarterWords(e.t, now), kind: line.kind, text: line.text, lines: line.lines ?? [] });
     }
-  }
-  return out;
-}
-
-/**
- * One year of a person's news as beats for a narrator (story/brief.ts): the same sentences as the news, dated
- * absolutely, plus the parts turned down, which the news leaves to the road not taken. Quiet quarters are left out.
- */
-export function yearBeats(h: History, year: number): NewsLine[] {
-  const out: NewsLine[] = [];
-  for (const e of h.events) {
-    if (yearOfQ(e.t) !== year || quietKinds.has(e.kind)) continue;
-    const when = `Q${(e.t % 4) + 1} ${year}`;
-    if (e.kind === 'passed_role' && e.actors[0] === h.person) {
-      const took = num(e.data.tookIt);
-      out.push({ when, kind: 'work', text: `You turned down ${BILLING_WORDS[num(e.data.billing)] ?? 'a part'} in ${h.titleOf(num(e.data.film))}.${took >= 0 ? ` ${personName(h.seed, took)} took it.` : ''}`, lines: [] });
-      continue;
-    }
-    const line = sentence(h, e);
-    if (line) out.push({ when, kind: line.kind, text: line.text, lines: line.lines ?? [] });
   }
   return out;
 }

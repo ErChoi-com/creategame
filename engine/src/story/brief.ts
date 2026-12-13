@@ -11,7 +11,7 @@
 import { personName } from '../core/names.ts';
 import { AMBITION_NAMES, type Ambition } from '../actor/ambition.ts';
 import {
-  breakout, comebacks, filmography, milestones, rediscovered, yearBeats, rivals, timeline, typecastYear, yearCard,
+  breakout, comebacks, filmography, milestones, news, rivals, timeline, typecastYear, yearCard,
   type CreditFact, type FilmRow, type History, type Moment, type NewsLine, type YearCard,
 } from './history.ts';
 import { yearOfQ } from './words.ts';
@@ -185,36 +185,68 @@ export function filmsOfYear(h: History, year: number): BriefFilm[] {
 
 /** The shapes this year gave the career, from the readings the game already makes (§12.3). */
 export function arcsOfYear(h: History, year: number, ambition: Ambition): BriefArc[] {
-  const out: BriefArc[] = [];
-  const seed = h.seed;
-  const mine = h.credits.filter((c) => c.year === year);
-  const before = h.credits.filter((c) => c.year < year);
-  if (!before.length && mine.length) out.push({ kind: 'first_credit', text: `The first credit: ${mine[0]?.title}.` });
-  const broke = breakout(h);
-  if (broke?.year === year) out.push({ kind: 'breakout', text: `${broke.title} is the breakout: the town noticed.` });
-  for (const c of comebacks(h)) if (c.year === year) out.push({ kind: 'comeback', text: `${c.title} is a comeback after years out in the cold.` });
-  if (typecastYear(h) === year) out.push({ kind: 'typecast', text: 'This is the year the town decided what kind of actor this is.' });
-  const firstLead = h.credits.find((c) => c.acting && c.billing === 0);
-  if (firstLead?.year === year && firstLead !== h.credits[0]) out.push({ kind: 'first_lead', text: `The first lead: ${firstLead.title}.` });
-  const firstDirected = h.credits.find((c) => c.directing);
-  if (firstDirected?.year === year) out.push({ kind: 'first_directed', text: `The first film as a director: ${firstDirected.title}.` });
-  // A slump: the last three releases, this year's among them, all lost money.
-  const recent = h.credits.filter((c) => c.year <= year).slice(-3);
-  if (mine.length && recent.length === 3 && recent.every((c) => c.roi < 0.9)) out.push({ kind: 'slump', text: 'Three films in a row have lost money. People have started to say so.' });
-  const silence = before.length > 0 && !mine.length && !h.credits.some((c) => c.year === year - 1);
-  if (silence) out.push({ kind: 'quiet', text: 'Two years now without a film coming out.' });
-  for (const [film, y] of rediscovered(h)) if (y === year) out.push({ kind: 'rediscovered', text: `${h.titleOf(film)}, a flop when it came out, has been rediscovered.` });
+  const out = [...firstsOfYear(h, year), ...fortunesOfYear(h, year)];
   for (const r of rivals(h)) {
     const clashedNow = h.events.some((e) => yearOfQ(e.t) === year && ((e.kind === 'nominated' || e.kind === 'won') && e.actors.includes(r) || (e.kind === 'passed_role' && e.data.tookIt === r)));
-    if (clashedNow) out.push({ kind: 'rivalry', text: `${personName(seed, r)} is a rival now: their paths keep crossing.` });
+    if (clashedNow) out.push({ kind: 'rivalry', text: `${personName(h.seed, r)} is a rival now: their paths keep crossing.` });
   }
   for (const m of milestones(h, ambition)) if (m.year === year) out.push({ kind: 'milestone', text: `${AMBITION_NAMES[ambition]}: ${m.text}` });
   return out;
 }
 
+/** The career's firsts that fell in this year: first credit, breakout, typecasting, first lead, first film directed. */
+function firstsOfYear(h: History, year: number): BriefArc[] {
+  const out: BriefArc[] = [];
+  const mine = h.credits.filter((c) => c.year === year);
+  const before = h.credits.filter((c) => c.year < year);
+  if (!before.length && mine.length) out.push({ kind: 'first_credit', text: `The first credit: ${mine[0]?.title}.` });
+  const broke = breakout(h);
+  if (broke?.year === year) out.push({ kind: 'breakout', text: `${broke.title} is the breakout: the town noticed.` });
+  if (typecastYear(h) === year) out.push({ kind: 'typecast', text: 'This is the year the town decided what kind of actor this is.' });
+  const firstLead = h.credits.find((c) => c.acting && c.billing === 0);
+  if (firstLead?.year === year && firstLead !== h.credits[0]) out.push({ kind: 'first_lead', text: `The first lead: ${firstLead.title}.` });
+  const firstDirected = h.credits.find((c) => c.directing);
+  if (firstDirected?.year === year) out.push({ kind: 'first_directed', text: `The first film as a director: ${firstDirected.title}.` });
+  return out;
+}
+
+/** How the year went for the career's fortunes: comebacks, slumps, silences and old films found again. */
+function fortunesOfYear(h: History, year: number): BriefArc[] {
+  const out: BriefArc[] = [];
+  const mine = h.credits.filter((c) => c.year === year);
+  const before = h.credits.filter((c) => c.year < year);
+  for (const c of comebacks(h)) if (c.year === year) out.push({ kind: 'comeback', text: `${c.title} is a comeback after years out in the cold.` });
+  // A slump: the last three releases, this year's among them, all lost money.
+  const recent = h.credits.filter((c) => c.year <= year).slice(-3);
+  if (mine.length && recent.length === 3 && recent.every((c) => c.roi < 0.9)) out.push({ kind: 'slump', text: 'Three films in a row have lost money. People have started to say so.' });
+  const silence = before.length > 0 && !mine.length && !h.credits.some((c) => c.year === year - 1);
+  if (silence) out.push({ kind: 'quiet', text: 'Two years now without a film coming out.' });
+  for (const f of filmography(h)) if (f.rediscovered === year) out.push({ kind: 'rediscovered', text: `${f.title}, a flop when it came out, has been rediscovered.` });
+  return out;
+}
+
+const PARTS = ['the lead', 'a supporting part', 'a small part'];
+
+/**
+ * One year of a person's news as beats: the news's own sentences, read as from the year after so each is dated with
+ * its year, plus the parts turned down, which the news leaves to the road not taken. Quiet quarters are left out.
+ */
+function beatsOfYear(h: History, year: number): NewsLine[] {
+  const q0 = (year - yearOfQ(0)) * 4;
+  const quarters = new Set([q0, q0 + 1, q0 + 2, q0 + 3]);
+  const when = (q: number): string => `Q${(q % 4) + 1} ${year}`;
+  const out = news(h, 0, Number.MAX_SAFE_INTEGER, q0, q0 + 4, '', quarters).filter((l) => l.when.endsWith(` ${year}`));
+  for (const e of h.events) {
+    if (e.kind !== 'passed_role' || e.actors[0] !== h.person || !quarters.has(e.t)) continue;
+    const took = Number(e.data.tookIt);
+    out.push({ when: when(e.t), kind: 'work', text: `You turned down ${PARTS[Number(e.data.billing)] ?? 'a part'} in ${h.titleOf(Number(e.data.film))}.${took >= 0 ? ` ${personName(h.seed, took)} took it.` : ''}`, lines: [] });
+  }
+  return out.map((l, k) => [l, k] as const).sort((a, b) => a[0].when.localeCompare(b[0].when) || a[1] - b[1]).map(([l]) => l);
+}
+
 /** The brief for one year of a life (default: the game passes the last finished year). */
 export function storyBrief(h: History, year: number, ctx: BriefContext): StoryBrief {
-  const beats = yearBeats(h, year);
+  const beats = beatsOfYear(h, year);
   const debut = h.events.find((e) => e.kind === 'debut');
   const firstYear = debut ? yearOfQ(debut.t) : (h.credits[0]?.year ?? year);
   const earlier = timeline(h, ctx.ambition, ctx.collaboratorDeaths).filter((m) => m.year < year).slice(-14);

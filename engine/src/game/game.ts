@@ -21,7 +21,7 @@ import { SHOOT_STYLES, type ShootStyleKey } from '../director/shoot_style.ts';
 import { evaluateDirectorFriction, JOBS, studioTendencies } from '../studio/tendencies.ts';
 import { greenlightProbability, momentumWords, packageStrength, projectDifficulty } from '../director/development.ts';
 import { money } from '../story/money.ts';
-import { eras, extendHistory, filmography, rediscovered, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
+import { eras, extendHistory, filmography, history, milestones, news, progressWords, rivals, roadNotTaken, timeline, together, trades, tradeArticles, filmReviews, viewAt, yearCard, driveSentence, type History, type NewsLine, type YearCard, type TradeArticle, type RottenTomatoesSummary } from '../story/history.ts';
 import { itemText } from '../story/inbox.ts';
 import { sketchPerson, storyBrief, type StoryBrief } from '../story/brief.ts';
 import { ERA_NAMES } from '../world/genres.ts';
@@ -344,7 +344,23 @@ export class Game {
       honours: st.honours,
       credits: h.credits.filter((c) => c.year <= y).length,
     };
-    // Who is in this chapter: the year's directors and co-stars first, then the people you know best.
+    const people = this.briefPeople(h, y);
+    const order = GENRES.map((g, k) => ({ g, heat: w.genreHeat[k] ?? 50 })).sort((a, b) => b.heat - a.heat);
+    const world = {
+      era: ERA_NAMES[w.era % ERA_NAMES.length] ?? null,
+      hotGenres: order.slice(0, 3).map((x) => GENRE_WORDS[x.g]),
+      coldGenres: order.slice(-2).map((x) => GENRE_WORDS[x.g]),
+      trades: this.tradeArticles(y, 6).map((a) => ({ outlet: a.outletName, headline: a.headline, snippet: a.snippet, rumor: a.isRumor })),
+    };
+    const ended = pl.endedAt !== null && yearOf(pl.endedAt) === y;
+    return storyBrief(h, y, { ambition: pl.ambition, protagonist, people, world, collaboratorDeaths: this.collaboratorDeaths(), ended, endReason: ended ? pl.endReason : null });
+  }
+
+  /** Who is in a year's chapter (story/brief.ts): the year's directors and co-stars first, then the people you know best. */
+  private briefPeople(h: History, y: number) {
+    const w = this.w;
+    const i = w.player.id;
+    const p = w.people;
     const contacts = new Map(this.people().map((x) => [x.id, x] as const));
     const why = new Map<number, string>();
     for (const c of h.credits.filter((x) => x.year === y)) {
@@ -357,31 +373,25 @@ export class Game {
     const agent = p.get('agent', i);
     if (agent >= 0 && !why.has(agent)) why.set(agent, 'your agent');
     for (const id of contacts.keys()) if (!why.has(id) && why.size < 12) why.set(id, 'someone you know');
-    const people = [...why.entries()].slice(0, 12).map(([o, reason]) => {
-      const c = contacts.get(o);
-      const roles = p.get('role', o);
-      const sto = standingScore({ heat: p.get('heat', o), prestige: p.get('prestige', o), affection: p.get('affection', o), notoriety: p.get('notoriety', o) });
-      return {
-        name: personName(w.seed, o), role: c?.role ?? (roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor'),
-        age: y - p.get('born', o), alive: (p.get('flags', o) & FLAG.alive) !== 0, relation: c?.relation ?? 'someone you worked with', met: c?.met ?? 'on set',
-        filmsTogether: c?.films.length ?? together(h, o).films.length, standing: standingBand(sto), why: reason,
-        // Meters are only known as they are now, so only the latest year gets a sketch.
-        sketch: y >= (h.years.at(-1)?.year ?? y) ? sketchPerson({
-          age: y - p.get('born', o), heat: p.get('heat', o), heatLast: p.get('heatLast', o), prestige: p.get('prestige', o),
-          notoriety: p.get('notoriety', o), affection: p.get('affection', o), craft: p.get('craft', o), drive: p.get('drive', o),
-          credits: p.get('credits', o), noms: p.get('noms', o), wins: p.get('wins', o),
-        }) : null,
-      };
-    });
-    const order = GENRES.map((g, k) => ({ g, heat: w.genreHeat[k] ?? 50 })).sort((a, b) => b.heat - a.heat);
-    const world = {
-      era: ERA_NAMES[w.era % ERA_NAMES.length] ?? null,
-      hotGenres: order.slice(0, 3).map((x) => GENRE_WORDS[x.g]),
-      coldGenres: order.slice(-2).map((x) => GENRE_WORDS[x.g]),
-      trades: this.tradeArticles(y, 6).map((a) => ({ outlet: a.outletName, headline: a.headline, snippet: a.snippet, rumor: a.isRumor })),
+    return [...why.entries()].slice(0, 12).map(([o, reason]) => this.briefPerson(h, y, o, reason, contacts.get(o)));
+  }
+
+  private briefPerson(h: History, y: number, o: number, reason: string, c: ReturnType<Game['people']>[number] | undefined) {
+    const w = this.w;
+    const p = w.people;
+    const roles = p.get('role', o);
+    const sto = standingScore({ heat: p.get('heat', o), prestige: p.get('prestige', o), affection: p.get('affection', o), notoriety: p.get('notoriety', o) });
+    return {
+      name: personName(w.seed, o), role: c?.role ?? (roles & ROLE.director ? 'director' : roles & ROLE.agent ? 'agent' : roles & ROLE.producer ? 'producer' : 'actor'),
+      age: y - p.get('born', o), alive: (p.get('flags', o) & FLAG.alive) !== 0, relation: c?.relation ?? 'someone you worked with', met: c?.met ?? 'on set',
+      filmsTogether: c?.films.length ?? together(h, o).films.length, standing: standingBand(sto), why: reason,
+      // Meters are only known as they are now, so only the latest year gets a sketch.
+      sketch: y >= (h.years.at(-1)?.year ?? y) ? sketchPerson({
+        age: y - p.get('born', o), heat: p.get('heat', o), heatLast: p.get('heatLast', o), prestige: p.get('prestige', o),
+        notoriety: p.get('notoriety', o), affection: p.get('affection', o), craft: p.get('craft', o), drive: p.get('drive', o),
+        credits: p.get('credits', o), noms: p.get('noms', o), wins: p.get('wins', o),
+      }) : null,
     };
-    const ended = pl.endedAt !== null && yearOf(pl.endedAt) === y;
-    return storyBrief(h, y, { ambition: pl.ambition, protagonist, people, world, collaboratorDeaths: this.collaboratorDeaths(), ended, endReason: ended ? pl.endReason : null });
   }
 
   private collaboratorDeaths(): { year: number; who: number }[] {
@@ -822,7 +832,7 @@ export class Game {
       credits: filmography(h).map((f) => ({ title: f.title, year: f.year, part: f.part, roles: f.roles, reviews: f.reviews, audience: f.audience, boxOffice: f.boxOffice, awards: f.awards, whatItDid: f.whatItDid })),
       bestHiddenPerformance: hidden && hidden.performance - hidden.notices >= 8 ? { title: hidden.title, year: hidden.year } : null,
       // Its public counterpart (part-09 §9.9): the work nobody saw until they did.
-      rediscovered: [...rediscovered(h)].map(([film, year]) => ({ title: this.titler(film), year, wasOut: h.credits.find((c) => c.film === film)?.year ?? year })),
+      rediscovered: filmography(h).filter((f) => f.rediscovered !== null).map((f) => ({ title: f.title, year: f.rediscovered as number, wasOut: f.year })),
       honours: { nominations: v.noms, wins: v.wins, ...(v.honours ? { other: v.honours } : {}) },
       money: moneyWords(p.get('cash', i), p.get('floor', i)), peakMoney: Math.round(peak * 10) / 10,
       passed: this.roadNotTaken().slice(-12), collaborators: this.people().filter((x) => x.films.length > 0).slice(0, 6).map((x) => ({ name: x.name, films: x.films.length, relation: x.relation })),
